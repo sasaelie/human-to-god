@@ -1,0 +1,206 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import type { AgentBrain } from '../src/engine/brain/AgentBrain'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { TICK_SECONDS } from '../src/engine/constants'
+import type { MapPower } from '../src/engine/godPowers'
+import { generateWorld } from '../src/engine/mapGenerator'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
+import type { Position, World, WorldEvent } from '../src/types/simulation'
+
+const seed = 42091
+const still: AgentBrain = { decide: () => ({ type: 'idle' }), learn: previous => ({ ...previous }) }
+
+function clearing(): World {
+  const world = generateWorld(seed)
+  world.width = world.height = 16
+  world.tiles = Array.from({ length: 256 }, () => ({ biome: 'grass', island: 'main', elevation: 0.4 }))
+  world.humans.length = 1
+  world.humans[0].x = 4.5
+  world.humans[0].y = 4.5
+  world.animals.length = 0
+  world.resources.length = 0
+  return world
+}
+
+function at(engine: SimulationEngine, power: MapPower, point: Position) {
+  return engine.usePower({ power, point: { x: point.x, y: point.y }, radius: 0.25 })
+}
+
+test('les pouvoirs créent leurs entités au point touché, y compris en pause', () => {
+  const world = clearing()
+  const engine = new SimulationEngine(world, still)
+  engine.setSpeed(0)
+  const points = [
+    { x: 6.25, y: 6.125 }, { x: 8.25, y: 6.125 },
+    { x: 10.25, y: 6.125 }, { x: 12.25, y: 6.125 },
+  ]
+  const powers = ['spawn_human', 'spawn_prey', 'spawn_predator', 'spawn_food'] as const
+  for (const [index, power] of powers.entries()) assert.ok(at(engine, power, points[index]).ok)
+
+  const human = world.humans[1]
+  const prey = world.animals.find(animal => animal.kind === 'prey')
+  const wolf = world.animals.find(animal => animal.kind === 'predator')
+  assert.ok(prey && wolf)
+  const plant = world.resources[0]
+  assert.equal(plant.kind, 'berry_safe')
+  assert.equal(plant.regrowthRemaining, 0)
+  for (const [index, entity] of [human, prey, wolf, plant].entries()) {
+    assert.deepEqual({ x: entity.x, y: entity.y }, points[index])
+  }
+  assert.ok(Object.values(human.dna).every(trait => trait >= 0.1 && trait <= 1))
+  assert.ok(Object.values(human.knowledge).every(item => item.confidence === 0 && item.value === 0))
+  assert.deepEqual(human.spatialMemory, [])
+  assert.equal(at(engine, 'inspect', human).humanId, human.id)
+  assert.equal(engine.advance(10), 0)
+  assert.equal(world.elapsedSeconds, 0)
+  const stats = engine.getStats()
+  assert.deepEqual([stats.population, stats.prey, stats.predators, stats.ripePlants], [2, 1, 1, 1])
+})
+
+test('eau, îlots et points hors carte refusent les créations sans modifier le monde', () => {
+  const world = clearing()
+  world.tiles[0] = { biome: 'deep_water', island: null, elevation: -1 }
+  world.tiles[1] = { biome: 'grass', island: 'southeast', elevation: 0.4 }
+  const engine = new SimulationEngine(world, still)
+  const before = structuredClone(world)
+  for (const point of [{ x: 0.5, y: 0.5 }, { x: 1.5, y: 0.5 }, { x: -1, y: 7 }]) {
+    for (const power of ['spawn_human', 'spawn_prey', 'spawn_predator', 'spawn_food'] as const) {
+      assert.equal(at(engine, power, point).ok, false)
+    }
+  }
+  assert.equal(engine.usePower({ power: 'teach', humanId: 'absent', kind: 'predator' }).ok, false)
+  assert.deepEqual(world, before)
+})
+
+test('une révélation modifie le seul humain ciblé et émet un événement à sa position', () => {
+  const world = clearing()
+  const engine = new SimulationEngine(world, still)
+  at(engine, 'spawn_human', { x: 8.5, y: 4.5 })
+  const [other, pupil] = world.humans
+  const otherBefore = structuredClone(other)
+  const events: WorldEvent[] = []
+  const unsubscribe = engine.subscribeEvents(event => events.push(event))
+  for (const [kind, value] of [['berry_safe', 1], ['berry_toxic', -1], ['prey', 1], ['predator', -1]] as const) {
+    assert.ok(engine.usePower({ power: 'teach', humanId: pupil.id, kind }).ok)
+    assert.deepEqual(pupil.knowledge[kind], { confidence: 1, value })
+  }
+  assert.ok(pupil.logs.length > 0 && pupil.logs.length <= 10)
+  assert.deepEqual(pupil.knowledge.human, { confidence: 0, value: 0 })
+  assert.deepEqual(other, otherBefore)
+  assert.equal(events.length, 4)
+  for (const event of events) {
+    assert.equal(event.kind, 'teaching')
+    assert.equal(event.humanId, pupil.id)
+    assert.deepEqual(event.from, { x: pupil.x, y: pupil.y })
+  }
+  unsubscribe()
+  at(engine, 'smite', pupil)
+  assert.equal(events.length, 4)
+  assert.equal(at(engine, 'inspect', pupil).humanId, undefined)
+  assert.equal(engine.usePower({ power: 'teach', humanId: pupil.id, kind: 'prey' }).ok, false)
+})
+
+test('la foudre retire réellement une proie, un loup et une plante épuisée', () => {
+  const world = clearing()
+  const engine = new SimulationEngine(world, still)
+  const human = world.humans[0]
+  at(engine, 'spawn_prey', { x: human.x + 0.75, y: human.y })
+  at(engine, 'spawn_predator', { x: human.x - 0.75, y: human.y })
+  at(engine, 'spawn_food', { x: human.x, y: human.y + 2 })
+  const oldPrey = world.animals[0]
+  const wolf = world.animals[1]
+  const plant = world.resources[0]
+  plant.regrowthRemaining = 10
+  const events: WorldEvent[] = []
+  engine.subscribeEvents(event => events.push(event))
+  for (const target of [oldPrey, wolf, plant]) assert.ok(at(engine, 'smite', target).ok)
+  assert.deepEqual(events.map(event => event.kind), ['lightning', 'lightning', 'lightning'])
+  assert.equal(world.animals.length, 0)
+  assert.equal(world.resources.length, 0)
+  assert.equal(tryHuntPrey(world, human, oldPrey, () => 0), false)
+  engine.advance(11)
+  assert.equal(human.health, 100)
+  assert.equal(world.resources.length, 0)
+  assert.ok(at(engine, 'spawn_prey', oldPrey).ok)
+  assert.notEqual(world.animals[0].id, oldPrey.id)
+  assert.equal(tryHuntPrey(world, human, oldPrey, () => 0), false)
+})
+
+test('les naissances et les créations divines utilisent des identifiants distincts', () => {
+  const world = clearing()
+  const engine = new SimulationEngine(world, still)
+  const first = world.humans[0]
+  at(engine, 'spawn_human', { x: first.x + 0.8, y: first.y })
+  const second = world.humans[1]
+  for (const adult of [first, second]) {
+    adult.health = adult.energy = 100
+    adult.age = 25
+    adult.hunger = adult.reproductionCooldown = 0
+    engine.usePower({ power: 'teach', humanId: adult.id, kind: 'berry_toxic' })
+  }
+  engine.advance(TICK_SECONDS)
+  const child = world.humans[2]
+  assert.ok(child)
+  assert.deepEqual(child.parentIds, [first.id, second.id])
+  assert.ok(Object.values(child.knowledge).every(item => item.confidence === 0 && item.value === 0))
+  const oldIds = world.humans.map(human => human.id)
+  at(engine, 'spawn_human', { x: 10.5, y: 10.5 })
+  assert.equal(new Set([...oldIds, world.humans[3].id]).size, 4)
+})
+
+test('découverte, transmission et danger reflètent une récolte, une rencontre et une morsure', () => {
+  const local = new LocalLearningBrain()
+  const world = clearing()
+  const engine = new SimulationEngine(world, {
+    decide(view) {
+      const ripe = view.nearby.find(entity => entity.kind === 'berry_safe' && entity.inReach)
+      return ripe ? { type: 'interact', targetId: ripe.id } : { type: 'idle' }
+    },
+    learn: (previous, experience) => local.learn(previous, experience),
+  })
+  const donor = world.humans[0]
+  donor.hunger = 90
+  donor.dna.sociability = 1
+  at(engine, 'spawn_food', { x: donor.x + 0.5, y: donor.y })
+  const events: WorldEvent[] = []
+  engine.subscribeEvents(event => events.push(event))
+  engine.advance(TICK_SECONDS)
+  assert.ok(donor.knowledge.berry_safe.confidence > 0)
+  assert.ok(events.some(event => event.kind === 'discovery' && event.humanId === donor.id))
+
+  at(engine, 'spawn_human', { x: donor.x + 1, y: donor.y })
+  const pupil = world.humans[1]
+  engine.usePower({ power: 'teach', humanId: donor.id, kind: 'predator' })
+  engine.advance(2)
+  assert.ok(pupil.knowledge.predator.confidence > 0 && pupil.knowledge.predator.confidence < 1)
+  const transfer = events.find(event => event.kind === 'transmission')
+  assert.ok(transfer)
+  assert.equal(transfer.humanId, pupil.id)
+  assert.deepEqual(transfer.from, { x: donor.x, y: donor.y })
+  assert.deepEqual(transfer.to, { x: pupil.x, y: pupil.y })
+
+  at(engine, 'spawn_predator', { x: donor.x - 0.25, y: donor.y })
+  for (let i = 0; i < 8 / TICK_SECONDS && donor.health === 100; i++) engine.advance(TICK_SECONDS)
+  assert.equal(donor.health, 75)
+  const danger = events.find(event => event.kind === 'danger')
+  assert.ok(danger)
+  assert.equal(danger.humanId, donor.id)
+  assert.deepEqual(danger.from, { x: donor.x, y: donor.y })
+})
+
+test('deux sprites superposés respectent l’identifiant touché, même si la cible disparaît', () => {
+  const world = clearing()
+  const engine = new SimulationEngine(world, still)
+  const human = world.humans[0]
+  at(engine, 'spawn_prey', human)
+  const prey = world.animals[0]
+  const strike = { power: 'smite', point: { x: human.x, y: human.y }, radius: 1, targetId: prey.id } as const
+  assert.equal(engine.usePower({ ...strike, power: 'inspect', targetId: human.id }).humanId, human.id)
+  assert.ok(engine.usePower(strike).ok)
+  assert.equal(world.animals.length, 0)
+  assert.equal(engine.usePower(strike).ok, false)
+  assert.equal(world.humans.length, 1)
+  assert.equal(human.health, 100)
+})

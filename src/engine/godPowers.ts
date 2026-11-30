@@ -1,0 +1,136 @@
+import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, World, WorldEvent } from '../types/simulation'
+import { logHuman } from './brain/cognitiveMemory'
+import { createFounder } from './mapGenerator'
+
+export type MapPower = Exclude<GodPower, 'teach'>
+export type TeachingKind = Exclude<KnowledgeKind, 'human'>
+type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string }
+export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind }
+export type GodResult = { ok: boolean; message: string; humanId?: string; event?: WorldEvent }
+
+type Entity = Human | Animal | Resource
+const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
+const lessons = {
+  berry_safe: { value: 1, text: 'les baies ambre sont comestibles' },
+  berry_toxic: { value: -1, text: 'les baies pourpres sont toxiques' },
+  prey: { value: 1, text: 'les proies peuvent nourrir les humains' },
+  predator: { value: -1, text: 'les loups sont dangereux' },
+} as const satisfies Record<TeachingKind, { value: number; text: string }>
+
+const positionOf = ({ x, y }: Position): Position => ({ x, y })
+
+/** Older worlds may have entity IDs without a stored allocation counter. */
+function nextSerial(entities: readonly Entity[], prefix: string, counter = 1): number {
+  let next = Math.max(1, Number.isSafeInteger(counter) ? counter : 1)
+  for (const entity of entities) {
+    if (!entity.id.startsWith(prefix)) continue
+    const used = Number(entity.id.slice(prefix.length))
+    if (Number.isSafeInteger(used)) next = Math.max(next, used + 1)
+  }
+  return next
+}
+
+function targetAt(world: World, command: MapCommand): Entity | undefined {
+  // In a tie, the entity painted last is on top. A renderer may also supply its exact hit.
+  const groups = command.power === 'inspect' ? [world.humans] : [world.resources, world.animals, world.humans]
+  let found: Entity | undefined
+  let closest = command.radius
+  for (const group of groups) {
+    for (const entity of group) {
+      if (entity.kind === 'human' && entity.health <= 0) continue
+      if (command.targetId !== undefined) {
+        if (entity.id === command.targetId) return entity
+        continue
+      }
+      const distance = Math.hypot(entity.x - command.point.x, entity.y - command.point.y)
+      if (distance <= closest) {
+        closest = distance
+        found = entity
+      }
+    }
+  }
+  return found
+}
+
+function smite(world: World, target: Entity): GodResult {
+  const impact = positionOf(target)
+  let name: string
+  if (target.kind === 'human') {
+    name = target.name
+    target.health = 0
+    world.humans.splice(world.humans.indexOf(target), 1)
+  } else if (target.kind === 'prey' || target.kind === 'predator') {
+    name = target.kind === 'prey' ? 'La proie' : 'Le loup'
+    world.nextAnimalId ??= nextSerial(world.animals, 'animal-')
+    world.animals.splice(world.animals.indexOf(target), 1)
+  } else {
+    name = 'Le buisson'
+    world.nextResourceId ??= nextSerial(world.resources, 'resource-')
+    world.resources.splice(world.resources.indexOf(target), 1)
+  }
+  return {
+    ok: true, message: `${name} a disparu sous la foudre.`,
+    event: { kind: 'lightning', from: impact },
+  }
+}
+
+/** Divine interventions take effect even when the simulation clock is paused. */
+export function applyGodPower(world: World, command: GodCommand, random: () => number): GodResult {
+  if (command.power === 'teach') {
+    const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
+    if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
+    if (!Object.hasOwn(lessons, command.kind)) return { ok: false, message: 'Ce savoir ne peut pas être révélé.' }
+    const lesson = lessons[command.kind]
+    human.knowledge[command.kind] = { value: lesson.value, confidence: 1 }
+    human.nextDecisionAt = world.elapsedSeconds
+    logHuman(human, `A appris par révélation que ${lesson.text}.`)
+    return {
+      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson.text}.`,
+      event: { kind: 'teaching', from: positionOf(human), humanId: human.id },
+    }
+  }
+
+  const { x, y } = command.point
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
+  if (command.power === 'inspect' || command.power === 'smite') {
+    if (!Number.isFinite(command.radius) || command.radius < 0) return { ok: false, message: 'Zone de sélection invalide.' }
+    const target = targetAt(world, command)
+    if (command.power === 'inspect') {
+      return target?.kind === 'human'
+        ? { ok: true, humanId: target.id, message: `Vous observez ${target.name}.` }
+        : { ok: false, message: 'Touchez un humain pour ouvrir sa fiche.' }
+    }
+    return target ? smite(world, target) : { ok: false, message: 'Touchez une entité pour la frapper de foudre.' }
+  }
+
+  const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
+    ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
+  if (tile?.island !== 'main' || tile.biome === 'deep_water' || tile.biome === 'shallow_water') {
+    return { ok: false, message: 'Touchez la terre ferme de l’île principale.' }
+  }
+  if (command.power === 'spawn_human') {
+    const serial = nextSerial(world.humans, 'human-', world.nextHumanId)
+    const human = createFounder(`human-${serial}`, founderNames[(serial - 1) % founderNames.length], { x, y }, random)
+    world.humans.push(human)
+    world.nextHumanId = serial + 1
+    return { ok: true, humanId: human.id, message: `${human.name} apparaît sur l’île.` }
+  }
+  if (command.power === 'spawn_food') {
+    const serial = nextSerial(world.resources, 'resource-', world.nextResourceId)
+    world.resources.push({ id: `resource-${serial}`, kind: 'berry_safe', x, y, regrowthRemaining: 0 })
+    world.nextResourceId = serial + 1
+    return { ok: true, message: 'Un buisson de baies ambre a poussé.' }
+  }
+
+  const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId)
+  const id = `animal-${serial}`
+  if (command.power === 'spawn_prey') {
+    const species = random() < 0.5 ? 'rabbit' : 'deer'
+    world.animals.push({ id, kind: 'prey', species, x, y })
+    world.nextAnimalId = serial + 1
+    return { ok: true, message: species === 'rabbit' ? 'Un lapin apparaît.' : 'Un cerf apparaît.' }
+  }
+  world.animals.push({ id, kind: 'predator', species: 'wolf', x, y })
+  world.nextAnimalId = serial + 1
+  return { ok: true, message: 'Un loup apparaît.' }
+}

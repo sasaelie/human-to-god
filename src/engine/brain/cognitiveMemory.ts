@@ -1,4 +1,4 @@
-import type { Human, KnowledgeKind, SpatialMemory, World } from '../../types/simulation'
+import type { Human, KnowledgeKind, SpatialMemory, World, WorldEventSink } from '../../types/simulation'
 import { traversableFraction } from '../terrainMovement'
 
 const memoryLimit = 12
@@ -36,12 +36,14 @@ function memorySlot(memories: SpatialMemory[], incoming: SpatialMemory): number 
   return stronger(incoming, memories[weakest]) ? weakest : -1
 }
 
-export function remember(human: Human, memory: SpatialMemory): void {
+export function remember(human: Human, memory: SpatialMemory): boolean {
   if (!Number.isFinite(memory.x) || !Number.isFinite(memory.y) || !Number.isFinite(memory.timestamp) ||
-      !Number.isFinite(memory.strength) || memory.strength < forgettingThreshold) return
+      !Number.isFinite(memory.strength) || memory.strength < forgettingThreshold) return false
   const incoming = { ...memory, strength: Math.min(1, memory.strength) }
   const index = memorySlot(human.spatialMemory, incoming)
-  if (index >= 0) human.spatialMemory[index] = incoming
+  if (index < 0) return false
+  human.spatialMemory[index] = incoming
+  return true
 }
 
 export function decayMemories(human: Human, dt: number): void {
@@ -84,15 +86,15 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
   return best
 }
 
-function passOn(donor: Human, recipient: Human, share: Share): void {
+function passOn(donor: Human, recipient: Human, share: Share): boolean {
   const source = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(donor.name) ? `d’${donor.name}` : `de ${donor.name}`
   if (share.type === 'location') {
     // Keep the observation time of the original witness through every retelling.
-    remember(recipient, share.memory)
+    if (!remember(recipient, share.memory)) return false
     const place = share.memory.kind === 'food' ? 'un lieu de nourriture' : 'un lieu dangereux'
     logHuman(recipient, `A appris ${source} où se trouve ${place}.`)
     logHuman(donor, `A indiqué ${place} à ${recipient.name}.`)
-    return
+    return true
   }
   const value = donor.knowledge[share.subject].value
   recipient.knowledge[share.subject] = { value, confidence: share.confidence }
@@ -101,10 +103,11 @@ function passOn(donor: Human, recipient: Human, share: Share): void {
   const topic = topics[share.subject]
   logHuman(recipient, `A appris ${source} que ${topic} ${meaning}.`)
   logHuman(donor, `A partagé avec ${recipient.name} un savoir sur ${topic}.`)
+  return true
 }
 
 /** Each encounter can communicate one item. Both participants then wait in simulation time. */
-export function transmitCulture(world: World, random: () => number): void {
+export function transmitCulture(world: World, random: () => number, emit?: WorldEventSink): void {
   const now = world.elapsedSeconds
   const ready = (human: Human) => human.health > 0 && human.activity !== 'sleeping' &&
     (human.nextSocialAt ?? 0) <= now + 1e-9
@@ -127,7 +130,12 @@ export function transmitCulture(world: World, random: () => number): void {
       const donor = fromSecond ? second : first
       const recipient = fromSecond ? first : second
       first.nextSocialAt = second.nextSocialAt = now + socialCooldown
-      if (random() < donor.dna.sociability) passOn(donor, recipient, share)
+      if (random() < donor.dna.sociability && passOn(donor, recipient, share)) {
+        emit?.({
+          kind: 'transmission', humanId: recipient.id,
+          from: { x: donor.x, y: donor.y }, to: { x: recipient.x, y: recipient.y },
+        })
+      }
       break
     }
   }

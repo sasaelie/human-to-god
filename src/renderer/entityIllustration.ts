@@ -1,4 +1,4 @@
-import type { Animal, Human, World } from '../types/simulation'
+import type { Animal, Human, Position, World } from '../types/simulation'
 
 type Ink = CanvasRenderingContext2D
 const outlines = new Map<string, Path2D>()
@@ -125,31 +125,71 @@ function shrub(ctx: Ink, ripe: boolean, amber: boolean): void {
   }
 }
 
-/** Scale in world units at close range; keep silhouettes recognizable in an archipelago overview. */
+/** A drawing unit in world coordinates. Small on-screen illustrations retain a legible size. */
+export function humanUnit(human: Human, scale: number): number {
+  return Math.max(.14, .68 / scale) * (.78 + .22 * Math.min(1, human.age / 18))
+}
+
+const animalUnit = (scale: number) => Math.max(.15, .63 / scale)
+const plantUnit = (scale: number) => Math.max(.105, .54 / scale)
+
+export interface MapHit {
+  humanId?: string
+  entityId?: string
+}
+
+/** Walk the painted silhouettes front to back. Their world positions are at their feet. */
+export function pickIllustration(world: World, point: Position, scale: number): MapHit {
+  const margin = 2 / scale
+  function covers(feet: Position, halfWidth: number, height: number): boolean {
+    return Math.abs(point.x - feet.x) <= halfWidth + margin &&
+      point.y >= feet.y - height - margin && point.y <= feet.y + margin
+  }
+  for (let i = world.humans.length - 1; i >= 0; i--) {
+    const human = world.humans[i]
+    const unit = humanUnit(human, scale)
+    if (human.health > 0 && covers(human, 6.8 * unit, 23.5 * unit)) {
+      return { humanId: human.id, entityId: human.id }
+    }
+  }
+  for (let i = world.animals.length - 1; i >= 0; i--) {
+    const animal = world.animals[i]
+    const unit = animalUnit(scale)
+    const width = animal.species === 'rabbit' ? 6.5 : animal.species === 'wolf' ? 14 : 11
+    const height = animal.species === 'deer' ? 23 : 16
+    if (covers(animal, width * unit, height * unit)) return { entityId: animal.id }
+  }
+  for (let i = world.resources.length - 1; i >= 0; i--) {
+    const plant = world.resources[i]
+    const unit = plantUnit(scale)
+    if (covers(plant, 7.5 * unit, 8.5 * unit)) return { entityId: plant.id }
+  }
+  return {}
+}
+
 export function drawEntities(ctx: Ink, world: World, scale: number): void {
-  const personUnit = Math.max(.14, .68 / scale)
-  const animalUnit = Math.max(.15, .63 / scale)
-  const plantUnit = Math.max(.105, .54 / scale)
+  const animalSize = animalUnit(scale)
+  const plantSize = plantUnit(scale)
   ctx.save()
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   for (const plant of world.resources) {
     ctx.save()
     ctx.translate(plant.x, plant.y)
-    ctx.scale(plantUnit, plantUnit)
+    ctx.scale(plantSize, plantSize)
     shrub(ctx, plant.regrowthRemaining <= 0, plant.kind === 'berry_safe')
     ctx.restore()
   }
   for (const individual of world.animals) {
     ctx.save()
     ctx.translate(individual.x, individual.y)
-    ctx.scale(animalUnit, animalUnit)
+    ctx.scale(animalSize, animalSize)
     animal(ctx, individual)
     ctx.restore()
   }
   for (const human of world.humans) {
     if (human.health <= 0) continue
-    const unit = personUnit * (.78 + .22 * Math.min(1, human.age / 18))
+    const unit = humanUnit(human, scale)
     ctx.save()
     ctx.translate(human.x, human.y)
     ctx.scale(unit, unit)

@@ -1,10 +1,11 @@
-import type { DNA, KnowledgeKind, SimulationSpeed, World, WorldStats } from '../types/simulation'
+import type { DNA, KnowledgeKind, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
 import { LocalLearningBrain } from './brain/LocalLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
 import { SeededRandom } from './random'
+import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { updatePhysiology } from './systems/physiologySystem'
 import { updateResources } from './systems/resourceSystem'
 import { updateWildlife } from './systems/wildlifeSystem'
@@ -16,6 +17,24 @@ export class SimulationEngine {
   private remainder = 0
   private multiplier: SimulationSpeed = 1
   private readonly random: SeededRandom
+
+  private readonly listeners = new Set<WorldEventSink>()
+  private readonly publish: WorldEventSink = event => {
+    for (const listener of this.listeners) listener(event)
+  }
+
+  subscribeEvents(listener: WorldEventSink): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** Divine actions are immediate, including while the simulation clock is paused. */
+  usePower(command: GodCommand): GodResult {
+    const result = applyGodPower(this.world, command, this.random.next)
+    this.world.randomState = this.random.state
+    if (result.event) this.publish(result.event)
+    return result
+  }
 
   constructor(readonly world: World, private readonly brain: AgentBrain = new LocalLearningBrain()) {
     this.random = new SeededRandom(world.randomState)
@@ -37,21 +56,22 @@ export class SimulationEngine {
     const ticks = Math.floor(available / TICK_SECONDS + 1e-9)
     if (!Number.isSafeInteger(ticks)) throw new RangeError('Durée de simulation trop grande.')
     this.remainder = Math.max(0, available - ticks * TICK_SECONDS)
+    const emit = this.listeners.size > 0 ? this.publish : undefined
     for (let i = 0; i < ticks; i++) {
       updateResources(this.world, TICK_SECONDS)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next)
-      learnFromBites(this.world, bites, this.brain)
+      learnFromBites(this.world, bites, this.brain, emit)
       for (const human of this.world.humans) {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
-        learnFromRest(this.world, human, this.brain)
+        learnFromRest(this.world, human, this.brain, emit)
         const view = perceive(this.world, human)
         const decision = this.brain.decide(view, this.random.next)
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
-        applyDecision(this.world, human, decision, this.brain, this.random.next, bites)
+        applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit)
       }
-      transmitCulture(this.world, this.random.next)
+      transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next)
       this.world.elapsedSeconds += TICK_SECONDS
     }

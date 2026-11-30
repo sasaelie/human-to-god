@@ -127,7 +127,7 @@ function terrainAt(x: number, y: number, islands: Landform[], seed: number): Til
   return { biome, elevation, island: nearest.id }
 }
 
-function createHuman(id: string, name: string, position: Position, random: Random): Human {
+export function createFounder(id: string, name: string, position: Position, random: Random): Human {
   const trait = () => Math.round((PHYSIOLOGY.minTrait + random() * (PHYSIOLOGY.maxTrait - PHYSIOLOGY.minTrait)) * 1000) / 1000
   return {
     id, name, kind: 'human', ...position,
@@ -189,9 +189,9 @@ export function generateWorld(
   }
 
   const humans = [
-    createHuman('human-1', 'Kael', place(-0.32, 0.15), random),
-    createHuman('human-2', 'Naïa', place(0.12, 0.32), random),
-    createHuman('human-3', 'Ayo', place(-0.05, -0.15), random),
+    createFounder('human-1', 'Kael', place(-0.32, 0.15), random),
+    createFounder('human-2', 'Naïa', place(0.12, 0.32), random),
+    createFounder('human-3', 'Ayo', place(-0.05, -0.15), random),
   ]
   const animals: Animal[] = [
     { id: 'animal-1', kind: 'prey', species: 'deer', ...place(-0.56, -0.2) },
@@ -216,6 +216,7 @@ export function generateWorld(
     seed: worldSeed, width, height, tiles,
     islands: landforms.map((island) => ({ id: island.id, name: island.name, ...orient(island) })),
     humans, animals, resources, elapsedSeconds: 0,
-    maxGeneration: 1, nextHumanId: humans.length + 1, randomState: generator.state,
+    maxGeneration: 1, nextHumanId: humans.length + 1, nextAnimalId: animals.length + 1,
+    nextResourceId: resources.length + 1, randomState: generator.state,
   }
 }

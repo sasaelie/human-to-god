@@ -56,6 +56,11 @@ export class Camera {
     }
   }
 
+  toWorld(point: Position): Position {
+    const view = this.view
+    return { x: (point.x - view.offsetX) / view.scale, y: (point.y - view.offsetY) / view.scale }
+  }
+
   resize(width: number, height: number): void {
     this.width = Math.max(1, width)
     this.height = Math.max(1, height)
@@ -107,12 +112,26 @@ export function bindCamera(
   canvas: HTMLCanvasElement,
   camera: Camera,
   invalidate: () => void,
-  onTap: () => void,
+  onTap: (point: Position, radius: number, scale: number) => void,
 ): () => void {
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const pointers = new Map<number, Position>()
   let tapOrigin: Position | undefined
+
+  function act(point: Position, touch: boolean): void {
+    const { scale } = camera.view
+    onTap(camera.toWorld(point), (touch ? 20 : 12) / scale, scale)
+  }
+
+  function markKeyboardTarget(visible: boolean): void {
+    if (visible) canvas.dataset.keyboardTarget = 'true'
+    else delete canvas.dataset.keyboardTarget
+    invalidate()
+  }
+
+  canvas.addEventListener('focus', () => markKeyboardTarget(canvas.matches(':focus-visible')), options)
+  canvas.addEventListener('blur', () => markKeyboardTarget(false), options)
 
   function position(event: MouseEvent): Position {
     const rect = canvas.getBoundingClientRect()
@@ -121,6 +140,7 @@ export function bindCamera(
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return
+    markKeyboardTarget(false)
     const point = position(event)
     tapOrigin = pointers.size === 0 ? point : undefined
     pointers.set(event.pointerId, point)
@@ -132,11 +152,13 @@ export function bindCamera(
     const previous = pointers.get(event.pointerId)
     if (!previous) return
     const point = position(event)
-    if (tapOrigin && distance(point, tapOrigin) > 6) tapOrigin = undefined
+    const start = tapOrigin ?? previous
+    if (tapOrigin && distance(point, tapOrigin) <= 6) return
+    tapOrigin = undefined
     const before = [...pointers.values()]
     pointers.set(event.pointerId, point)
     if (pointers.size === 1) {
-      camera.transform(previous, point)
+      camera.transform(start, point)
     } else {
       const [oldA, oldB] = before
       const [newA, newB] = pointers.values()
@@ -150,7 +172,9 @@ export function bindCamera(
 
   function release(event: PointerEvent): void {
     if (!pointers.delete(event.pointerId)) return
-    if (event.type === 'pointerup' && tapOrigin && distance(position(event), tapOrigin) <= 6) onTap()
+    if (event.type === 'pointerup' && tapOrigin && distance(position(event), tapOrigin) <= 6) {
+      act(position(event), event.pointerType === 'touch')
+    }
     tapOrigin = undefined
     if (!pointers.size) delete canvas.dataset.dragging
   }
@@ -160,6 +184,7 @@ export function bindCamera(
 
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault()
+    tapOrigin = undefined
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1
     const delta = clamp(event.deltaY * unit, -240, 240)
     camera.zoomBy(Math.exp(-delta * 0.0025), position(event))
@@ -169,11 +194,20 @@ export function bindCamera(
   canvas.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
     const origin = { x: 0, y: 0 }
+    const step = event.shiftKey ? 4 : 52
     switch (event.key) {
-      case 'ArrowLeft': camera.transform(origin, { x: 52, y: 0 }); break
-      case 'ArrowRight': camera.transform(origin, { x: -52, y: 0 }); break
-      case 'ArrowUp': camera.transform(origin, { x: 0, y: 52 }); break
-      case 'ArrowDown': camera.transform(origin, { x: 0, y: -52 }); break
+      case 'Enter':
+      case ' ': {
+        if (!event.repeat) {
+          const { width, height } = camera.view
+          act({ x: width / 2, y: height / 2 }, false)
+        }
+        break
+      }
+      case 'ArrowLeft': camera.transform(origin, { x: step, y: 0 }); break
+      case 'ArrowRight': camera.transform(origin, { x: -step, y: 0 }); break
+      case 'ArrowUp': camera.transform(origin, { x: 0, y: step }); break
+      case 'ArrowDown': camera.transform(origin, { x: 0, y: -step }); break
       case '+':
       case '=': camera.zoomBy(1.25); break
       case '-': camera.zoomBy(1 / 1.25); break
@@ -181,7 +215,7 @@ export function bindCamera(
       default: return
     }
     event.preventDefault()
-    invalidate()
+    markKeyboardTarget(true)
   }, options)
 
   return () => {
@@ -190,5 +224,6 @@ export function bindCamera(
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     }
     delete canvas.dataset.dragging
+    delete canvas.dataset.keyboardTarget
   }
 }

@@ -1,4 +1,4 @@
-import type { Animal, Human, Knowledge, KnowledgeKind, Position, Resource, World } from '../../types/simulation'
+import type { Animal, Human, Knowledge, KnowledgeKind, Position, Resource, World, WorldEventSink } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, PerceivedEntity } from '../brain/AgentBrain'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { RESOURCES, WILDLIFE } from '../constants'
@@ -76,16 +76,23 @@ function reinforced(brain: AgentBrain, previous: Knowledge, experience: Experien
   }
 }
 
-function learn(world: World, human: Human, experience: EntityExperience, brain: AgentBrain): void {
+function learn(world: World, human: Human, experience: EntityExperience, brain: AgentBrain, emit?: WorldEventSink): void {
   const { kind, deltaHealth, deltaHunger, position: { x, y } } = experience
-  human.knowledge[kind] = reinforced(brain, human.knowledge[kind], experience)
+  const previous = human.knowledge[kind]
+  human.knowledge[kind] = reinforced(brain, previous, experience)
+  if (previous.confidence === 0 && human.knowledge[kind].confidence > 0) {
+    emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+  }
   if (deltaHealth < 0 || deltaHunger < 0) {
     const hurt = deltaHealth < 0
     remember(human, {
       x, y, timestamp: world.elapsedSeconds, kind: hurt ? 'danger' : 'food',
       strength: Math.min(1, (hurt ? -deltaHealth : -deltaHunger) / 35),
     })
-    if (hurt) human.nextDecisionAt = 0
+    if (hurt) {
+      human.nextDecisionAt = 0
+      emit?.({ kind: 'danger', from: { x: human.x, y: human.y }, humanId: human.id })
+    }
   }
 }
 
@@ -109,7 +116,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, mustRea
 /** Resolve immediate consequences against the current world, even if an intent has become stale. */
 export function applyDecision(
   world: World, human: Human, decision: AgentDecision, brain: AgentBrain, random: () => number,
-  bites: readonly WildlifeBite[] = [],
+  bites: readonly WildlifeBite[] = [], emit?: WorldEventSink,
 ): void {
   if (human.health <= 0 || !world.humans.includes(human)) return
   delete human.restStartEnergy
@@ -152,14 +159,14 @@ export function applyDecision(
     if (!consumeBerry(world, human.id, target.id)) return
     const deltaHealth = human.health - beforeHealth
     const deltaHunger = human.hunger - beforeHunger
-    learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, action: 'taste' }, brain)
+    learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, action: 'taste' }, brain, emit)
     const effect = deltaHealth < 0 ? ` et perdu ${amount(-deltaHealth)} points de santé`
       : deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
     logHuman(human, `A goûté ${nouns[target.kind]}${effect}.`)
   } else if (target.kind === 'prey') {
     const caught = tryHuntPrey(world, human, target, random)
     const deltaHunger = human.hunger - beforeHunger
-    learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, action: 'hunt' }, brain)
+    learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, action: 'hunt' }, brain, emit)
     const effect = deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
     logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.')
   } else {
@@ -169,7 +176,7 @@ export function applyDecision(
     learn(world, human, {
       kind: target.kind, position, deltaHealth: human.health - beforeHealth,
       deltaHunger: human.hunger - beforeHunger, action: 'encounter',
-    }, brain)
+    }, brain, emit)
     if (firstObservation) {
       const description = target.kind === 'human' ? `A rencontré ${target.name} sans incident.` : 'A approché un loup sans subir de morsure.'
       logHuman(human, description)
@@ -179,7 +186,7 @@ export function applyDecision(
 }
 
 /** Wildlife already applied the damage. Attribute each landed bite exactly once at tick resolution. */
-export function learnFromBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain): void {
+export function learnFromBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain, emit?: WorldEventSink): void {
   for (const bite of bites) {
     if (!Number.isFinite(bite.damage) || bite.damage <= 0) continue
     const human = world.humans.find(candidate => candidate.id === bite.humanId)
@@ -188,13 +195,13 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     learn(world, human, {
       kind: wolf.kind, position: { x: wolf.x, y: wolf.y },
       deltaHealth: -bite.damage, deltaHunger: 0, action: 'bite',
-    }, brain)
+    }, brain, emit)
     logHuman(human, `A subi une morsure de loup et perdu ${amount(bite.damage)} points de santé.`)
   }
 }
 
 /** Settle a completed sleep interval once, before the brain selects its next action. */
-export function learnFromRest(world: World, human: Human, brain: AgentBrain): void {
+export function learnFromRest(world: World, human: Human, brain: AgentBrain, emit?: WorldEventSink): void {
   const baseline = human.restStartEnergy
   delete human.restStartEnergy
   if (baseline === undefined || human.activity !== 'sleeping' || human.health <= 0 || !world.humans.includes(human)) return
@@ -205,6 +212,9 @@ export function learnFromRest(world: World, human: Human, brain: AgentBrain): vo
     kind: 'rest', action: 'rest', deltaHealth: 0, deltaHunger: 0, deltaEnergy,
     position: { x: human.x, y: human.y },
   })
+  if (previous.confidence === 0 && human.restKnowledge.confidence > 0) {
+    emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+  }
   if (previous.confidence === 0 && deltaEnergy > 0 && human.restKnowledge.value > 0 && human.restKnowledge.confidence > 0) {
     logHuman(human, 'A découvert que le sommeil lui rend de l’énergie.')
   }

@@ -1,0 +1,296 @@
+import {
+  useId, useLayoutEffect, useRef, useState,
+  type KeyboardEvent, type ReactNode,
+} from 'react'
+import {
+  Activity, Check, Cherry, ChevronLeft, Eye, Feather, Fingerprint,
+  Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
+  Shield, Sparkles, Sprout, UsersRound, Wheat, X, Zap, type LucideIcon,
+} from 'lucide-react'
+import type { TeachingKind } from '../engine/godPowers'
+import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory } from '../types/simulation'
+import './observation.css'
+
+const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const coordinate = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+const percent = (value: number) => `${Math.round(value * 100)} %`
+const traits = [
+  { key: 'speed', name: 'Vitesse', icon: Footprints },
+  { key: 'curiosity', name: 'Curiosité', icon: Eye },
+  { key: 'caution', name: 'Prudence', icon: Shield },
+  { key: 'strength', name: 'Force', icon: Activity },
+  { key: 'sociability', name: 'Sociabilité', icon: MessageCircle },
+] as const satisfies readonly { key: keyof DNA; name: string; icon: LucideIcon }[]
+
+export const knowledgeTopics = {
+  berry_safe: { name: 'Baies ambrées', icon: Cherry, colour: '#f3b951' },
+  berry_toxic: { name: 'Baies pourpres', icon: Cherry, colour: '#c59be5' },
+  prey: { name: 'Proies', icon: Rabbit, colour: '#d8d5c3' },
+  predator: { name: 'Loups', icon: PawPrint, colour: '#ea9e88' },
+  human: { name: 'Humains', icon: UsersRound, colour: '#f2dfac' },
+} satisfies Record<KnowledgeKind, { name: string; icon: LucideIcon; colour: string }>
+export const topicKeys = Object.keys(knowledgeTopics) as KnowledgeKind[]
+
+const revelations = [
+  { kind: 'berry_safe', lesson: 'Ces baies sont comestibles.' },
+  { kind: 'berry_toxic', lesson: 'Ces baies sont toxiques.' },
+  { kind: 'prey', lesson: 'La chasse peut nourrir.' },
+  { kind: 'predator', lesson: 'Les loups sont dangereux.' },
+] as const satisfies readonly { kind: TeachingKind; lesson: string }[]
+
+interface DialogProps {
+  variant: 'inspector' | 'stats'
+  titleId: string
+  onClose(): void
+  children: ReactNode
+}
+
+export function ObservationDialog({ variant, titleId, onClose, children }: DialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const opener = document.activeElement
+    dialog.showModal()
+    return () => {
+      dialog.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`obs-dialog obs-${variant}`}
+      aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); onClose() }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose()
+      }}
+    >
+      {children}
+    </dialog>
+  )
+}
+
+export function CloseObservation({ onClose }: { onClose(): void }) {
+  return <button type="button" className="obs-close" aria-label="Fermer" onClick={onClose}><X size={19} /></button>
+}
+
+export function TraitProfile({ dna }: { dna: DNA }) {
+  return (
+    <dl className="obs-traits">
+      {traits.map(({ key, name, icon: Icon }) => (
+        <div key={key}>
+          <dt><Icon aria-hidden="true" size={16} />{name}</dt>
+          <dd>
+            <span className="obs-track" aria-hidden="true"><i style={{ width: `${dna[key] * 100}%` }} /></span>
+            <span className="obs-number">{decimal.format(dna[key])}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Vitals({ human }: { human: Human }) {
+  const gauges = [
+    { name: 'Santé', value: human.health, icon: Heart, colour: '#9dcc9b' },
+    { name: 'Faim', value: human.hunger, icon: Wheat, colour: '#e3b96d' },
+    { name: 'Énergie', value: human.energy, icon: Zap, colour: '#7dc8dc' },
+  ]
+  return (
+    <dl className="obs-vitals" aria-label="Physiologie">
+      {gauges.map(({ name, value, icon: Icon, colour }) => (
+        <div key={name}>
+          <dt><Icon aria-hidden="true" size={14} color={colour} />{name}</dt>
+          <dd><span className="obs-number">{Math.round(value)}<small>/100</small></span>
+            <span className="obs-track" aria-hidden="true"><i style={{ width: `${value}%`, background: colour }} /></span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function KnowledgeRow({ name, icon: Icon, colour, entry }: {
+  name: string; icon: LucideIcon; colour: string; entry: Knowledge
+}) {
+  const score = Math.abs(entry.value) < 0.005 ? 0 : entry.value
+  return (
+    <tr>
+      <th scope="row"><span><Icon size={16} color={colour} aria-hidden="true" />{name}</span></th>
+      <td className={score > 0 ? 'obs-positive' : score < 0 ? 'obs-negative' : ''}>
+        {score > 0 ? '+' : ''}{decimal.format(score)}
+      </td>
+      <td>{percent(entry.confidence)}</td>
+    </tr>
+  )
+}
+
+function KnowledgePanel({ human }: { human: Human }) {
+  return (
+    <table className="obs-knowledge">
+      <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
+      <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
+      <tbody>
+        {topicKeys.map(key => <KnowledgeRow key={key} {...knowledgeTopics[key]} entry={human.knowledge[key]} />)}
+        <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? { value: 0, confidence: 0 }} />
+      </tbody>
+    </table>
+  )
+}
+
+function Places({ memories }: { memories: SpatialMemory[] }) {
+  if (!memories.length) return <p className="obs-empty"><MapPin aria-hidden="true" size={25} />Aucun lieu mémorisé.</p>
+  const latest = [...memories].sort((a, b) => b.timestamp - a.timestamp).slice(0, 12)
+  return (
+    <ul className="obs-places">
+      {latest.map((place, index) => {
+        const food = place.kind === 'food'
+        const Icon = food ? Sprout : Shield
+        return <li key={`${place.kind}-${index}`}>
+          <Icon aria-hidden="true" size={18} color={food ? '#a8c99b' : '#e9a08d'} />
+          <div><strong>{food ? 'Nourriture' : 'Danger'}</strong>
+            <span className="obs-number">x {coordinate.format(place.x)} · y {coordinate.format(place.y)}</span>
+          </div>
+          <small>Force {percent(place.strength)}<br />à {coordinate.format(place.timestamp)} s</small>
+        </li>
+      })}
+    </ul>
+  )
+}
+
+function Journal({ logs }: { logs: string[] }) {
+  if (!logs.length) return <p className="obs-empty"><Feather aria-hidden="true" size={25} />Aucune découverte consignée.</p>
+  return <ol className="obs-journal">{logs.slice(-10).reverse().map((text, index) =>
+    <li key={`${index}-${text}`}>{text}</li>)}</ol>
+}
+
+const tabs = ['Savoirs', 'ADN', 'Mémoire', 'Journal'] as const
+type InspectorTab = (typeof tabs)[number]
+
+interface InspectorProps {
+  human: Human
+  onClose(): void
+  onTeach(kind: TeachingKind): void
+}
+
+function InspectorContent({ human, onClose, onTeach }: InspectorProps) {
+  const id = useId()
+  const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
+  const [teaching, setTeaching] = useState(false)
+  const [selected, setSelected] = useState<TeachingKind | null>(null)
+  const [notice, setNotice] = useState('')
+  const teachOpener = useRef<HTMLButtonElement>(null)
+  const firstChoice = useRef<HTMLInputElement>(null)
+  const returnToTeach = useRef(false)
+
+  useLayoutEffect(() => {
+    if (teaching) firstChoice.current?.focus({ preventScroll: true })
+    else if (returnToTeach.current) {
+      teachOpener.current?.focus({ preventScroll: true })
+      returnToTeach.current = false
+    }
+  }, [teaching])
+
+  function finishTeaching() {
+    returnToTeach.current = true
+    setTeaching(false)
+  }
+
+  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next = index
+    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = tabs.length - 1
+    else return
+    event.preventDefault()
+    setActiveTab(tabs[next])
+    document.getElementById(`${id}-tab-${next}`)?.focus()
+  }
+
+  return (
+    <ObservationDialog variant="inspector" titleId={`${id}-title`} onClose={onClose}>
+      <header className="obs-head">
+        <span className="obs-seal"><Fingerprint aria-hidden="true" /></span>
+        <div className="obs-head-copy"><p className="obs-eyebrow">Fiche individuelle</p>
+          <h2 id={`${id}-title`}>{human.name}</h2>
+          <p className="obs-subtitle">{coordinate.format(human.age)} ans <span>·</span> Génération {human.generation}
+            {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
+          </p>
+        </div>
+        <CloseObservation onClose={onClose} />
+      </header>
+      <Vitals human={human} />
+      {teaching ? (
+        <>
+          <div className="obs-scroll obs-teach-scroll">
+            <fieldset className="obs-lessons">
+              <legend>Transmettre un savoir</legend>
+              <p>La confiance dans ce savoir passera à 100 %.</p>
+              <div className="obs-choices">
+                {revelations.map(({ kind, lesson }, index) => {
+                  const { name, icon: Icon, colour } = knowledgeTopics[kind]
+                  return (
+                    <label key={kind} className={`obs-choice${selected === kind ? ' is-selected' : ''}`}>
+                      <input type="radio" ref={index === 0 ? firstChoice : undefined} name={`${id}-revelation`}
+                        checked={selected === kind} onChange={() => setSelected(kind)} />
+                      <Icon aria-hidden="true" color={colour} size={18} />
+                      <span><strong>{name}</strong><small>{lesson}</small></span>
+                      <span className="obs-radio" aria-hidden="true">{selected === kind && <Check size={12} />}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+          </div>
+          <footer className="obs-actions">
+            <button type="button" className="obs-back" onClick={finishTeaching}><ChevronLeft size={15} />Retour</button>
+            <button type="button" className="obs-primary" disabled={selected === null} onClick={() => {
+              if (!selected) return
+              onTeach(selected)
+              setNotice(`Savoir transmis à ${human.name} · ${knowledgeTopics[selected].name}.`)
+              setActiveTab('Savoirs')
+              finishTeaching()
+            }}><Sparkles aria-hidden="true" size={16} />Transmettre</button>
+          </footer>
+        </>
+      ) : (
+        <>
+          <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
+            {tabs.map((tab, index) => (
+              <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
+                aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
+                onClick={() => setActiveTab(tab)} onKeyDown={event => navigateTabs(event, index)}>{tab}</button>
+            ))}
+          </div>
+          {tabs.map((tab, index) => (
+            <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
+              className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
+              {tab === activeTab && (
+                tab === 'Savoirs' ? <KnowledgePanel human={human} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
+                  tab === 'Mémoire' ? <Places memories={human.spatialMemory} /> : <Journal logs={human.logs} />
+              )}
+            </section>
+          ))}
+          <footer className="obs-actions">
+            <span className="obs-notice" role="status">{notice}</span>
+            <button ref={teachOpener} type="button" className="obs-primary" onClick={() => {
+              setSelected(null)
+              setNotice('')
+              setTeaching(true)
+            }}><Sparkles aria-hidden="true" size={16} />Enseigner</button>
+          </footer>
+        </>
+      )}
+    </ObservationDialog>
+  )
+}
+
+export function InspectorSheet(props: InspectorProps) {
+  return <InspectorContent key={props.human.id} {...props} />
+}

@@ -1,9 +1,13 @@
 import {
   forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef,
 } from 'react'
-import type { IslandId, World } from '../types/simulation'
+import type { IslandId, Position, World, WorldEvent } from '../types/simulation'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
+import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
+import { drawKeyboardTarget, drawSelection, MapEffects } from '../renderer/mapEffects'
+
+export type { MapHit } from '../renderer/entityIllustration'
 
 // A 6-megapixel RGBA surface costs 24 MiB. Most phones and tablets fit at native density.
 const maxCanvasPixels = 6 * 1024 * 1024
@@ -12,6 +16,7 @@ const maxCanvasEdge = 4096
 export interface GameCanvasHandle {
   focusMap(): void
   refreshEntities(): void
+  showEvent(event: WorldEvent): void
   zoomIn(): void
   zoomOut(): void
   resetView(): void
@@ -20,9 +25,11 @@ export interface GameCanvasHandle {
 interface GameCanvasProps {
   world: World
   layers: MapLayers
+  selectedId?: string
+  showSignals: boolean
   onZoomChange?: (percent: number) => void
   onViewChange?: (view: MapView) => void
-  onTap?: () => void
+  onTap?: (point: Position, radius: number, hit: MapHit) => void
 }
 
 /** Fit the actual coastline across seeds and place names just clear of its southern edge. */
@@ -47,26 +54,27 @@ function mapLayout(world: World) {
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { world, layers, onZoomChange, onViewChange, onTap }, ref,
+  { world, layers, selectedId, showSignals, onZoomChange, onViewChange, onTap }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
-  const controls = useRef<Pick<GameCanvasHandle, 'zoomIn' | 'zoomOut' | 'resetView'> | null>(null)
+  const controls = useRef<Omit<GameCanvasHandle, 'focusMap' | 'refreshEntities'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
-  const current = useRef({ layers, onZoomChange, onViewChange, onTap })
+  const current = useRef({ layers, selectedId, showSignals, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
 
   useLayoutEffect(() => {
-    current.current = { layers, onZoomChange, onViewChange, onTap }
-  }, [layers, onZoomChange, onViewChange, onTap])
+    current.current = { layers, selectedId, showSignals, onZoomChange, onViewChange, onTap }
+  }, [layers, selectedId, showSignals, onZoomChange, onViewChange, onTap])
 
-  useLayoutEffect(() => { invalidate.current?.() }, [layers])
+  useLayoutEffect(() => { invalidate.current?.() }, [layers, selectedId, showSignals])
 
   useImperativeHandle(ref, () => ({
     focusMap: () => canvasRef.current?.focus({ preventScroll: true }),
     refreshEntities: () => {
       if (current.current.layers.entities) invalidate.current?.()
     },
+    showEvent: (event) => controls.current?.showEvent(event),
     zoomIn: () => controls.current?.zoomIn(),
     zoomOut: () => controls.current?.zoomOut(),
     resetView: () => controls.current?.resetView(),
@@ -77,6 +85,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const camera = new Camera(layout.bounds)
+    const effects = new MapEffects()
     let renderer: CanvasRenderer | undefined
     let frame = 0
     let lastZoom = -1
@@ -84,7 +93,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let labelsVisible: boolean | undefined
     let resolutionQuery: MediaQueryList | undefined
 
-    function redraw(): void {
+    function redraw(now: number): void {
       frame = 0
       if (!ctx || !canvas) return
       const view = camera.view
@@ -94,8 +103,18 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       renderer ??= new CanvasRenderer(world)
       ctx.setTransform(ratioX * view.scale, 0, 0, ratioY * view.scale, ratioX * view.offsetX, ratioY * view.offsetY)
       ctx.save()
-      renderer.draw(ctx, current.current.layers, view.scale)
+      const { layers, selectedId, showSignals } = current.current
+      renderer.draw(ctx, layers, view.scale)
+      if (layers.entities && selectedId) {
+        const human = world.humans.find(person => person.id === selectedId && person.health > 0)
+        if (human) drawSelection(ctx, human, view.scale)
+      }
+      if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities)) schedule()
       ctx.restore()
+      if (canvas.dataset.keyboardTarget === 'true') {
+        ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
+        drawKeyboardTarget(ctx, view.width / 2, view.height / 2)
+      }
       // Simulation ticks move entities. Only a camera or layer change needs new label positions.
       const viewChanged =
         lastView?.width !== view.width || lastView.height !== view.height ||
@@ -152,6 +171,11 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     }
 
     controls.current = {
+      showEvent(event) {
+        if (event.kind !== 'lightning' && !(current.current.showSignals && current.current.layers.entities)) return
+        effects.add(event, performance.now())
+        schedule()
+      },
       zoomIn() { camera.zoomBy(1.25); schedule() },
       zoomOut() { camera.zoomBy(1 / 1.25); schedule() },
       resetView() { camera.reset(); schedule() },
@@ -159,7 +183,10 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     invalidate.current = schedule
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
-    const unbind = bindCamera(canvas, camera, schedule, () => current.current.onTap?.())
+    const unbind = bindCamera(canvas, camera, schedule, (point, radius, scale) => {
+      const hit = current.current.layers.entities ? pickIllustration(world, point, scale) : {}
+      current.current.onTap?.(point, radius, hit)
+    })
     window.addEventListener('resize', resize)
     watchResolution()
     return () => {
@@ -179,7 +206,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         ref={canvasRef}
         className="terrain-canvas"
         tabIndex={0}
-        aria-label="Carte de l’archipel. Déplacez la vue avec les flèches, zoomez avec plus et moins, ou recadrez avec la touche Début."
+        aria-label="Carte de l’archipel. Déplacez la vue avec les flèches et ajustez le viseur avec Maj et les flèches. Entrée ou Espace utilise le pouvoir choisi au centre. Plus et moins règlent le zoom. Début recentre la carte."
         style={{ display: 'block', width: '100%', height: '100%', touchAction: 'none', backgroundColor: '#1B3B4B' }}
       >
         L’archipel comprend l’île d’Auréa et deux îlots voisins.

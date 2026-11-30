@@ -1,38 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  BookOpen,
-  Check,
-  CircleHelp,
-  Compass,
-  Eye,
-  Fingerprint,
-  Focus,
-  Hand,
-  Layers3,
-  Map,
-  Minus,
-  Mountain,
-  Mouse,
-  PawPrint,
-  Plus,
-  Sprout,
-  UsersRound,
-  X,
-} from 'lucide-react'
-import { GameCanvas, type GameCanvasHandle } from './components/GameCanvas'
-import { MapLegend } from './components/MapLegend'
+import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
+import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { CompassRose } from './components/CompassRose'
+import { GodDock } from './components/GodDock'
+import { InspectorSheet } from './components/InspectorSheet'
+import { IslandStatsModal } from './components/IslandStatsModal'
+import { MapControls } from './components/MapControls'
+import { MapLegend } from './components/MapLegend'
+import { NavigationGuide } from './components/NavigationGuide'
+import { TopBar } from './components/TopBar'
+import type { MapPower, TeachingKind } from './engine/godPowers'
 import { generateWorld } from './engine/mapGenerator'
 import { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
-import type { World } from './types/simulation'
-
-const layerOptions = [
-  { key: 'relief', title: 'Relief et végétation', icon: Mountain },
-  { key: 'entities', title: 'Habitants et ressources', icon: PawPrint },
-  { key: 'labels', title: 'Noms des îles', icon: Map },
-] as const
+import type { Human, Position, SimulationSpeed, World, WorldStats } from './types/simulation'
 
 function initialWorld() {
   const query = new URLSearchParams(window.location.search)
@@ -59,68 +41,105 @@ function entityCounts(world: World) {
   }
 }
 
+type Observation = { kind: 'person'; human: Human } | { kind: 'stats'; stats: WorldStats }
+type ObservationTarget = { kind: 'person'; id: string } | { kind: 'stats' }
+
 function App() {
   const [simulation] = useState(() => new SimulationEngine(initialWorld()))
-  const world = simulation.world
+  const { world } = simulation
   const [counts, setCounts] = useState(() => entityCounts(world))
   const [view, setView] = useState<MapView>()
-  // The HUD only needs the scale. Panning updates the Canvas without rerendering React.
+  const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
+  const [power, setPower] = useState<MapPower>('inspect')
+  const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
+  const [showSignals, setShowSignals] = useState(true)
+  const [showWelcome, setShowWelcome] = useState(true)
+  const [notice, setNotice] = useState<{ text: string } | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [observation, setObservation] = useState<Observation | null>(null)
+  const target = useRef<ObservationTarget | null>(null)
+  const canvas = useRef<GameCanvasHandle>(null)
+
+  const refreshCounts = useCallback(() => {
+    setCounts((previous) =>
+      previous.humans === world.humans.length &&
+      previous.animals === world.animals.length &&
+      previous.resources === world.resources.length
+        ? previous
+        : entityCounts(world),
+    )
+  }, [world])
+
+  const closeObservation = useCallback(() => {
+    target.current = null
+    setObservation(null)
+  }, [])
+
+  // React receives snapshots. The simulation can keep advancing while a sheet is open.
+  const refreshObservation = useCallback(() => {
+    const watching = target.current
+    if (!watching) return
+    if (watching.kind === 'stats') {
+      setObservation({ kind: 'stats', stats: simulation.getStats() })
+      return
+    }
+    const human = world.humans.find((candidate) => candidate.id === watching.id && candidate.health > 0)
+    if (human) {
+      setObservation({ kind: 'person', human: structuredClone(human) })
+    } else {
+      closeObservation()
+      setNotice({ text: 'Cet humain est mort.' })
+    }
+  }, [world, simulation, closeObservation])
+
   const updateScale = useCallback((next: MapView) => {
     setView((previous) =>
       previous?.scale === next.scale && previous.zoomPercent === next.zoomPercent ? previous : next,
     )
   }, [])
-  const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
-  const [showLayers, setShowLayers] = useState(false)
-  const [helpOpen, setHelpOpen] = useState(false)
-  const canvas = useRef<GameCanvasHandle>(null)
-  const layersPanel = useRef<HTMLDivElement>(null)
-  const helpDialog = useRef<HTMLDialogElement>(null)
-  const helpButton = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => simulation.subscribeEvents((event) => canvas.current?.showEvent(event)), [simulation])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 2800)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   useEffect(() => {
     let frame: number | undefined
     let previousTime: number | undefined
-    let lastCounts = entityCounts(world)
-
+    let lastHUD = -Infinity
     function animate(time: number) {
       if (previousTime !== undefined) {
-        // RAF timestamps are monotonic. Limit catch-up after an OS or main-thread stall.
         const realSeconds = Math.min((time - previousTime) / 1000, 0.25)
         if (simulation.advance(realSeconds) > 0) {
           canvas.current?.refreshEntities()
-          if (
-            lastCounts.humans !== world.humans.length ||
-            lastCounts.animals !== world.animals.length ||
-            lastCounts.resources !== world.resources.length
-          ) {
-            lastCounts = entityCounts(world)
-            setCounts(lastCounts)
+          if (time - lastHUD >= 200) {
+            refreshCounts()
+            refreshObservation()
+            lastHUD = time
           }
         }
       }
       previousTime = time
       frame = window.requestAnimationFrame(animate)
     }
-
     function resume() {
       if (!document.hidden && frame === undefined) frame = window.requestAnimationFrame(animate)
     }
-
     function suspend() {
       if (frame !== undefined) window.cancelAnimationFrame(frame)
       frame = undefined
       previousTime = undefined
     }
-
-    function visibilityChanged() {
-      if (document.hidden) suspend()
-      else resume()
-    }
-
     const events = new AbortController()
     const options = { signal: events.signal }
-    document.addEventListener('visibilitychange', visibilityChanged, options)
+    document.addEventListener(
+      'visibilitychange',
+      () => (document.hidden ? suspend() : resume()),
+      options,
+    )
     window.addEventListener('pagehide', suspend, options)
     window.addEventListener('pageshow', resume, options)
     window.addEventListener('blur', suspend, options)
@@ -130,67 +149,72 @@ function App() {
       events.abort()
       suspend()
     }
-  }, [simulation, world])
+  }, [simulation, refreshCounts, refreshObservation])
 
-  useEffect(() => {
-    if (!showLayers) return
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !layersPanel.current?.contains(event.target))
-        setShowLayers(false)
+  function changeSpeed(next: SimulationSpeed) {
+    simulation.setSpeed(next)
+    setSpeed(next)
+    refreshCounts()
+    refreshObservation()
+  }
+
+  function mapTap(point: Position, radius: number, hit: MapHit) {
+    setShowWelcome(false)
+    if ((power === 'inspect' || power === 'smite') && !layers.entities) {
+      setNotice({ text: 'Affichez le calque Habitants et ressources pour choisir une cible.' })
+      return
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShowLayers(false)
-        layersPanel.current?.querySelector('button')?.focus()
-      }
+    const targetId = power === 'inspect' ? hit.humanId : power === 'smite' ? hit.entityId : undefined
+    const result = simulation.usePower({ power, point, radius, targetId })
+    if (power === 'inspect' && result.ok && result.humanId) {
+      target.current = { kind: 'person', id: result.humanId }
+      setNotice(null)
+    } else {
+      setNotice({ text: result.message })
     }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [showLayers])
+    refreshObservation()
+    refreshCounts()
+    canvas.current?.refreshEntities()
+  }
 
-  useEffect(() => {
-    if (helpOpen && !helpDialog.current?.open) helpDialog.current?.showModal()
-  }, [helpOpen])
+  function teach(kind: TeachingKind) {
+    if (target.current?.kind !== 'person') return
+    const result = simulation.usePower({ power: 'teach', humanId: target.current.id, kind })
+    setNotice({ text: result.message })
+    refreshObservation()
+    canvas.current?.refreshEntities()
+  }
 
-  const zoom = view?.zoomPercent ?? 100
-  const tileScale = view?.scale ?? 4
-  const scaleUnits = [1, 2, 5, 10, 20, 50, 100].filter((units) => units * tileScale <= 90).at(-1) ?? 1
-  const closeHelp = () => helpDialog.current?.close()
+  function openStats() {
+    target.current = { kind: 'stats' }
+    refreshObservation()
+  }
 
+  const selectedId = observation?.kind === 'person' ? observation.human.id : undefined
+  const message =
+    notice?.text ??
+    (showWelcome ? 'Mode Dieu actif — touchez un humain pour observer son apprentissage' : '')
   return (
-    <div className="atlas-shell flex flex-col">
-      <header className="atlas-header flex items-center justify-between">
-        <div className="brand">
-          <img src="/atlas.svg" alt="" width="44" height="44" />
-          <div>
-            <div className="wordmark">Human to God</div>
-            <div className="brand-subtitle">À l’aube de l’humanité</div>
-          </div>
-        </div>
-        <div className="header-actions">
-          <span className="mode">
-            <span className="mode-dot" />
-            Mode Dieu
-          </span>
-          <span className="divider" />
-          <button
-            className="help-button"
-            ref={helpButton}
-            onClick={() => setHelpOpen(true)}
-            aria-label="Guide de navigation"
-            title="Guide de navigation"
-          >
-            <CircleHelp size={20} />
-          </button>
-        </div>
-      </header>
-
+    <div className="atlas-shell flex flex-col" onClickCapture={() => setShowWelcome(false)}>
+      <TopBar
+        speed={speed}
+        population={counts.humans}
+        showSignals={showSignals}
+        onSpeedChange={changeSpeed}
+        onToggleSignals={() => setShowSignals((previous) => !previous)}
+        onStats={openStats}
+        onHelp={() => setHelpOpen(true)}
+      />
       <main className="map-stage">
-        <GameCanvas ref={canvas} world={world} layers={layers} onViewChange={updateScale} />
+        <GameCanvas
+          ref={canvas}
+          world={world}
+          layers={layers}
+          onViewChange={updateScale}
+          onTap={mapTap}
+          selectedId={selectedId}
+          showSignals={showSignals}
+        />
         <div className="map-vignette" aria-hidden="true" />
         <div className="chart-frame" aria-hidden="true">
           <i />
@@ -211,97 +235,27 @@ function App() {
         </section>
         <CompassRose />
         <MapLegend />
-        <div className="map-dock">
-          <div className="dock-inner glass">
-            <button
-              className="explore-mode"
-              title="Explorer la carte au clavier ou au toucher"
-              onClick={() => {
-                setShowLayers(false)
-                canvas.current?.focusMap()
-              }}
-            >
-              <Hand size={16} />
-              <span>Explorer</span>
-            </button>
-            <div className="layers-control" ref={layersPanel}>
-              <button
-                className={'dock-button' + (showLayers ? ' active' : '')}
-                aria-expanded={showLayers}
-                aria-controls="map-layers"
-                onClick={() => setShowLayers(!showLayers)}
-                title="Calques de la carte"
-              >
-                <Layers3 size={17} />
-                <span>Calques</span>
-              </button>
-              {showLayers && (
-                <section className="layers-popover glass" id="map-layers">
-                  <h2>Calques de la carte</h2>
-                  {layerOptions.map(({ key, title, icon: Icon }) => (
-                    <label key={key}>
-                      <Icon size={16} />
-                      <span>{title}</span>
-                      <input
-                        type="checkbox"
-                        checked={layers[key]}
-                        onChange={() =>
-                          setLayers((previous) => ({ ...previous, [key]: !previous[key] }))
-                        }
-                      />
-                      <span className="toggle-check" aria-hidden="true">
-                        {layers[key] && <Check size={12} />}
-                      </span>
-                    </label>
-                  ))}
-                </section>
-              )}
-            </div>
-            <span className="dock-divider" />
-            <button
-              className="center-button"
-              onClick={() => canvas.current?.resetView()}
-              aria-label="Recentrer l’archipel"
-              title="Recentrer l’archipel"
-            >
-              <Focus size={18} />
-            </button>
-          </div>
+        <MapControls
+          layers={layers}
+          view={view}
+          onLayer={(key) => setLayers((previous) => ({ ...previous, [key]: !previous[key] }))}
+          onReset={() => canvas.current?.resetView()}
+          onZoomIn={() => canvas.current?.zoomIn()}
+          onZoomOut={() => canvas.current?.zoomOut()}
+        />
+        <div className={'map-notice' + (message ? ' visible' : '')} role="status">
+          {message}
         </div>
-        <div className="zoom-stack glass">
-          <button
-            onClick={() => canvas.current?.zoomIn()}
-            aria-label="Zoom avant"
-            title="Zoom avant"
-            disabled={view?.canZoomIn === false}
-          >
-            <Plus size={19} />
-          </button>
-          <output aria-label="Niveau de zoom">
-            {zoom}
-            <span>%</span>
-          </output>
-          <button
-            onClick={() => canvas.current?.zoomOut()}
-            aria-label="Zoom arrière"
-            title="Zoom arrière"
-            disabled={view?.canZoomOut === false}
-          >
-            <Minus size={19} />
-          </button>
-        </div>
-        <div className="scale-key" aria-hidden="true">
-          <span>{scaleUnits} tuiles</span>
-          <i style={{ width: scaleUnits * tileScale }} />
-        </div>
+        <GodDock
+          active={power}
+          onSelect={(next) => {
+            setPower(next)
+            setNotice(null)
+          }}
+        />
       </main>
-
       <footer className="status-bar">
         <div className="counts">
-          <span title="Population humaine">
-            <UsersRound />
-            <b>{counts.humans}</b> humains
-          </span>
           <span title="Faune présente">
             <PawPrint />
             <b>{counts.animals}</b> animaux
@@ -317,71 +271,18 @@ function App() {
           <b>{String(world.seed).padStart(6, '0')}</b>
         </div>
       </footer>
-
-      <dialog
-        ref={helpDialog}
-        className="help-dialog glass"
-        aria-labelledby="help-title"
-        onClose={() => {
-          setHelpOpen(false)
-          helpButton.current?.focus()
-        }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeHelp()
-        }}
-      >
-        <div className="help-content">
-          <div className="help-heading">
-            <BookOpen size={19} />
-            <button className="icon-button" onClick={closeHelp} aria-label="Fermer le guide">
-              <X size={18} />
-            </button>
-          </div>
-          <h2 id="help-title">Guide de navigation</h2>
-          <p>Explorez l’île d’Auréa et ses deux îlots voisins.</p>
-          <ul>
-            <li>
-              <Hand />
-              <div>
-                <strong>Sur écran tactile</strong>
-                <span>Glissez avec un doigt. Pincez ou écartez deux doigts pour zoomer.</span>
-              </div>
-            </li>
-            <li>
-              <Mouse />
-              <div>
-                <strong>À la souris et au clavier</strong>
-                <span>
-                  Glissez ou utilisez la molette. Sur la carte, les flèches déplacent la vue, + et −
-                  règlent le zoom.
-                </span>
-              </div>
-            </li>
-            <li>
-              <Compass />
-              <div>
-                <strong>Retrouver l’archipel</strong>
-                <span>
-                  Utilisez le viseur de recentrage ou la touche Début pour retrouver les trois îles.
-                </span>
-              </div>
-            </li>
-            <li>
-              <Eye />
-              <div>
-                <strong>Lire la carte</strong>
-                <span>
-                  Ouvrez la légende pour identifier un biome ou une entité. Les calques permettent de
-                  les afficher séparément.
-                </span>
-              </div>
-            </li>
-          </ul>
-          <button className="back-map" onClick={closeHelp}>
-            Retour à la carte
-          </button>
-        </div>
-      </dialog>
+      {observation?.kind === 'person' && (
+        <InspectorSheet
+          key={observation.human.id}
+          human={observation.human}
+          onClose={closeObservation}
+          onTeach={teach}
+        />
+      )}
+      {observation?.kind === 'stats' && (
+        <IslandStatsModal stats={observation.stats} onClose={closeObservation} />
+      )}
+      {helpOpen && <NavigationGuide onClose={() => setHelpOpen(false)} />}
     </div>
   )
 }

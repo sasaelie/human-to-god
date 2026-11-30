@@ -98,6 +98,16 @@ export type GodPower =
   | 'smite'
   | 'teach'
 
+/** Snapshot of a physical or cultural event; renderers decide how long to display it. */
+export interface WorldEvent {
+  kind: 'discovery' | 'transmission' | 'danger' | 'teaching' | 'lightning'
+  from: Position
+  to?: Position
+  humanId?: string
+}
+
+export type WorldEventSink = (event: WorldEvent) => void
+
 export type SimulationSpeed = 0 | 1 | 3 | 10
 
 export interface World {
@@ -112,6 +122,8 @@ export interface World {
   resources: Resource[]
   maxGeneration: number
   nextHumanId: number
+  nextAnimalId?: number
+  nextResourceId?: number
   randomState: number
   elapsedSeconds: number
 }
