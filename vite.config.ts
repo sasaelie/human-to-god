@@ -28,7 +28,7 @@ export default defineConfig({
           { src: '/icons/atlas-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      includeAssets: ['atlas.svg'],
+      includeAssets: ['atlas.svg', 'atlas-title.webp'],
       workbox: {
         globPatterns: ['**/*.{html,js,css,woff,woff2}'],
         navigateFallback: 'index.html',

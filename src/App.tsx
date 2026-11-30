@@ -11,6 +11,7 @@ import { NavigationGuide } from './components/NavigationGuide'
 import { TopBar } from './components/TopBar'
 import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
+import { HomeScreen } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
@@ -282,6 +283,7 @@ function Game({ simulation, restored, game }: GameProps) {
           error={game.error}
           confirmRestore={game.confirmRestore}
           onSave={game.onSave}
+          onHome={game.onHome}
           onRetry={game.onRetry}
           onReset={game.onReset}
           onClose={() => setMenuOpen(false)}
@@ -292,12 +294,21 @@ function Game({ simulation, restored, game }: GameProps) {
 }
 export default function App() {
   const game = useWorldSession()
-  if (!game.session) {
+  if (game.screen === 'home' || !game.session) {
     return (
-      <main className="atlas-loading" role="status">
-        <img src="/atlas.svg" alt="" width="48" height="48" />
-        <p>Ouverture de l’archipel…</p>
-      </main>
+      <HomeScreen
+        canContinue={game.session !== null}
+        hasProgress={game.session !== null || game.hasUnreadableSave}
+        lastSavedAt={game.lastSavedAt}
+        busy={game.status === 'loading' || game.status === 'saving' || game.status === 'resetting'}
+        error={game.error}
+        canSave={game.played && !game.confirmRestore}
+        confirmRestore={game.played && game.confirmRestore}
+        onContinue={game.onContinue}
+        onNew={game.onReset}
+        onSave={game.onSave}
+        onRetry={game.onRetry}
+      />
     )
   }
   return (

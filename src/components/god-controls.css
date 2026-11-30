@@ -214,6 +214,7 @@
 .game-menu-body .game-menu-save { background: #ddbb7f; border-color: #e4c58c; color: #1b2c2d; }
 .game-menu-body .game-menu-save:hover:enabled { background: #ebcc94; color: #1b2c2d; }
 .game-menu-body .game-menu-new { margin-top: 9px; }
+.game-menu-body .game-menu-home { margin-top: 9px; border-color: transparent; color: var(--brass); }
 .game-menu-choices { display: grid; grid-template-columns: auto 1fr; gap: 9px; }
 .game-menu-body .game-menu-replace { color: #ffcab9; border-color: #a9736299; background: #a74f3324; }
 .game-menu-body .game-menu-replace:hover:enabled { color: #ffe0cc; background: #a74f3340; }

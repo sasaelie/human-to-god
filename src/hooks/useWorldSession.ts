@@ -10,6 +10,9 @@ interface Session {
 }
 
 interface SaveState {
+  screen: 'home' | 'game'
+  played: boolean
+  hasUnreadableSave: boolean
   session: Session | null
   status: 'idle' | 'loading' | 'saving' | 'resetting' | 'error'
   lastSavedAt: number | null
@@ -18,6 +21,9 @@ interface SaveState {
 }
 
 const initial: SaveState = {
+  screen: 'home',
+  played: false,
+  hasUnreadableSave: false,
   session: null,
   status: 'loading',
   lastSavedAt: null,
@@ -49,7 +55,13 @@ function storageMessage(error: unknown, operation: 'read' | 'save' | 'reset') {
 
 export function useWorldSession() {
   const [state, setState] = useState<SaveState>(initial)
-  const actions = useRef<{ save(): void; retry(): void; reset(): void } | null>(null)
+  const actions = useRef<{
+    save(): void
+    retry(): void
+    reset(): void
+    resume(): void
+    home(): void
+  } | null>(null)
 
   useEffect(() => {
     const { seed, layout } = worldOptions()
@@ -62,10 +74,23 @@ export function useWorldSession() {
     let sequence = 0
     let busy = false
     let queuedSave = false
+    let storageUnavailable = false
+    let timer: number | undefined
 
     function update(patch: Partial<SaveState>) {
+      const previousScreen = current.screen
       current = { ...current, ...patch }
-      if (!disposed) setState(current)
+      if (disposed) return
+      if (previousScreen !== current.screen) {
+        if (current.screen === 'game') {
+          timer = window.setInterval(() => {
+            if (!document.hidden) autosave()
+          }, 30_000)
+        } else {
+          window.clearInterval(timer)
+        }
+      }
+      setState(current)
     }
 
     function newEngine() {
@@ -115,73 +140,129 @@ export function useWorldSession() {
       }
     }
 
-    async function read() {
+    async function read(reason: 'open' | 'continue' | 'retry') {
       if (busy || disposed) return
       busy = true
       update({ status: 'loading', error: null })
-      let saveInitial = false
+      let saveRecoveredSession = false
       try {
         const stored = await storage.load()
         if (disposed) return
+        storageUnavailable = false
+        // A retry from a memory-only game may discover an empty slot. The player can
+        // keep that game. Opening the title screen itself never creates or writes one.
+        const keepLocal = !stored && reason === 'retry' && current.played
         const nextSession = stored
           ? session(new SimulationEngine(stored.world, undefined, stored.clock), true)
-          : (current.session ?? session(newEngine(), false))
+          : keepLocal
+            ? current.session
+            : null
+        const screen =
+          nextSession && (reason === 'continue' || current.screen === 'game') ? 'game' : 'home'
         update({
           session: nextSession,
+          screen,
+          played: screen === 'game' || keepLocal,
           status: 'idle',
           lastSavedAt: stored?.savedAt ?? null,
           confirmRestore: false,
+          hasUnreadableSave: false,
         })
-        saveInitial = stored === null
+        saveRecoveredSession = keepLocal
       } catch (error) {
         if (disposed) return
-        if (!current.session) update({ session: session(newEngine(), false) })
+        storageUnavailable = !(error instanceof InvalidSaveError)
+        if (error instanceof InvalidSaveError) update({ hasUnreadableSave: true })
         fail(error, 'read')
       } finally {
         busy = false
       }
-      if (saveInitial) void save()
+      if (saveRecoveredSession) void save()
     }
 
     async function reset() {
       if (disposed || busy) return
+      const replacing = Boolean(current.session) || current.hasUnreadableSave
+      const engine = newEngine()
+      if (storageUnavailable) {
+        update({ session: session(engine, false), screen: 'game', played: true, lastSavedAt: null })
+        return
+      }
       busy = true
       update({ status: 'resetting', error: null })
       try {
-        const engine = newEngine()
-        const savedAt = await storage.reset({ world: engine.world, clock: engine.clock })
+        const snapshot = { world: engine.world, clock: engine.clock }
+        const savedAt = replacing ? await storage.reset(snapshot) : await storage.save(snapshot)
         update({
           session: session(engine, false),
+          screen: 'game',
+          played: true,
           status: 'idle',
           lastSavedAt: savedAt,
           confirmRestore: false,
+          hasUnreadableSave: false,
         })
       } catch (error) {
-        fail(error, 'reset')
+        // If the first write is denied or the disk is full, a fresh game remains playable.
+        // An existing or conflicting save is kept until an explicit replacement succeeds.
+        if (!replacing && !(error instanceof SaveConflictError || error instanceof InvalidSaveError)) {
+          update({ session: session(engine, false), screen: 'game', played: true })
+          fail(error, 'save')
+        } else {
+          fail(error, 'reset')
+        }
       } finally {
         busy = false
       }
     }
 
-    actions.current = { save, reset, retry: () => (current.confirmRestore ? void read() : void save()) }
-    void read()
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void save()
-    }, 30_000)
+    function resume() {
+      if (busy || !current.session || current.screen !== 'home') return
+      if (current.status === 'error') {
+        // Keep locally played progress available after a failed write or read.
+        update({ screen: 'game', played: true })
+      } else {
+        // Another tab may have saved a later version while this title screen was idle.
+        void read('continue')
+      }
+    }
+
+    function home() {
+      if (busy || current.screen !== 'game') return
+      update({ screen: 'home' })
+      if (!current.confirmRestore) void save()
+    }
+
+    function autosave() {
+      if (current.screen === 'game') void save()
+    }
+
+    actions.current = {
+      save,
+      reset,
+      resume,
+      home,
+      retry: () => (current.confirmRestore || !current.session ? void read('retry') : void save()),
+    }
+    void read('open')
     const onHidden = () => {
-      if (document.hidden) void save()
+      if (document.hidden) autosave()
     }
-    const onPageHide = () => {
-      void save()
+    const onFocus = () => {
+      // A second tab can create the first save while this title screen is in the background.
+      if (current.screen === 'home' && !current.session && current.status === 'idle') void read('open')
     }
+    const onPageHide = autosave
     document.addEventListener('visibilitychange', onHidden)
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('focus', onFocus)
     return () => {
       disposed = true
       actions.current = null
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onHidden)
       window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('focus', onFocus)
       storage.close()
     }
   }, [])
@@ -191,5 +272,7 @@ export function useWorldSession() {
     onSave: () => actions.current?.save(),
     onRetry: () => actions.current?.retry(),
     onReset: () => actions.current?.reset(),
+    onContinue: () => actions.current?.resume(),
+    onHome: () => actions.current?.home(),
   }
 }

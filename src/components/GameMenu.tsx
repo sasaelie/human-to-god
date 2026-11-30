@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArchiveRestore, Clock3, FolderOpen, Save, TriangleAlert, X } from 'lucide-react'
+import { ArchiveRestore, Clock3, FolderOpen, House, Save, TriangleAlert, X } from 'lucide-react'
 
 export type GameSaveStatus = 'idle' | 'loading' | 'saving' | 'resetting' | 'error'
 
@@ -12,6 +12,7 @@ interface GameMenuProps {
   onRetry: () => void
   onReset: () => void
   onClose: () => void
+  onHome: () => void
 }
 
 type Confirmation = 'reset' | 'restore'
@@ -40,7 +41,7 @@ const progressText = {
 } as const
 
 export function GameMenu({
-  status, lastSavedAt, error, confirmRestore = false, onSave, onRetry, onReset, onClose,
+  status, lastSavedAt, error, confirmRestore = false, onSave, onRetry, onReset, onClose, onHome,
 }: GameMenuProps) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -165,6 +166,10 @@ export function GameMenu({
             </button>
           </>
         )}
+        <button type="button" className="game-menu-home" disabled={busy} onClick={onHome}>
+          <House aria-hidden="true" size={17} />
+          Retour à l’accueil
+        </button>
       </div>
     </dialog>
   )
