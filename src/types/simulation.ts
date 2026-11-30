@@ -1,0 +1,99 @@
+/** Positions use tile units. A tile at column x and row y has its centre at (x + .5, y + .5). */
+export interface Position {
+  x: number
+  y: number
+}
+
+export type Biome = 'deep_water' | 'shallow_water' | 'sand' | 'grass' | 'forest' | 'rock'
+export type IslandId = 'main' | 'northwest' | 'southeast'
+
+export interface Island extends Position {
+  id: IslandId
+  name: string
+}
+
+export interface Tile {
+  biome: Biome
+  /** Signed relief from -1 (ocean floor) through 0 (shoreline) to 1 (summit). */
+  elevation: number
+  island: IslandId | null
+}
+
+export interface DNA {
+  speed: number
+  curiosity: number
+  caution: number
+  strength: number
+  sociability: number
+}
+
+export type BerryKind = 'berry_safe' | 'berry_toxic'
+export type AnimalKind = 'prey' | 'predator'
+export type KnowledgeKind = BerryKind | AnimalKind | 'human'
+
+export interface Knowledge {
+  value: number
+  confidence: number
+}
+
+export interface SpatialMemory extends Position {
+  kind: 'food' | 'danger'
+  timestamp: number
+  strength: number
+}
+
+interface Entity extends Position {
+  id: string
+}
+
+export interface Human extends Entity {
+  kind: 'human'
+  name: string
+  age: number
+  health: number
+  hunger: number
+  energy: number
+  dna: DNA
+  generation: number
+  parentIds: [string, string] | null
+  knowledge: Record<KnowledgeKind, Knowledge>
+  spatialMemory: SpatialMemory[]
+  logs: string[]
+  reproductionCooldown: number
+  slowRemaining: number
+}
+
+export type Animal = Entity & (
+  | { kind: 'prey'; species: 'rabbit' | 'deer' }
+  | { kind: 'predator'; species: 'wolf' }
+)
+
+export interface Resource extends Entity {
+  kind: BerryKind
+  /** Simulation seconds left until the berries can be harvested again. */
+  regrowthRemaining: number
+}
+
+export type GodPower =
+  | 'inspect'
+  | 'spawn_human'
+  | 'spawn_prey'
+  | 'spawn_predator'
+  | 'spawn_food'
+  | 'smite'
+  | 'teach'
+
+export type SimulationSpeed = 0 | 1 | 3 | 10
+
+export interface World {
+  seed: number
+  width: number
+  height: number
+  /** Row-major terrain, addressed as tiles[y * width + x]. */
+  tiles: Tile[]
+  islands: Island[]
+  humans: Human[]
+  animals: Animal[]
+  resources: Resource[]
+  elapsedSeconds: number
+}

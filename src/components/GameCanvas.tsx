@@ -1,0 +1,174 @@
+import {
+  forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef,
+} from 'react'
+import type { IslandId, World } from '../types/simulation'
+import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
+import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
+
+export interface GameCanvasHandle {
+  focusMap(): void
+  zoomIn(): void
+  zoomOut(): void
+  resetView(): void
+}
+
+interface GameCanvasProps {
+  world: World
+  layers: MapLayers
+  onZoomChange?: (percent: number) => void
+  onViewChange?: (view: MapView) => void
+  onTap?: () => void
+}
+
+/** Fit the actual coastline across seeds and place names just clear of its southern edge. */
+function mapLayout(world: World) {
+  const bounds: MapBounds = { left: world.width, top: world.height, right: 0, bottom: 0 }
+  const southernEdges = new Map<IslandId, number>()
+  world.tiles.forEach((tile, index) => {
+    if (!tile.island || tile.biome === 'deep_water' || tile.biome === 'shallow_water') return
+    const x = index % world.width
+    const y = Math.floor(index / world.width)
+    bounds.left = Math.min(bounds.left, x)
+    bounds.right = Math.max(bounds.right, x + 1)
+    bounds.top = Math.min(bounds.top, y)
+    bounds.bottom = Math.max(bounds.bottom, y + 1)
+    southernEdges.set(tile.island, Math.max(southernEdges.get(tile.island) ?? 0, y + 1))
+  })
+  const labels = world.islands.map((island) => ({
+    ...island,
+    y: southernEdges.get(island.id) ?? island.y,
+  }))
+  return { bounds, labels }
+}
+
+export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
+  { world, layers, onZoomChange, onViewChange, onTap }, ref,
+) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
+  const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
+  const invalidate = useRef<(() => void) | null>(null)
+  const current = useRef({ layers, onZoomChange, onViewChange, onTap })
+  const layout = useMemo(() => mapLayout(world), [world])
+
+  useLayoutEffect(() => {
+    current.current = { layers, onZoomChange, onViewChange, onTap }
+  }, [layers, onZoomChange, onViewChange, onTap])
+
+  useLayoutEffect(() => { invalidate.current?.() }, [layers])
+
+  useImperativeHandle(ref, () => ({
+    focusMap: () => canvasRef.current?.focus({ preventScroll: true }),
+    zoomIn: () => controls.current?.zoomIn(),
+    zoomOut: () => controls.current?.zoomOut(),
+    resetView: () => controls.current?.resetView(),
+  }), [])
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const camera = new Camera(layout.bounds)
+    let renderer: CanvasRenderer | undefined
+    let frame = 0
+    let lastZoom = -1
+    let lastView: MapView | undefined
+
+    function redraw(): void {
+      frame = 0
+      if (!ctx || !canvas) return
+      const view = camera.view
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const width = Math.round(view.width * dpr)
+      const height = Math.round(view.height * dpr)
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      renderer ??= new CanvasRenderer(world)
+      ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY)
+      ctx.save()
+      renderer.draw(ctx, current.current.layers, view.scale)
+      ctx.restore()
+      for (const label of layout.labels) {
+        const anchor = anchors.current.get(label.id)
+        if (!anchor) continue
+        let x = label.x * view.scale + view.offsetX
+        const y = label.y * view.scale + view.offsetY + 8
+        // Small islets can approach a portrait screen edge even when all land is in view.
+        if (x >= 0 && x <= view.width && view.zoomPercent <= 100) {
+          const gutter = Math.min(view.width / 2, anchor.offsetWidth / 2 + 6)
+          x = Math.min(view.width - gutter, Math.max(gutter, x))
+        }
+        anchor.style.transform = `translate(${x}px, ${y}px)`
+      }
+      if (lastZoom !== view.zoomPercent) {
+        lastZoom = view.zoomPercent
+        current.current.onZoomChange?.(lastZoom)
+      }
+      if (lastView?.width !== view.width || lastView.height !== view.height ||
+          lastView.scale !== view.scale || lastView.offsetX !== view.offsetX || lastView.offsetY !== view.offsetY) {
+        lastView = view
+        current.current.onViewChange?.(view)
+      }
+    }
+
+    function schedule(): void {
+      if (!frame) frame = window.requestAnimationFrame(redraw)
+    }
+
+    function resize(): void {
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      camera.resize(rect.width, rect.height)
+      schedule()
+    }
+
+    controls.current = {
+      zoomIn() { camera.zoomBy(1.25); schedule() },
+      zoomOut() { camera.zoomBy(1 / 1.25); schedule() },
+      resetView() { camera.reset(); schedule() },
+    }
+    invalidate.current = schedule
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    const unbind = bindCamera(canvas, camera, schedule, () => current.current.onTap?.())
+    window.addEventListener('resize', resize)
+    resize()
+    return () => {
+      window.removeEventListener('resize', resize)
+      unbind()
+      observer.disconnect()
+      window.cancelAnimationFrame(frame)
+      controls.current = null
+      invalidate.current = null
+    }
+  }, [world, layout])
+
+  return (
+    <div className="game-canvas" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+      <canvas
+        ref={canvasRef}
+        className="terrain-canvas"
+        tabIndex={0}
+        aria-label="Carte de l’archipel. Déplacez la vue avec les flèches, zoomez avec plus et moins, ou recadrez avec la touche Début."
+        style={{ display: 'block', width: '100%', height: '100%', touchAction: 'none', backgroundColor: '#1B3B4B' }}
+      >
+        L’archipel comprend l’île d’Auréa et deux îlots voisins.
+      </canvas>
+      <div style={{ display: layers.labels ? 'block' : 'none', pointerEvents: 'none' }}>
+        {layout.labels.map((label) => (
+          <span
+            key={label.id}
+            ref={(element) => {
+              if (element) anchors.current.set(label.id, element)
+              else anchors.current.delete(label.id)
+            }}
+            className="island-label-anchor"
+            style={{ position: 'absolute', top: 0, left: 0 }}
+          >
+            <span className={`island-label island-label--${label.id}`}>{label.name}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+})

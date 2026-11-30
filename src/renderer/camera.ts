@@ -1,0 +1,194 @@
+import type { Position } from '../types/simulation'
+
+export interface MapBounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export interface MapView {
+  width: number
+  height: number
+  scale: number
+  offsetX: number
+  offsetY: number
+  zoomPercent: number
+  canZoomIn: boolean
+  canZoomOut: boolean
+}
+
+const minZoom = 0.6
+const maxZoom = 5
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+/** Screen coordinates are CSS pixels. Device-pixel scaling belongs to the renderer host. */
+export class Camera {
+  private width = 1
+  private height = 1
+  private fitScale = 1
+  private zoom = 1
+  private center: Position
+  private focalPoint: Position = { x: 0.5, y: 0.5 }
+
+  constructor(private readonly bounds: MapBounds) {
+    this.center = this.home()
+  }
+
+  private home(): Position {
+    return {
+      x: (this.bounds.left + this.bounds.right) / 2,
+      y: (this.bounds.top + this.bounds.bottom) / 2,
+    }
+  }
+
+  get view(): MapView {
+    const scale = this.fitScale * this.zoom
+    return {
+      width: this.width,
+      height: this.height,
+      scale,
+      offsetX: this.focalPoint.x - this.center.x * scale,
+      offsetY: this.focalPoint.y - this.center.y * scale,
+      zoomPercent: Math.round(this.zoom * 100),
+      canZoomIn: this.zoom < maxZoom,
+      canZoomOut: this.zoom > minZoom,
+    }
+  }
+
+  resize(width: number, height: number): void {
+    this.width = Math.max(1, width)
+    this.height = Math.max(1, height)
+    const portrait = this.height > this.width
+    const compactLandscape = !portrait && this.height <= 440
+    // The canvas fills the stage. Frame the coastline inside its chart furniture,
+    // including the island names below the southern shore and the landscape legend.
+    const left = portrait ? 18 : Math.min(compactLandscape ? 140 : 150, this.width * 0.16)
+    const right = portrait ? 46 : Math.min(44, this.width * 0.06)
+    const top = Math.min(this.height * 0.22, compactLandscape ? 14 : portrait ? 108 : 100)
+    const bottom = Math.min(this.height * 0.36, compactLandscape ? 92 : portrait ? 160 : 98)
+    const clearWidth = Math.max(1, this.width - left - right)
+    const clearHeight = Math.max(1, this.height - top - bottom)
+    this.focalPoint = { x: left + clearWidth / 2, y: top + clearHeight / 2 }
+    this.fitScale = Math.min(
+      clearWidth / Math.max(1, this.bounds.right - this.bounds.left),
+      clearHeight / Math.max(1, this.bounds.bottom - this.bounds.top),
+    )
+  }
+
+  reset(): void {
+    this.center = this.home()
+    this.zoom = 1
+  }
+
+  /** Keeps the map point under the old anchor under the new one during a pinch or drag. */
+  transform(from: Position, to: Position, factor = 1): void {
+    if (!(factor > 0) || !Number.isFinite(factor)) return
+    const old = this.view
+    const mapX = (from.x - old.offsetX) / old.scale
+    const mapY = (from.y - old.offsetY) / old.scale
+    this.zoom = clamp(this.zoom * factor, minZoom, maxZoom)
+    const scale = this.fitScale * this.zoom
+    this.center = {
+      x: clamp(mapX - (to.x - this.focalPoint.x) / scale, this.bounds.left, this.bounds.right),
+      y: clamp(mapY - (to.y - this.focalPoint.y) / scale, this.bounds.top, this.bounds.bottom),
+    }
+  }
+
+  zoomBy(factor: number, anchor: Position = this.focalPoint): void {
+    this.transform(anchor, anchor, factor)
+  }
+}
+
+const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
+const midpoint = (a: Position, b: Position): Position => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+
+export function bindCamera(
+  canvas: HTMLCanvasElement,
+  camera: Camera,
+  invalidate: () => void,
+  onTap: () => void,
+): () => void {
+  const controller = new AbortController()
+  const options = { signal: controller.signal }
+  const pointers = new Map<number, Position>()
+  let tapOrigin: Position | undefined
+
+  function position(event: MouseEvent): Position {
+    const rect = canvas.getBoundingClientRect()
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    const point = position(event)
+    tapOrigin = pointers.size === 0 ? point : undefined
+    pointers.set(event.pointerId, point)
+    canvas.setPointerCapture(event.pointerId)
+    canvas.dataset.dragging = 'true'
+  }, options)
+
+  canvas.addEventListener('pointermove', (event) => {
+    const previous = pointers.get(event.pointerId)
+    if (!previous) return
+    const point = position(event)
+    if (tapOrigin && distance(point, tapOrigin) > 6) tapOrigin = undefined
+    const before = [...pointers.values()]
+    pointers.set(event.pointerId, point)
+    if (pointers.size === 1) {
+      camera.transform(previous, point)
+    } else {
+      const [oldA, oldB] = before
+      const [newA, newB] = pointers.values()
+      if (!oldA || !oldB || !newA || !newB) return
+      const span = distance(oldA, oldB)
+      if (span < 1) return
+      camera.transform(midpoint(oldA, oldB), midpoint(newA, newB), distance(newA, newB) / span)
+    }
+    invalidate()
+  }, options)
+
+  function release(event: PointerEvent): void {
+    if (!pointers.delete(event.pointerId)) return
+    if (event.type === 'pointerup' && tapOrigin && distance(position(event), tapOrigin) <= 6) onTap()
+    tapOrigin = undefined
+    if (!pointers.size) delete canvas.dataset.dragging
+  }
+  canvas.addEventListener('pointerup', release, options)
+  canvas.addEventListener('pointercancel', release, options)
+  canvas.addEventListener('lostpointercapture', release, options)
+
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1
+    const delta = clamp(event.deltaY * unit, -240, 240)
+    camera.zoomBy(Math.exp(-delta * 0.0025), position(event))
+    invalidate()
+  }, { ...options, passive: false })
+
+  canvas.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const origin = { x: 0, y: 0 }
+    switch (event.key) {
+      case 'ArrowLeft': camera.transform(origin, { x: 52, y: 0 }); break
+      case 'ArrowRight': camera.transform(origin, { x: -52, y: 0 }); break
+      case 'ArrowUp': camera.transform(origin, { x: 0, y: 52 }); break
+      case 'ArrowDown': camera.transform(origin, { x: 0, y: -52 }); break
+      case '+':
+      case '=': camera.zoomBy(1.25); break
+      case '-': camera.zoomBy(1 / 1.25); break
+      case 'Home': camera.reset(); break
+      default: return
+    }
+    event.preventDefault()
+    invalidate()
+  }, options)
+
+  return () => {
+    controller.abort()
+    for (const id of pointers.keys()) {
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    }
+    delete canvas.dataset.dragging
+  }
+}

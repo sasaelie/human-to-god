@@ -1,0 +1,151 @@
+# human to god
+
+## Intention
+
+Jeu de simulation divine en 2D, à l’aube de l’humanité. Le joueur surplombe une île habitée, entourée d’océan et de deux îlots. Il peut observer les humains, intervenir sur la population, la faune et les ressources, accélérer le temps et transmettre un savoir à un individu. Les deux îlots sont visibles dès la V1. Leur exploration en bateau est prévue en V2.
+
+### Règle d’or
+
+Le moteur fixe les conséquences physiques du monde. Un humain naît ignorant des aliments, des poisons et des dangers. Ses décisions de survie émergent de ses essais, de leurs effets mesurés, de ses souvenirs et de ses échanges. Seuls les traits biologiques passent à l’enfant à la naissance.
+
+Toute décision d’un humain passe par l’interface `AgentBrain`. Le cerveau reçoit des perceptions et propose une action. Le moteur en vérifie la faisabilité, l’exécute et renvoie les effets observés. Cette frontière permet de remplacer le cerveau local par un cerveau hybride avec LLM en V2. Un identifiant technique comme `berry_toxic` ne doit jamais décider à lui seul du comportement de l’humain.
+
+## Monde de la V1
+
+La carte procédurale comporte une île principale centrale et deux îlots proches. Les six terrains sont l’eau profonde, l’eau peu profonde, le sable, l’herbe de plaine, la forêt et les rochers. L’eau profonde est infranchissable en V1 et sépare les îlots de l’île principale.
+
+Au démarrage, trois humains aux connaissances vierges, des baies des deux espèces et quelques proies peuplent l’île principale. Le message discret « Mode Dieu actif — touchez un humain pour observer son apprentissage » disparaît au premier toucher.
+
+| Entité | Règles physiques |
+| --- | --- |
+| `berry_safe` | Les baies ambre réduisent la faim de 35 points et rendent 10 points d’énergie. Leur repousse est lente. |
+| `berry_toxic` | Les baies pourpres coûtent 30 points de santé et ralentissent temporairement. Leur repousse est lente. |
+| `prey` | Le lapin ou le cerf broute et fuit à l’approche d’une autre entité. Une chasse réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
+| `predator` | Le loup patrouille et chasse les proies et les humains à proximité. Sa morsure coûte 25 points de santé. |
+
+## Physiologie et génétique
+
+Les jauges de faim, d’énergie, de santé et d’âge s’inscrivent sur une échelle de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge progresse continuellement jusqu’à la mort naturelle à l’âge limite.
+
+| Trait d’ADN | Effet |
+| --- | --- |
+| `speed` | Vitesse de déplacement. |
+| `curiosity` | Propension à tester l’inconnu. |
+| `caution` | Importance accordée aux expériences négatives et à l’évitement. |
+| `strength` | Efficacité de la chasse et survie aux attaques. |
+| `sociability` | Probabilité de partager ses connaissances lors d’une rencontre. |
+
+Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches peuvent se reproduire si chacun a une santé supérieure à 65, une faim inférieure à 40, une énergie supérieure à 50 et a terminé son délai de récupération. L’enfant reçoit pour chaque trait la moyenne parentale, modifiée d’une mutation aléatoire de −0,08 à +0,08 et bornée dans l’intervalle autorisé. Ses connaissances et sa mémoire spatiale sont vierges.
+
+## Apprentissage et transmission
+
+`LocalLearningBrain` implémente `AgentBrain`.
+
+- **Connaissances.** Pour chacun des types `berry_safe`, `berry_toxic`, `prey`, `predator` et `human`, `knowledge` contient une valeur entre −1 (très dangereux) et +1 (très bénéfique) et une confiance entre 0 et 1. Les deux valent 0 à la naissance.
+- **Décision.** Le cerveau emploie une stratégie epsilon-greedy modulée par `curiosity` et `caution`. Une faible confiance favorise les essais. Un savoir établi guide l’exploitation des ressources bénéfiques ou l’évitement des dangers connus.
+- **Renforcement.** Après une interaction, la récompense tient compte des variations de santé et de faim. Une perte de santé pénalise l’expérience, une baisse de faim la valorise. L’expérience met à jour la valeur du type rencontré et augmente la confiance.
+- **Mémoire spatiale.** `spatialMemory` conserve au plus douze souvenirs, avec oubli progressif. Un souvenir comporte `kind` (`food` ou `danger`), `x`, `y`, `timestamp` et `strength`.
+- **Culture.** Lors d’une rencontre à courte distance, un tirage lié à la sociabilité peut transférer une connaissance ou un souvenir spatial de l’individu le plus confiant vers l’autre. La confiance transmise subit une légère atténuation.
+- **Journal.** `logs` conserve les dix dernières découvertes et décisions en français. Le journal peut ainsi indiquer « A goûté une baie pourpre et perdu 30 points de santé » et « A appris de Kael que les loups sont dangereux ».
+
+## Pouvoirs divins et temps
+
+| Commande | Action |
+| --- | --- |
+| `inspect` | Outil sélectionné par défaut. Toucher un humain ouvre sa fiche. |
+| `spawn_human` | Fait apparaître au point touché un humain ignorant doté d’un ADN aléatoire. |
+| `spawn_prey` | Fait apparaître une proie. |
+| `spawn_predator` | Fait apparaître un prédateur. |
+| `spawn_food` | Fait pousser des baies comestibles. |
+| `smite` | Élimine par la foudre l’entité ciblée, y compris une ressource. |
+| `teach` | Depuis l’inspecteur, révèle à l’humain sélectionné la valeur d’un type parmi `berry_safe`, `berry_toxic`, `prey` et `predator`, avec une confiance de 1. |
+
+La barre supérieure propose pause (×0), ×1, ×3 et ×10. Elle indique la population et donne accès au réglage des micro-icônes et aux statistiques de l’île.
+
+## Interface Atlas
+
+L’écran de jeu occupe `100dvh` sur `100vw`. Le Canvas utilise `touch-action: none` et la page ne défile pas. L’interface privilégie le portrait mobile et l’usage à une main, avec un dock flottant en bas. Elle s’adapte aussi au paysage et au bureau. Le glissement à un doigt ou à la souris déplace la caméra. Le pincement à deux doigts ou la molette règle le zoom.
+
+| Élément | Couleur |
+| --- | --- |
+| Océan profond | `#1B3B4B` |
+| Eau peu profonde | `#28536B` |
+| Sable | `#E6D5B8` |
+| Herbe | `#6B8E63` |
+| Forêt | `#3E5C45` |
+| Rochers | `#64748B` |
+| Baies ambre / pourpres | `#F59E0B` / `#A855F7` |
+| Humains / halo de sélection | `#FEF3C7` / `#38BDF8` |
+| Proies | `#D6D3D1` |
+| Prédateurs | `#EF4444` / `#1E293B` |
+
+Les surfaces du HUD emploient `rgba(15, 23, 42, 0.72)`, un flou d’arrière-plan de 12 px et une bordure de 1 px en `rgba(255, 255, 255, 0.12)`. Le doré `#F59E0B` identifie les pouvoirs divins et le cyan `#38BDF8` l’apprentissage. Inter sert aux libellés et JetBrains Mono aux chiffres, notamment l’âge, l’ADN, la population et les scores.
+
+Les badges sur la carte durent 1,5 seconde et peuvent être masqués. Une découverte produit un signal cyan, une transmission une onde ou un lien discret, une blessure ou un danger un signal rouge, un enseignement divin un halo doré. La fiche individuelle s’ouvre en panneau inférieur et regroupe les jauges, l’ADN, les savoirs, le journal et l’action Enseigner. Le panneau des statistiques présente les moyennes d’ADN, la génération maximale et les savoirs de la population.
+
+## Architecture cible
+
+Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. La sauvegarde automatique a lieu toutes les 30 secondes, avec sauvegarde manuelle et remise à zéro.
+
+```text
+SPEC.md
+index.html
+vite.config.ts
+src/
+  main.tsx
+  App.tsx
+  types/
+    simulation.ts
+  engine/
+    constants.ts
+    mapGenerator.ts
+    brain/
+      AgentBrain.ts
+      LocalLearningBrain.ts
+    systems/
+      physiologySystem.ts
+      wildlifeSystem.ts
+      interactionSystem.ts
+      resourceSystem.ts
+    godPowers.ts
+    SimulationEngine.ts
+  renderer/
+    camera.ts
+    CanvasRenderer.ts
+  storage/
+    worldStorage.ts
+  components/
+    GameCanvas.tsx
+    TopBar.tsx
+    GodDock.tsx
+    InspectorSheet.tsx
+    IslandStatsModal.tsx
+```
+
+- `types/simulation.ts` définit notamment `World`, `Tile`, `Human`, `Animal`, `Resource`, `DNA`, `Knowledge` et `GodPower`.
+- `engine/` reste indépendant de React, du Canvas et du DOM. Le générateur produit les terrains et les habitants initiaux. Les systèmes traitent la physiologie et la reproduction, la faune, les interactions et récompenses, ainsi que la repousse. Les constantes regroupent les lois, coûts et taux de mutation.
+- `SimulationEngine` orchestre les ticks, la vitesse et les statistiques. `godPowers` applique les interventions du joueur.
+- `renderer/` projette le monde à l’écran et gère la caméra. `components/` relie les gestes, la présentation et les commandes du joueur. `storage/` porte la persistance du monde.
+
+## Faisabilité technique
+
+La séparation entre les données du monde, leur projection Canvas et l’interface React permet de faire avancer plusieurs ticks entre deux images. Cette propriété sera importante à ×10 sur mobile. Le terrain peut être dessiné une fois puis réutilisé pendant les déplacements de caméra. La fluidité de la simulation complète se mesurera sur appareil à l’étape 5.
+
+Pour éprouver la règle d’or, les tests de l’étape 3 pourront comparer le comportement du même humain avant et après une conséquence mesurée, avec les mêmes perceptions et des tirages contrôlés. Ils devront vérifier son choix d’action face au danger en plus des valeurs stockées dans sa mémoire.
+
+L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture afin de garder les trois îles lisibles sur téléphone. Une rotation ultérieure recadre le même monde. Pour reproduire la géographie et les positions initiales, utiliser par exemple `?seed=42091&layout=portrait` ou `?seed=42091&layout=landscape`.
+
+## Livraison par étapes
+
+À la fin de **chaque** étape, exécuter `npm run build` et vérifier l’absence d’erreur TypeScript.
+
+1. **Socle et carte.** Rédiger cette spécification, initialiser la stack, définir les types stricts, générer la carte et sa population initiale, implémenter la caméra et le rendu Atlas et brancher `GameCanvas` dans `App`. Après validation du build, attendre le feu vert avant l’étape 2.
+2. **Lois physiques et faune.** Implémenter l’orchestrateur, les constantes et les systèmes de ressources, de faune et de physiologie.
+3. **Cerveau et interactions.** Implémenter `AgentBrain`, `LocalLearningBrain` et `interactionSystem`. Prouver par des tests unitaires qu’après exposition un humain apprend à éviter les baies toxiques et les loups.
+4. **Mode Dieu et interface.** Implémenter les pouvoirs, la barre supérieure, le dock, l’inspecteur avec enseignement, les statistiques, les micro-icônes et les effets visuels.
+5. **Persistance et PWA.** Implémenter IndexedDB, l’autosauvegarde, la sauvegarde manuelle et la remise à zéro. Optimiser et vérifier la fluidité à ×10 sur mobile. Vérifier l’installation, l’usage hors ligne et le build final.
+
+## Pistes optionnelles à discuter
+
+- **Carte des souvenirs individuels.** Afficher les lieux connus de l’humain sélectionné avec une intensité qui suit la force du souvenir. Le joueur pourrait observer l’oubli spatial.
+- **Origine d’un savoir.** Indiquer dans l’inspecteur si un individu a découvert un fait lui-même, l’a reçu d’un autre humain ou l’a appris par révélation. Le joueur pourrait ainsi suivre une découverte au fil des générations.
