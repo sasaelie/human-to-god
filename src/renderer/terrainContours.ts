@@ -2,8 +2,9 @@ import type { Position, World } from '../types/simulation'
 
 /** Marching squares joins interpolated elevations into continuous coastlines and contours.
  * Each shared tile edge has one integer key, so neighbouring cells meet exactly. */
-export function terrainContour(world: World, level: number): Path2D {
+export function terrainContour(world: World, level: number, field?: Float32Array): Path2D {
   const { width, height, tiles } = world
+  const valueAt = field ? (i: number) => field[i] : (i: number) => tiles[i].elevation
   const neighbours = new Map<number, number[]>()
   const points = new Map<number, Position>()
 
@@ -19,8 +20,8 @@ export function terrainContour(world: World, level: number): Path2D {
   function crossing(index: number, vertical: boolean): number {
     const key = index * 2 + Number(vertical)
     if (!points.has(key)) {
-      const start = tiles[index]!.elevation
-      const end = tiles[index + (vertical ? width : 1)]!.elevation
+      const start = valueAt(index)
+      const end = valueAt(index + (vertical ? width : 1))
       const fraction = (level - start) / (end - start)
       points.set(key, {
         x: index % width + 0.5 + (vertical ? 0 : fraction),
@@ -33,10 +34,10 @@ export function terrainContour(world: World, level: number): Path2D {
   for (let y = 0; y < height - 1; y++) {
     for (let x = 0; x < width - 1; x++) {
       const i = y * width + x
-      const a = tiles[i]!.elevation
-      const b = tiles[i + 1]!.elevation
-      const c = tiles[i + width + 1]!.elevation
-      const d = tiles[i + width]!.elevation
+      const a = valueAt(i)
+      const b = valueAt(i + 1)
+      const c = valueAt(i + width + 1)
+      const d = valueAt(i + width)
       const highA = a >= level
       const highB = b >= level
       const highC = c >= level

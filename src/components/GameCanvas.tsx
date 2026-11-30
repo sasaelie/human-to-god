@@ -5,6 +5,10 @@ import type { IslandId, World } from '../types/simulation'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
 
+// A 6-megapixel RGBA surface costs 24 MiB. Most phones and tablets fit at native density.
+const maxCanvasPixels = 6 * 1024 * 1024
+const maxCanvasEdge = 4096
+
 export interface GameCanvasHandle {
   focusMap(): void
   refreshEntities(): void
@@ -78,18 +82,17 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let lastZoom = -1
     let lastView: MapView | undefined
     let labelsVisible: boolean | undefined
+    let resolutionQuery: MediaQueryList | undefined
 
     function redraw(): void {
       frame = 0
       if (!ctx || !canvas) return
       const view = camera.view
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const width = Math.round(view.width * dpr)
-      const height = Math.round(view.height * dpr)
-      if (canvas.width !== width) canvas.width = width
-      if (canvas.height !== height) canvas.height = height
+      // Each axis is rounded to whole physical pixels; pointer and label coordinates stay in CSS pixels.
+      const ratioX = canvas.width / view.width
+      const ratioY = canvas.height / view.height
       renderer ??= new CanvasRenderer(world)
-      ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY)
+      ctx.setTransform(ratioX * view.scale, 0, 0, ratioY * view.scale, ratioX * view.offsetX, ratioY * view.offsetY)
       ctx.save()
       renderer.draw(ctx, current.current.layers, view.scale)
       ctx.restore()
@@ -129,7 +132,23 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       if (!canvas) return
       const rect = canvas.getBoundingClientRect()
       camera.resize(rect.width, rect.height)
+      const dpr = window.devicePixelRatio || 1
+      const nativeWidth = Math.max(1, Math.round(rect.width * dpr))
+      const nativeHeight = Math.max(1, Math.round(rect.height * dpr))
+      const factor = Math.min(1, maxCanvasEdge / Math.max(nativeWidth, nativeHeight),
+        Math.sqrt(maxCanvasPixels / (nativeWidth * nativeHeight)))
+      const width = Math.max(1, Math.floor(nativeWidth * factor))
+      const height = Math.max(1, Math.floor(nativeHeight * factor))
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
       schedule()
+    }
+
+    function watchResolution(): void {
+      resolutionQuery?.removeEventListener('change', watchResolution)
+      resolutionQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      resolutionQuery.addEventListener('change', watchResolution)
+      resize()
     }
 
     controls.current = {
@@ -142,8 +161,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     observer.observe(canvas)
     const unbind = bindCamera(canvas, camera, schedule, () => current.current.onTap?.())
     window.addEventListener('resize', resize)
-    resize()
+    watchResolution()
     return () => {
+      resolutionQuery?.removeEventListener('change', watchResolution)
       window.removeEventListener('resize', resize)
       unbind()
       observer.disconnect()
