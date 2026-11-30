@@ -1,3 +1,4 @@
+import type { World } from '../types/simulation'
 import { PHYSIOLOGY } from './constants'
 
 export interface Climate {
@@ -37,4 +38,21 @@ export function climateAt(seed: number, elapsedSeconds: number): Climate {
   const wet = humidity > 0.57 + 0.09 * warmth
   const weather = wet ? (temperature <= 1 ? 'snow' : 'rain') : 'clear'
   return { season, weather, temperature }
+}
+
+/** Divine control changes precipitation. The seasonal temperature still governs its phase. */
+export function climateOf(world: Pick<World, 'seed' | 'elapsedSeconds' | 'weatherControl'>, at = world.elapsedSeconds): Climate {
+  const climate = climateAt(world.seed, at)
+  if (world.weatherControl === 'dry') climate.weather = 'clear'
+  if (world.weatherControl === 'wet') climate.weather = climate.temperature <= 1 ? 'snow' : 'rain'
+  return climate
+}
+
+/** Island-scale wetness responds over simulated time, independent of a command changing the sky. */
+export function updateSurfaceMoisture(world: World, climate: Climate, seconds: number): void {
+  const current = world.surfaceMoisture ?? 0
+  const change = climate.weather === 'rain' ? 0.065 : climate.weather === 'snow' ? 0.018
+    : -(0.018 + Math.max(0, climate.temperature) * 0.0014)
+  const next = Math.max(0, Math.min(1, current + change * seconds))
+  if (next !== current) world.surfaceMoisture = next
 }

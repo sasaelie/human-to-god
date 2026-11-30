@@ -4,6 +4,8 @@ import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/Gam
 import { CompassRose } from './components/CompassRose'
 import { GodDock } from './components/GodDock'
 import { InspectorSheet } from './components/InspectorSheet'
+import { IslandJournalSheet } from './components/IslandJournalSheet'
+import { WeatherSheet } from './components/WeatherSheet'
 import { IslandStatsModal } from './components/IslandStatsModal'
 import { MapControls } from './components/MapControls'
 import { MapLegend } from './components/MapLegend'
@@ -14,11 +16,11 @@ import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
-import { climateAt } from './engine/climate'
+import { climateOf } from './engine/climate'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
-import type { Human, Position, SimulationSpeed, World, WorldStats } from './types/simulation'
+import type { Human, IslandJournalEntry, Position, SimulationSpeed, WeatherControl, World, WorldStats } from './types/simulation'
 
 function entityCounts(world: World) {
   return {
@@ -47,11 +49,14 @@ function Game({ simulation, restored, game }: GameProps) {
   const [view, setView] = useState<MapView>()
   const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
   const [power, setPower] = useState<MapPower>('inspect')
-  const [climate, setClimate] = useState(() => climateAt(world.seed, world.elapsedSeconds))
+  const [climate, setClimate] = useState(() => climateOf(world))
+  const [moisture, setMoisture] = useState(world.surfaceMoisture ?? 0)
   const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [islandPanel, setIslandPanel] = useState<'journal' | 'weather' | null>(null)
+  const [journalEntries, setJournalEntries] = useState<readonly IslandJournalEntry[]>([])
   const [notice, setNotice] = useState<{ text: string } | null>(null)
   const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
@@ -123,14 +128,19 @@ function Game({ simulation, restored, game }: GameProps) {
       lastHUD = time
       refreshCounts()
       refreshObservation()
+      if (islandPanel === 'weather') setMoisture(Math.round((world.surfaceMoisture ?? 0) * 100) / 100)
+      if (islandPanel === 'journal') {
+        const entries = world.journal ?? []
+        setJournalEntries(previous => previous.at(-1) === entries.at(-1) ? previous : entries.slice())
+      }
       setSpeed(simulation.speed)
-      const next = climateAt(world.seed, world.elapsedSeconds)
+      const next = climateOf(world)
       setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
         previous.temperature === next.temperature ? previous : next)
     }
     refreshFrame()
     return onFrame(refreshFrame)
-  }, [simulation, world, onFrame, catchingUp, refreshCounts, refreshObservation])
+  }, [simulation, world, onFrame, catchingUp, refreshCounts, refreshObservation, islandPanel])
 
   function changeSpeed(next: SimulationSpeed) {
     game.onSpeedChange(next)
@@ -144,12 +154,15 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function mapTap(point: Position, radius: number, hit: MapHit) {
     setShowWelcome(false)
-    if ((power === 'inspect' || power === 'smite') && !layers.entities) {
+    if (power === 'inspect' && !layers.entities) {
       setNotice({ text: 'Affichez le calque Habitants et ressources pour choisir une cible.' })
       return
     }
     const targetId = power === 'inspect' ? hit.humanId : power === 'smite' ? hit.entityId : undefined
-    const result = game.onPower({ power, point, radius, targetId })
+    // A miss between two sprites strikes the ground under the pointer.
+    const terrainOnly = power === 'smite' && (!layers.entities || !targetId)
+    const impact = terrainOnly && hit.treePoint ? hit.treePoint : point
+    const result = game.onPower({ power, point: impact, radius, targetId, terrainOnly })
     if (power === 'inspect' && result.ok && result.humanId) {
       target.current = { kind: 'person', id: result.humanId }
       setNotice(null)
@@ -167,6 +180,18 @@ function Game({ simulation, restored, game }: GameProps) {
     setNotice({ text: result.message })
     refreshObservation()
     canvas.current?.refreshEntities()
+  }
+
+  function changeWeather(mode: WeatherControl) {
+    const result = game.onPower({ power: 'weather', mode })
+    setNotice({ text: result.message })
+    setClimate(climateOf(world))
+    canvas.current?.refreshEntities()
+  }
+
+  function openJournal() {
+    setJournalEntries(world.journal?.slice() ?? [])
+    setIslandPanel('journal')
   }
 
   function openStats() {
@@ -208,6 +233,8 @@ function Game({ simulation, restored, game }: GameProps) {
         onSpeedChange={changeSpeed}
         onToggleSignals={() => setShowSignals((previous) => !previous)}
         onStats={openStats}
+        onJournal={openJournal}
+        onWeather={() => { setMoisture(world.surfaceMoisture ?? 0); setIslandPanel('weather') }}
         onHelp={() => setGuideSection('pouvoirs')}
         onGame={() => setMenuOpen(true)}
         hasSaveError={game.status === 'error'}
@@ -272,6 +299,18 @@ function Game({ simulation, restored, game }: GameProps) {
           <b>{String(world.seed).padStart(6, '0')}</b>
         </div>
       </footer>
+      {islandPanel === 'weather' && (
+        <WeatherSheet climate={climate} moisture={moisture} mode={world.weatherControl ?? 'natural'}
+          onChange={changeWeather} onClose={() => setIslandPanel(null)} />
+      )}
+      {islandPanel === 'journal' && (
+        <IslandJournalSheet entries={journalEntries} humans={world.humans}
+          onInspect={(id) => {
+            target.current = { kind: 'person', id }
+            refreshObservation()
+          }}
+          onClose={() => setIslandPanel(null)} />
+      )}
       {observation?.kind === 'person' && (
         <InspectorSheet
           key={observation.human.id}

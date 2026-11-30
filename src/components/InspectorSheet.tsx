@@ -5,7 +5,7 @@ import {
 import {
   Activity, Check, Cherry, ChevronLeft, Droplet, Eye, Feather, Fingerprint,
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
-  Shield, Sparkles, Sprout, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
+  Shield, ShoppingBasket, Sparkles, Sprout, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { TeachingKind } from '../engine/godPowers'
 import { HYDRATION } from '../engine/constants'
@@ -50,7 +50,7 @@ const revelations = [
 ] as const satisfies readonly { kind: TeachingKind; lesson: string }[]
 
 interface DialogProps {
-  variant: 'inspector' | 'stats'
+  variant: 'inspector' | 'stats' | 'island-journal' | 'weather'
   titleId: string
   onClose(): void
   children: ReactNode
@@ -65,9 +65,14 @@ export function ObservationDialog({ variant, titleId, onClose, children }: Dialo
     dialog.showModal()
     return () => {
       dialog.close()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body && opener !== document.documentElement) {
+        opener.focus({ preventScroll: true })
+      } else {
+        const trigger = variant === 'island-journal' ? 'island-journal-trigger' : variant === 'weather' ? 'weather-trigger' : null
+        if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true })
+      }
     }
-  }, [])
+  }, [variant])
 
   return (
     <dialog
@@ -143,16 +148,32 @@ function KnowledgeRow({ name, icon: Icon, colour, entry }: {
 }
 
 function KnowledgePanel({ human }: { human: Human }) {
+  const berry = human.basket?.berry
+  const contents = berry === 'berry_safe' ? '1 portion · baie ambrée' : '1 portion · baie pourpre'
   return (
-    <table className="obs-knowledge">
-      <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
-      <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
-      <tbody>
-        {topicKeys.map(key => <KnowledgeRow key={key} {...knowledgeTopics[key]} entry={human.knowledge[key]} />)}
-        {waterTopics.map(({ key, ...topic }) => <KnowledgeRow key={key} {...topic} entry={human.waterKnowledge?.[key] ?? neutral} />)}
-        <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? neutral} />
-      </tbody>
-    </table>
+    <>
+      <table className="obs-knowledge">
+        <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
+        <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
+        <tbody>
+          {topicKeys.map(key => <KnowledgeRow key={key} {...knowledgeTopics[key]} entry={human.knowledge[key]} />)}
+          {waterTopics.map(({ key, ...topic }) => <KnowledgeRow key={key} {...topic} entry={human.waterKnowledge?.[key] ?? neutral} />)}
+          <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? neutral} />
+          <KnowledgeRow name="Vannerie" icon={ShoppingBasket} colour="#d4b87b" entry={human.craftKnowledge ?? neutral} />
+          <KnowledgeRow name="Travail de l’écorce" icon={Shield} colour="#c6bd92" entry={human.guardKnowledge ?? neutral} />
+        </tbody>
+      </table>
+      <dl className="obs-equipment" aria-label="Équipement">
+        <div>
+          <dt><ShoppingBasket size={16} aria-hidden="true" />Panier</dt>
+          <dd>{human.basket ? (berry ? contents : 'Panier vide') : 'Aucun panier'}</dd>
+        </div>
+        <div>
+          <dt><Shield size={16} aria-hidden="true" />Protection d’écorce</dt>
+          <dd>{human.barkGuard ? 'Portée' : 'Aucune'}</dd>
+        </div>
+      </dl>
+    </>
   )
 }
 

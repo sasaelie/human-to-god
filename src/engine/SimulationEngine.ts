@@ -5,6 +5,9 @@ import { waterKinds } from './brain/waterKnowledge'
 import { LocalLearningBrain } from './brain/LocalLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
+import { climateOf, updateSurfaceMoisture } from './climate'
+import { updateFire } from './fireSystem'
+import { recordIslandEvent } from './islandJournal'
 import { SeededRandom } from './random'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { updatePhysiology } from './systems/physiologySystem'
@@ -13,6 +16,22 @@ import { updateWildlife } from './systems/wildlifeSystem'
 
 const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability'] as const satisfies readonly (keyof DNA)[]
 const knowledgeKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human'] as const satisfies readonly KnowledgeKind[]
+
+const seasonChanges = {
+  spring: 'Le printemps commence.', summer: 'L’été commence.',
+  autumn: 'L’automne commence.', winter: 'L’hiver commence.',
+} as const
+const weatherChanges = { clear: 'Le ciel se dégage.', rain: 'La pluie commence à tomber.', snow: 'La neige commence à tomber.' } as const
+
+// Sampling at absolute half-seconds gives live play and restored worlds the same history.
+function recordClimateChange(world: World, previousTime: number): void {
+  const halfSecond = Math.floor(world.elapsedSeconds * 2 + 1e-8)
+  if (halfSecond === Math.floor(previousTime * 2 + 1e-8)) return
+  const before = climateOf(world, (halfSecond - 1) / 2)
+  const after = climateOf(world, halfSecond / 2)
+  if (after.season !== before.season) recordIslandEvent(world, 'nature', seasonChanges[after.season])
+  if (after.weather !== before.weather) recordIslandEvent(world, 'nature', weatherChanges[after.weather])
+}
 
 export class SimulationEngine {
   private remainder = 0
@@ -33,6 +52,9 @@ export class SimulationEngine {
   usePower(command: GodCommand): GodResult {
     const result = applyGodPower(this.world, command, this.random.next)
     this.world.randomState = this.random.state
+    if (result.ok && command.power !== 'inspect') {
+      recordIslandEvent(this.world, 'divine', result.message, result.humanId ?? result.event?.humanId)
+    }
     if (result.event) this.publish(result.event)
     return result
   }
@@ -71,7 +93,10 @@ export class SimulationEngine {
     this.remainder = Math.max(0, available - ticks * TICK_SECONDS)
     const emit = this.listeners.size > 0 ? this.publish : undefined
     for (let i = 0; i < ticks; i++) {
+      const climate = climateOf(this.world)
+      updateSurfaceMoisture(this.world, climate, TICK_SECONDS)
       updateResources(this.world, TICK_SECONDS)
+      if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next)
       learnFromBites(this.world, bites, this.brain, emit)
       for (const human of this.world.humans) {
@@ -85,8 +110,10 @@ export class SimulationEngine {
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit)
       }
       transmitCulture(this.world, this.random.next, emit)
-      updatePhysiology(this.world, TICK_SECONDS, this.random.next)
+      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate)
+      const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
+      recordClimateChange(this.world, before)
     }
     this.world.randomState = this.random.state
     return ticks

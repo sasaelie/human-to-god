@@ -208,3 +208,19 @@ test('hors de vue, le souvenir d’une vraie récolte oriente le trajet vers son
     assert.ok(changeInDistance(world, plant) < 0, 'à perceptions identiques, le trajet suit le souvenir')
   }
 })
+
+test('un humain découvre seul, après une chasse réussie, qu’une proie le nourrit', () => {
+  const world = encounter('predator', 0.6)
+  const human = world.humans[0]
+  world.animals = [{ id: 'lapin', kind: 'prey', species: 'rabbit', x: human.x + 0.6, y: human.y }]
+  assert.equal(human.knowledge.prey.confidence, 0)
+  const brain = new LocalLearningBrain()
+  const decision = brain.decide(perceive(world, human), controlledDraw)
+  assert.deepEqual(decision, { type: 'interact', targetId: 'lapin' })
+  const before = human.hunger
+  applyDecision(world, human, decision, brain, () => 0)
+  assert.equal(human.hunger, before - 60)
+  assert.equal(world.animals.length, 0)
+  assert.ok(human.knowledge.prey.value > 0 && human.knowledge.prey.confidence > 0)
+  assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.category === 'human'))
+})

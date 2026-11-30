@@ -49,6 +49,11 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
 
+  if (!optional(person.barkGuard, value => typeof value === 'boolean') ||
+      !optional(person.guardKnowledge, knowledge)) return false
+  if (!optional(person.craftKnowledge, knowledge) || !optional(person.basket, basket => record(basket) &&
+      (basket.berry === undefined || basket.berry === 'berry_safe' || basket.berry === 'berry_toxic'))) return false
+
   const parents = person.parentIds
   if (parents !== null && (!Array.isArray(parents) || parents.length !== 2 ||
       !list(parents, text) || parents[0] === parents[1] || parents.includes(person.id))) return false
@@ -76,13 +81,32 @@ function animal(entry: Fields): boolean {
     finite(motion.heading) && nonNegative(motion.wanderRemaining) && nonNegative(motion.biteCooldown))
 }
 
+function validIslandHistory(world: Fields, cellCount: number): boolean {
+  if (!optional(world.surfaceMoisture, moisture => between(moisture, 0, 1)) ||
+      !optional(world.weatherControl, mode => mode === 'natural' || mode === 'wet' || mode === 'dry') ||
+      !optional(world.burnRevision, uint32)) return false
+  const cellIndex = (id: unknown) => finite(id) && Number.isInteger(id) && id >= 0 && id < cellCount
+  if (!optional(world.burnScars, scars => Array.isArray(scars) && list(scars, cellIndex, cellCount) &&
+      new Set(scars).size === scars.length)) return false
+  const burning = new Set<number>()
+  if (!optional(world.fires, fires => list(fires, fire => {
+    if (!record(fire) || !finite(fire.cell) || !cellIndex(fire.cell) || burning.has(fire.cell) ||
+        !between(fire.intensity, 0, 1) || !between(fire.fuel, 0, 1)) return false
+    burning.add(fire.cell)
+    return true
+  }, cellCount))) return false
+  return optional(world.journal, entries => list(entries, entry => record(entry) && nonNegative(entry.at) &&
+    (entry.category === 'nature' || entry.category === 'human' || entry.category === 'divine') &&
+    text(entry.message) && optional(entry.humanId, text), 120))
+}
+
 /** Validate data read back from IndexedDB before giving it to the engine or the renderer. */
 export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
   if (!record(value)) return false
   const { width, height, tiles, maxGeneration, nextHumanId } = value
   if (!positiveInteger(width) || !positiveInteger(height) || !Array.isArray(tiles) ||
       tiles.length !== width * height) return false
-  if (!optional(value.hydrologyVersion, positiveInteger)) return false
+  if (!validIslandHistory(value, tiles.length) || !optional(value.hydrologyVersion, positiveInteger)) return false
   if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(value.elapsedSeconds)) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false

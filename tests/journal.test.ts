@@ -1,0 +1,94 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
+import { recordIslandEvent } from '../src/engine/islandJournal'
+import { generateWorld } from '../src/engine/mapGenerator'
+import { applyDecision } from '../src/engine/systems/interactionSystem'
+import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+
+test('le journal se crée sur une ancienne partie, borne son historique et utilise le temps simulé', () => {
+  const world = generateWorld(32)
+  delete world.journal
+  for (let i = 0; i < 145; i++) {
+    world.elapsedSeconds = i * 0.5
+    recordIslandEvent(world, 'nature', `Observation ${i}.`)
+  }
+  const journal = world.journal ?? []
+  assert.equal(journal.length, 120)
+  assert.deepEqual(journal[0], { at: 12.5, category: 'nature', message: 'Observation 25.' })
+  assert.deepEqual(journal.at(-1), { at: 72, category: 'nature', message: 'Observation 144.' })
+})
+
+test('une baie toxique laisse une trace sans écouteur ni doublon entre deux blessures rapprochées', () => {
+  const world = generateWorld(124)
+  const human = world.humans[0]
+  const berry = world.resources.find(plant => plant.kind === 'berry_toxic')
+  assert.ok(berry)
+  human.x = berry.x
+  human.y = berry.y
+  const brain = new LocalLearningBrain()
+  const taste = () => applyDecision(world, human, { type: 'interact', targetId: berry.id }, brain, () => 0)
+  taste()
+  recordIslandEvent(world, 'divine', 'La pluie a été appelée.')
+  world.elapsedSeconds += 2
+  berry.regrowthRemaining = 0
+  taste()
+  const injuries = world.journal?.filter(entry => entry.humanId === human.id && /baie pourpre.*30/u.test(entry.message))
+  assert.equal(injuries?.length, 1)
+  assert.equal(injuries[0].category, 'human')
+  assert.ok(injuries[0].message.startsWith(human.name))
+  human.name = 'Autre nom'
+  assert.ok(!injuries[0].message.includes(human.name))
+})
+
+test('la transmission privilégie la technique la mieux étayée et laisse chaque objet à son propriétaire', () => {
+  const world = generateWorld(42091)
+  world.humans.length = 2
+  const [donor, recipient] = world.humans
+  recipient.x = donor.x
+  recipient.y = donor.y
+  donor.craftKnowledge = { value: 0.8, confidence: 0.8 }
+  donor.basket = { berry: 'berry_safe' }
+  donor.guardKnowledge = { value: 0.7, confidence: 1 }
+  donor.barkGuard = true
+  donor.dna.sociability = 1
+  transmitCulture(world, () => 0)
+  const guardNote = world.journal?.at(-1)
+  assert.equal(guardNote?.humanId, recipient.id)
+  assert.ok(guardNote.message.includes(recipient.name) && guardNote.message.includes(donor.name) && guardNote.message.includes('écorce'))
+  assert.deepEqual(recipient.guardKnowledge, { value: 0.7, confidence: 0.9 })
+  assert.notEqual(recipient.guardKnowledge, donor.guardKnowledge)
+  assert.equal(recipient.craftKnowledge?.confidence ?? 0, 0)
+  assert.ok(!recipient.barkGuard)
+  assert.equal(donor.barkGuard, true)
+  world.elapsedSeconds += 6
+  transmitCulture(world, () => 0)
+  const note = world.journal?.at(-1)
+  assert.equal(note?.humanId, recipient.id)
+  assert.ok(note.message.includes(recipient.name) && note.message.includes(donor.name) && note.message.includes('vannerie'))
+  assert.deepEqual(recipient.craftKnowledge, { value: 0.8, confidence: 0.8 * 0.9 })
+  assert.notEqual(recipient.craftKnowledge, donor.craftKnowledge)
+  assert.equal(recipient.basket, undefined)
+})
+
+test('les naissances et les décès conservent le nom et l’identité de la personne concernée', () => {
+  const world = generateWorld(42091)
+  world.humans.length = 2
+  const [first, second] = world.humans
+  second.x = first.x
+  second.y = first.y
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  const child = world.humans[2]
+  assert.ok(child)
+  const birth = world.journal?.at(-1)
+  assert.equal(birth?.humanId, child.id)
+  assert.ok([child.name, first.name, second.name].every(name => birth.message.includes(name)))
+  first.age = PHYSIOLOGY.maxAge
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  const death = world.journal?.at(-1)
+  assert.equal(death?.humanId, first.id)
+  assert.ok(death.message.includes(first.name) && death.message.includes('vieillesse'))
+  assert.equal(world.humans.some(human => human.id === death.humanId), false)
+})

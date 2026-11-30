@@ -1,5 +1,6 @@
 import type { Human, SpatialMemory, World, WorldEventSink } from '../../types/simulation'
 import { readKnowledge, writeKnowledge, type LearningKind } from './waterKnowledge'
+import { recordIslandEvent } from '../islandJournal'
 import { traversableFraction } from '../terrainMovement'
 
 const memoryLimit = 12
@@ -20,6 +21,10 @@ const topics = {
 } satisfies Record<LearningKind, string>
 
 const knowledgeKinds = Object.keys(topics) as LearningKind[]
+const techniques = [
+  { field: 'craftKnowledge', topic: 'la vannerie' },
+  { field: 'guardKnowledge', topic: 'la protection d’écorce' },
+] as const
 
 const places: Record<SpatialMemory['kind'], string> = {
   food: 'un lieu de nourriture', danger: 'un lieu dangereux', water: 'un point d’eau',
@@ -63,14 +68,18 @@ export function decayMemories(human: Human, dt: number): void {
   human.spatialMemory.length = kept
 }
 
-export function logHuman(human: Human, text: string): void {
-  if (!text || human.logs.at(-1) === text) return
+/** Supplying the world also records this significant observation in the island's journal. */
+export function logHuman(human: Human, text: string, world?: World): void {
+  if (!text) return
+  if (world) recordIslandEvent(world, 'human', `${human.name} ${text[0].toLocaleLowerCase('fr-FR')}${text.slice(1)}`, human.id)
+  if (human.logs.at(-1) === text) return
   human.logs.push(text)
   if (human.logs.length > 10) human.logs.splice(0, human.logs.length - 10)
 }
 
 type Share =
   | { type: 'knowledge'; subject: LearningKind; confidence: number; gain: number }
+  | { type: 'craft'; technique: typeof techniques[number]; value: number; confidence: number; gain: number }
   | { type: 'location'; memory: SpatialMemory; gain: number }
 
 function bestShare(donor: Human, recipient: Human): Share | undefined {
@@ -79,6 +88,13 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
     const confidence = readKnowledge(donor, subject).confidence * testimonyRetention
     const gain = confidence - readKnowledge(recipient, subject).confidence
     if (gain > (best?.gain ?? 0)) best = { type: 'knowledge', subject, confidence, gain }
+  }
+  for (const technique of techniques) {
+    const insight = donor[technique.field]
+    if (!insight) continue
+    const confidence = insight.confidence * testimonyRetention
+    const gain = confidence - (recipient[technique.field]?.confidence ?? 0)
+    if (gain > (best?.gain ?? 0)) best = { type: 'craft', technique, value: insight.value, confidence, gain }
   }
   for (const source of donor.spatialMemory) {
     const strength = source.strength * testimonyRetention
@@ -92,14 +108,21 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
   return best
 }
 
-function passOn(donor: Human, recipient: Human, share: Share): boolean {
+function passOn(world: World, donor: Human, recipient: Human, share: Share): boolean {
   const source = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(donor.name) ? `d’${donor.name}` : `de ${donor.name}`
   if (share.type === 'location') {
     // Keep the observation time of the original witness through every retelling.
     if (!remember(recipient, share.memory)) return false
     const place = places[share.memory.kind]
-    logHuman(recipient, `A appris ${source} où se trouve ${place}.`)
+    logHuman(recipient, `A appris ${source} où se trouve ${place}.`, world)
     logHuman(donor, `A indiqué ${place} à ${recipient.name}.`)
+    return true
+  }
+  if (share.type === 'craft') {
+    const { field, topic } = share.technique
+    recipient[field] = { value: share.value, confidence: share.confidence }
+    logHuman(recipient, `A reçu ${source} un savoir sur ${topic}.`, world)
+    logHuman(donor, `A partagé avec ${recipient.name} son expérience de ${topic}.`)
     return true
   }
   const value = readKnowledge(donor, share.subject).value
@@ -107,7 +130,7 @@ function passOn(donor: Human, recipient: Human, share: Share): boolean {
   const meaning = value < 0 ? 'présentent un danger' :
     value > 0 ? 'peuvent être bénéfiques' : 'semblent sans effet'
   const topic = topics[share.subject]
-  logHuman(recipient, `A appris ${source} que ${topic} ${meaning}.`)
+  logHuman(recipient, `A appris ${source} que ${topic} ${meaning}.`, world)
   logHuman(donor, `A partagé avec ${recipient.name} un savoir sur ${topic}.`)
   return true
 }
@@ -136,7 +159,7 @@ export function transmitCulture(world: World, random: () => number, emit?: World
       const donor = fromSecond ? second : first
       const recipient = fromSecond ? first : second
       first.nextSocialAt = second.nextSocialAt = now + socialCooldown
-      if (random() < donor.dna.sociability && passOn(donor, recipient, share)) {
+      if (random() < donor.dna.sociability && passOn(world, donor, recipient, share)) {
         emit?.({
           kind: 'transmission', humanId: recipient.id,
           from: { x: donor.x, y: donor.y }, to: { x: recipient.x, y: recipient.y },

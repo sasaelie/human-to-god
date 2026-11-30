@@ -1,7 +1,8 @@
-import type { World } from '../types/simulation'
+import type { Position, World } from '../types/simulation'
 import type { MapBounds } from './camera'
 import { EntityIllustrations } from './entityIllustration'
 import { createFreshwaterIllustration } from './freshwaterIllustration'
+import { BurnedGround, drawFire } from './fireIllustration'
 import { createLandscapeSymbols } from './landscapeSymbols'
 import { terrainContour } from './terrainContours'
 import { createTerrainIllustration } from './terrainIllustration'
@@ -57,6 +58,7 @@ export class CanvasRenderer {
   private readonly depths: { path: Path2D; color: string }[]
   private readonly paintTerrain: (ctx: Ink) => void
   private readonly paintSymbols: ReturnType<typeof createLandscapeSymbols>
+  private readonly ground = new BurnedGround()
   private paintWater?: ReturnType<typeof createFreshwaterIllustration>
   private waterVersion = -1
   private readonly surface = document.createElement('canvas')
@@ -91,6 +93,21 @@ export class CanvasRenderer {
     this.paintSymbols = createLandscapeSymbols(world)
   }
 
+  pickTree(point: Position): Position | undefined {
+    const x = Math.floor(point.x), y = Math.floor(point.y)
+    if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) return
+    const tile = this.world.tiles[y * this.world.width + x]
+    if (!tile?.island || tile.freshwater) return
+    const ctx = this.surface.getContext('2d')
+    if (!ctx) return
+    // The paths are expressed in the sprite's local units, independent of the cache transform.
+    ctx.save()
+    ctx.resetTransform()
+    const tree = this.paintSymbols.pickTree(ctx, point)
+    ctx.restore()
+    return tree
+  }
+
   private paintBackground(ctx: Ink, bounds: MapBounds, relief: boolean, scale: number): void {
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
@@ -109,7 +126,8 @@ export class CanvasRenderer {
     ctx.save()
     ctx.clip(this.coast, 'evenodd')
     this.paintTerrain(ctx)
-    this.paintSymbols(ctx, relief, bounds)
+    this.ground.draw(ctx)
+    this.paintSymbols(ctx, relief, bounds, this.ground.cells)
     ctx.restore()
     ctx.strokeStyle = '#ebdbb3'
     ctx.lineWidth = 0.20
@@ -118,10 +136,11 @@ export class CanvasRenderer {
   }
 
   /** Cache a screen-sized patch at the actual output resolution, including a small pan margin. */
-  draw(ctx: Ink, layers: MapLayers, scale: number): void {
+  draw(ctx: Ink, layers: MapLayers, scale: number, reducedMotion = false): void {
     const { width, height } = ctx.canvas
     const { a: scaleX, d: scaleY, e, f } = ctx.getTransform()
     if (!width || !height || scaleX <= 0 || scaleY <= 0) return
+    const dirty = this.ground.update(this.world)
     const version = this.world.hydrologyVersion ?? 0
     if (version !== this.waterVersion) {
       this.paintWater = createFreshwaterIllustration(this.world)
@@ -150,6 +169,27 @@ export class CanvasRenderer {
         right: (left + w) / scaleX, bottom: (top + h) / scaleY,
       }, layers.relief, scale)
       cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief }
+    } else if (dirty) {
+      // Only repaint the cache pixels around new burn scars; a growing fire leaves
+      // all other trees, contours and coastlines intact in the backing surface.
+      const left = Math.max(0, Math.floor(dirty.left * scaleX - cache.left))
+      const top = Math.max(0, Math.floor(dirty.top * scaleY - cache.top))
+      const right = Math.min(w, Math.ceil(dirty.right * scaleX - cache.left))
+      const bottom = Math.min(h, Math.ceil(dirty.bottom * scaleY - cache.top))
+      const background = this.surface.getContext('2d')
+      if (background && right > left && bottom > top) {
+        background.save()
+        background.resetTransform()
+        background.beginPath()
+        background.rect(left, top, right - left, bottom - top)
+        background.clip()
+        background.setTransform(scaleX, 0, 0, scaleY, -cache.left, -cache.top)
+        this.paintBackground(background, {
+          left: (left + cache.left) / scaleX, top: (top + cache.top) / scaleY,
+          right: (right + cache.left) / scaleX, bottom: (bottom + cache.top) / scaleY,
+        }, layers.relief, scale)
+        background.restore()
+      }
     }
 
     // One source pixel maps to exactly one output pixel. Actors use the precise camera transform.
@@ -158,5 +198,10 @@ export class CanvasRenderer {
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
     if (layers.entities) this.entities.draw(ctx, this.world, scale)
+    if (this.world.fires?.length) {
+      drawFire(ctx, this.world, scale, reducedMotion, {
+        left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY,
+      })
+    }
   }
 }

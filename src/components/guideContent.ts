@@ -1,7 +1,7 @@
 import {
-  ChartNoAxesCombined, Circle, CircleAlert, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Focus,
+  BookOpenText, ChartNoAxesCombined, Circle, CircleAlert, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Flame, Focus,
   FolderOpen, Hand, Heart, Hexagon, House, Keyboard, Layers3, Link2, Map, MapPin, Pause,
-  Plus, Save, ScanEye, Sparkle, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
+  Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkle, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 import { HYDRATION } from '../engine/constants'
@@ -34,7 +34,7 @@ const powerTips = {
   spawn_predator: 'Placez un loup près d’une proie ou d’un humain pour observer une poursuite.',
   spawn_food: 'Faites pousser un buisson de baies ambre mûres à l’endroit touché.',
   spawn_spring: 'Touchez une case de terre ferme de l’île principale pour y faire jaillir de l’eau douce. Un humain qui en boit peut mémoriser le lieu.',
-  smite: 'Touchez un humain, un animal ou un buisson pour l’éliminer immédiatement.',
+  smite: 'Touchez une entité visible pour la foudroyer, ou visez le terrain. L’éclair frappe aussi l’eau. Sur l’herbe, les arbres ou un buisson, il peut déclencher un incendie.',
 } satisfies Record<MapPower, string>
 
 const biomeTips = {
@@ -74,7 +74,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Agir depuis une fiche',
         items: [{
           label: 'Enseigner', icon: Sparkles, color: '#fbbf49',
-          text: 'Dans la fiche, choisissez Enseigner, puis les baies ambre, les baies pourpres, les proies ou les loups. Touchez Transmettre pour porter la confiance dans ce savoir à 100 %.',
+          text: 'Dans la fiche, choisissez Enseigner, puis les baies ambre, les baies pourpres, les proies ou les loups. Transmettre porte sa confiance à 100 %. Cet humain peut aussi découvrir les quatre savoirs par expérience ou les apprendre d’un autre habitant.',
         }],
       },
     ],
@@ -103,7 +103,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
           { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée ou Espace agit au centre. Les touches + et − règlent le zoom.' },
-          { label: 'Calques', icon: Layers3, text: 'Affichez le relief et la végétation, les habitants et ressources ou les noms des îles. Activez Habitants et ressources pour inspecter ou foudroyer une cible.' },
+          { label: 'Calques', icon: Layers3, text: 'Activez Habitants et ressources pour inspecter un humain ou foudroyer une entité. Si ce calque est masqué, la foudre vise uniquement le terrain.' },
         ],
       },
     ],
@@ -119,10 +119,12 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Faim', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la faim. Elle augmente avec le temps. À 100, l’humain commence à perdre de la santé.' },
           { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Chaque humain découvre en buvant les effets de l’eau douce et de l’eau salée.' },
           { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
+          { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'En forêt, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
+          { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge une entité bénéfique ou dangereuse. La confiance indique à quel point il se fie à ce jugement.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite des traits de ses parents avec de petites mutations et commence avec une mémoire vierge.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
-          { label: 'Journal', icon: Feather, text: 'Lisez les dix dernières entrées pour distinguer une découverte personnelle, un échange ou une révélation.' },
+          { label: 'Journal individuel', icon: Feather, text: 'Lisez les dix dernières entrées de cet humain pour distinguer une découverte personnelle, un échange ou une révélation.' },
         ],
       },
       {
@@ -146,7 +148,9 @@ export const guideSections: readonly GuideSection[] = [
         items: [
           { label: 'Pause, ×1, ×3 et ×10', icon: Pause, text: 'Accélérez pour observer plusieurs générations. En pause, le temps s’arrête et les pouvoirs divins restent disponibles.' },
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
-          { label: 'Pluie et neige', icon: CloudRain, text: 'Le pictogramme indique un ciel clair, de la pluie ou de la neige. Lorsqu’un front humide traverse l’île, la température détermine si les précipitations tombent en pluie ou en neige.' },
+          { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le pourcentage indique l’humidité moyenne du sol, qui sèche progressivement par temps clair.' },
+          { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
+          { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 événements les plus récents, datés selon le temps simulé. Filtrez les actions humaines, divines ou naturelles. Inspectez un humain vivant depuis une entrée qui le concerne.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent sur l’île.' },
           { label: 'Graine', icon: Fingerprint, text: 'Le numéro près de l’empreinte en bas de l’écran identifie la graine qui a servi à dessiner l’archipel.' },
           { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Comparez la génération maximale, l’ADN moyen et le nombre de détenteurs de chaque savoir. Consultez aussi les proies, les prédateurs et les plants mûrs.' },

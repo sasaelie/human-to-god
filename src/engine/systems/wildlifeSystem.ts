@@ -2,12 +2,14 @@ import type { Animal, Human, IslandId, Position, World } from '../../types/simul
 import { WILDLIFE } from '../constants'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
+import { interceptBite } from '../toolSystem'
 
 export interface WildlifeBite {
   predatorId: string
   humanId: string
   /** Actual loss after clamping the target's health to zero. */
   damage: number
+  intercepted?: true
 }
 
 type Random = () => number
@@ -111,6 +113,10 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
     if (target.kind === 'human') {
       // Strength can withstand a lunge. A landed bite always carries the same force.
       if (random() >= 1 - WILDLIFE.maxDodgeChance * target.dna.strength) continue
+      if (interceptBite(world, target)) {
+        bites.push({ predatorId: wolf.id, humanId: target.id, damage: 0, intercepted: true })
+        continue
+      }
       const damage = Math.min(target.health, WILDLIFE.biteDamage)
       target.health -= damage
       bites.push({ predatorId: wolf.id, humanId: target.id, damage })

@@ -310,3 +310,40 @@ test('une source ajoutée à une ancienne partie survit aux sauvegardes suivante
   assert.equal(restored.world.tiles[dry].freshwater, 'spring')
   assert.equal(restored.world.hydrologyVersion, world.hydrologyVersion)
 })
+
+test('une partie en pause retrouve un foyer, ses cendres, la météo, le panier et le journal', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const engine = new SimulationEngine(generateWorld(42))
+  engine.setSpeed(0)
+  const { world } = engine
+  const cell = world.tiles.findIndex(tile => tile.biome === 'forest' && !tile.freshwater)
+  assert.ok(cell >= 0)
+  const point = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
+  assert.ok(engine.usePower({ power: 'weather', mode: 'dry' }).ok)
+  assert.ok(engine.usePower({ power: 'smite', point, radius: 0, terrainOnly: true }).ok)
+  assert.ok(world.fires?.some(fire => fire.cell === cell))
+  assert.ok(world.burnScars?.includes(cell))
+  const human = world.humans[0]
+  human.basket = { berry: 'berry_toxic' }
+  human.craftKnowledge = { value: 0.55, confidence: 0.65 }
+  human.barkGuard = true
+  human.guardKnowledge = { value: 0.55, confidence: 0.65 }
+  engine.usePower({ power: 'teach', humanId: human.id, kind: 'prey' })
+  assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.category === 'divine'))
+  await writer.save({ world, clock: engine.clock })
+  const restored = await db.open().load()
+  assert.ok(restored)
+  assert.deepEqual(restored.world, world)
+  const replay = new SimulationEngine(restored.world, undefined, restored.clock)
+  assert.equal(replay.advance(60), 0)
+  for (const simulation of [replay, engine]) {
+    simulation.usePower({ power: 'weather', mode: 'wet' })
+    simulation.setSpeed(3)
+  }
+  engine.advance(20)
+  for (let frame = 0; frame < 200; frame++) replay.advance(0.1)
+  assert.deepEqual(replay.world, world)
+  assert.equal(world.fires?.length ?? 0, 0)
+})

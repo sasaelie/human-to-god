@@ -2,7 +2,7 @@ import {
   forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef,
 } from 'react'
 import type { IslandId, Position, World, WorldEvent } from '../types/simulation'
-import { climateAt, type Climate } from '../engine/climate'
+import { climateOf, type Climate } from '../engine/climate'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
 import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
@@ -95,6 +95,8 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
     let lastWeather: Climate['weather'] | undefined
     let drawnWaterVersion: number | undefined
+    let drawnBurnVersion: number | undefined
+    let hadFire = false
 
     function redraw(now: number): void {
       frame = 0
@@ -107,9 +109,11 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       ctx.setTransform(ratioX * view.scale, 0, 0, ratioY * view.scale, ratioX * view.offsetX, ratioY * view.offsetY)
       ctx.save()
       const { layers, selectedId, showSignals } = current.current
-      renderer.draw(ctx, layers, view.scale)
+      renderer.draw(ctx, layers, view.scale, motionPreference.matches)
       drawnWaterVersion = world.hydrologyVersion ?? 0
-      lastWeather = climateAt(world.seed, world.elapsedSeconds).weather
+      drawnBurnVersion = world.burnRevision ?? 0
+      hadFire = !!world.fires?.length
+      lastWeather = climateOf(world).weather
       if (lastWeather !== 'clear') {
         ctx.save()
         ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
@@ -120,7 +124,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         const human = world.humans.find(person => person.id === selectedId && person.health > 0)
         if (human) drawSelection(ctx, human, view.scale)
       }
-      if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities)) schedule()
+      if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities, motionPreference.matches)) schedule()
       ctx.restore()
       if (canvas.dataset.keyboardTarget === 'true') {
         ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
@@ -183,11 +187,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
 
     controls.current = {
       refreshEntities() {
-        if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0)) {
+        if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0) ||
+            drawnBurnVersion !== (world.burnRevision ?? 0) || hadFire || world.fires?.length) {
           schedule()
           return
         }
-        const { weather } = climateAt(world.seed, world.elapsedSeconds)
+        const { weather } = climateOf(world)
         if (weather !== lastWeather || (weather !== 'clear' && !motionPreference.matches)) schedule()
       },
       showEvent(event) {
@@ -203,7 +208,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
     const unbind = bindCamera(canvas, camera, schedule, (point, radius, scale) => {
-      const hit = current.current.layers.entities ? pickIllustration(world, point, scale) : {}
+      const { layers } = current.current
+      const hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
+      if (layers.relief && !hit.entityId) {
+        renderer ??= new CanvasRenderer(world)
+        hit.treePoint = renderer.pickTree(point)
+      }
       current.current.onTap?.(point, radius, hit)
     })
     window.addEventListener('resize', resize)

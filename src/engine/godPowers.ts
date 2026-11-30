@@ -1,12 +1,14 @@
-import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, World, WorldEvent } from '../types/simulation'
+import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
+import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring } from './hydrology'
 import { createFounder } from './mapGenerator'
 
-export type MapPower = Exclude<GodPower, 'teach'>
+export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export type TeachingKind = Exclude<KnowledgeKind, 'human'>
-type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string }
-export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind }
+type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string; terrainOnly?: boolean }
+export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind } |
+  { power: 'weather'; mode: WeatherControl }
 export type GodResult = { ok: boolean; message: string; humanId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
@@ -53,11 +55,21 @@ function targetAt(world: World, command: MapCommand): Entity | undefined {
   return found
 }
 
-function smite(world: World, target: Entity): GodResult {
-  const impact = positionOf(target)
+function smite(world: World, impact: Position, target?: Entity): GodResult {
+  const fire = igniteFromLightning(world, impact)
+  const event: WorldEvent = { kind: 'lightning', from: positionOf(impact) }
+  if (!target) {
+    const tile = impact.x >= 0 && impact.x < world.width && impact.y >= 0 && impact.y < world.height
+      ? world.tiles[Math.floor(impact.y) * world.width + Math.floor(impact.x)] : undefined
+    const message = fire ? 'La foudre frappe la végétation et attise un foyer.' :
+      !tile || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
+        'La foudre frappe le sol.'
+    return { ok: true, message, event }
+  }
   let name: string
   if (target.kind === 'human') {
     name = target.name
+    event.humanId = target.id
     target.health = 0
     world.humans.splice(world.humans.indexOf(target), 1)
   } else if (target.kind === 'prey' || target.kind === 'predator') {
@@ -70,13 +82,23 @@ function smite(world: World, target: Entity): GodResult {
     world.resources.splice(world.resources.indexOf(target), 1)
   }
   return {
-    ok: true, message: `${name} a disparu sous la foudre.`,
-    event: { kind: 'lightning', from: impact },
+    ok: true, message: fire ? `${name} a disparu sous la foudre. La végétation brûle.` : `${name} a disparu sous la foudre.`,
+    ...(event.humanId ? { humanId: event.humanId } : {}),
+    event,
   }
 }
 
 /** Divine interventions take effect even when the simulation clock is paused. */
 export function applyGodPower(world: World, command: GodCommand, random: () => number): GodResult {
+  if (command.power === 'weather') {
+    if (command.mode !== 'natural' && command.mode !== 'wet' && command.mode !== 'dry') {
+      return { ok: false, message: 'Cette intervention météorologique est inconnue.' }
+    }
+    world.weatherControl = command.mode
+    const message = command.mode === 'natural' ? 'Le temps suit de nouveau le cycle naturel.' :
+      command.mode === 'wet' ? 'Les précipitations s’installent sur l’archipel.' : 'Le ciel se dégage sur l’archipel.'
+    return { ok: true, message }
+  }
   if (command.power === 'teach') {
     const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
     if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
@@ -95,13 +117,18 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
   if (command.power === 'inspect' || command.power === 'smite') {
     if (!Number.isFinite(command.radius) || command.radius < 0) return { ok: false, message: 'Zone de sélection invalide.' }
-    const target = targetAt(world, command)
+    const inside = x >= 0 && x < world.width && y >= 0 && y < world.height
+    const target = command.terrainOnly || (command.power === 'smite' && !inside && command.targetId === undefined)
+      ? undefined : targetAt(world, command)
     if (command.power === 'inspect') {
       return target?.kind === 'human'
         ? { ok: true, humanId: target.id, message: `Vous observez ${target.name}.` }
         : { ok: false, message: 'Touchez un humain pour ouvrir sa fiche.' }
     }
-    return target ? smite(world, target) : { ok: false, message: 'Touchez une entité pour la frapper de foudre.' }
+    if (command.targetId !== undefined && !command.terrainOnly && !target) {
+      return { ok: false, message: 'Cette cible a disparu.' }
+    }
+    return smite(world, target ?? command.point, target)
   }
 
   const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
@@ -110,9 +137,9 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     return { ok: false, message: 'Touchez la terre ferme de l’île principale.' }
   }
   if (command.power === 'spawn_spring') {
-    return addSpring(world, command.point)
-      ? { ok: true, message: 'Une source d’eau douce jaillit.' }
-      : { ok: false, message: 'Choisissez un terrain sans eau sur l’île principale.' }
+    if (!addSpring(world, command.point)) return { ok: false, message: 'Choisissez un terrain sans eau sur l’île principale.' }
+    extinguishAtSpring(world, command.point)
+    return { ok: true, message: 'Une source d’eau douce jaillit.' }
   }
   if (tile.freshwater) return { ok: false, message: 'Touchez un terrain sec de l’île principale.' }
   if (command.power === 'spawn_human') {

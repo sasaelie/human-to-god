@@ -30,7 +30,7 @@ export function GodDock({ active, onSelect }: GodDockProps) {
         <button
           key={power} type="button" className="god-dock__tool"
           data-power={power} aria-pressed={active === power}
-          aria-label={description} title={description}
+          aria-label={description} title={power === 'smite' ? 'Frapper une entité ou le terrain avec la foudre' : description}
           onClick={() => onSelect(power)}
         >
           <Icon aria-hidden="true" size={20} strokeWidth={1.7} />

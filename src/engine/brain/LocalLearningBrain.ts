@@ -76,11 +76,77 @@ function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecis
   return steer(view, { x: target.x - view.x, y: target.y - view.y }, 'approach', target.id)
 }
 
+interface ToolOption {
+  decision: AgentDecision
+  score: number
+  trialWeight: number
+}
+
+function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
+  const options: ToolOption[] = []
+  const energy = clamp01(view.energy / 100)
+  if (view.fibresHere && !view.basket) {
+    const technique = view.craftKnowledge ?? unknown
+    options.push({
+      decision: { type: 'weave' },
+      score: Math.max(0, technique.value) * technique.confidence * energy,
+      trialWeight: (0.25 + 0.75 * (1 - technique.confidence)) * energy,
+    })
+  }
+  if (view.barkHere && !view.barkGuard) {
+    const technique = view.guardKnowledge ?? unknown
+    // Actual memories of injury raise interest in a learned means of protection.
+    let danger = 0
+    for (const place of view.spatialMemory) {
+      if (place.kind === 'danger') danger = Math.max(danger, place.strength)
+    }
+    options.push({
+      decision: { type: 'makeGuard' },
+      score: Math.max(0, technique.value) * technique.confidence * energy * (0.4 + 0.6 * danger),
+      trialWeight: (0.35 + 0.4 * danger) * (1 - 0.75 * technique.confidence) * energy,
+    })
+  }
+  if (!view.basket) return options
+  const carried = view.basket.berry
+  if (carried) {
+    const { value, confidence } = view.knowledge[carried]
+    const evidence = value * confidence
+    if (evidence < -0.08) {
+      options.push({ decision: { type: 'discardStored' }, score: -evidence, trialWeight: 0 })
+    } else {
+      options.push({
+        decision: { type: 'eatStored' },
+        score: (1.45 * Math.max(0, evidence) + 0.58 * (1 - confidence)) * appetite,
+        trialWeight: appetite * (1 - confidence),
+      })
+    }
+    return options
+  }
+
+  for (const entity of view.nearby) {
+    if (entity.kind !== 'berry_safe' && entity.kind !== 'berry_toxic') continue
+    const { value, confidence } = view.knowledge[entity.kind]
+    const evidence = value * confidence
+    if (evidence < -0.08) continue
+    const proximity = entity.inReach ? 1 : 1 / (1 + distance(view, entity) * 0.14)
+    const opportunity = (1 - appetite) * proximity
+    options.push({
+      decision: entity.inReach ? { type: 'storeBerry', targetId: entity.id } :
+        steer(view, { x: entity.x - view.x, y: entity.y - view.y }, 'approach', entity.id),
+      score: (Math.max(0, evidence) + 0.30 * (1 - confidence)) * opportunity,
+      trialWeight: (0.22 + 0.6 * (1 - confidence)) * opportunity,
+    })
+  }
+  return options
+}
+
 export class LocalLearningBrain implements AgentBrain {
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
     // Benefits and costs come from the individual's observed changes.
     const thirstRelief = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
-    const outcome = experience.action === 'rest' ? experience.deltaEnergy
+    const outcome = 'capacityGained' in experience ? experience.capacityGained + experience.deltaEnergy / 50
+      : experience.action === 'intercept' ? experience.intercepted
+      : experience.action === 'rest' ? experience.deltaEnergy
       : experience.deltaHealth / 30 - experience.deltaHunger / 60 + thirstRelief
     const reward = Math.max(-1, Math.min(1, outcome))
     const rate = 1 / (1 + 2 * previous.confidence)
@@ -134,16 +200,23 @@ export class LocalLearningBrain implements AgentBrain {
       }
     }
 
+    const tools = toolOptions(view, appetite)
     const epsilon = 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
     if (random() < epsilon) {
       // Rest is an experiment too. Even an uneventful trial can be retried later.
       const restWeight = 0.04 + 0.5 * (1 - view.restKnowledge.confidence) ** 2
-      let draw = random() * (curiosityWeight + restWeight + 0.3)
+      const toolWeight = tools.reduce((total, option) => total + option.trialWeight, 0)
+      let draw = random() * (curiosityWeight + restWeight + toolWeight + 0.3)
       for (const opportunity of possibilities) {
         draw -= opportunity.weight
         if (draw < 0) return investigate(view, opportunity.target)
       }
-      if (draw < restWeight) return { type: 'sleep' }
+      draw -= restWeight
+      if (draw < 0) return { type: 'sleep' }
+      for (const option of tools) {
+        draw -= option.trialWeight
+        if (draw < 0) return option.decision
+      }
       return steer(view, wanderHeading(view), 'explore')
     }
 
@@ -159,10 +232,18 @@ export class LocalLearningBrain implements AgentBrain {
         recalled = place
       }
     }
+    let tool: AgentDecision | undefined
+    for (const option of tools) {
+      if (option.score > bestScore) {
+        bestScore = option.score
+        tool = option.decision
+      }
+    }
     const fatigue = clamp01(1 - view.energy / 100)
     const restEvidence = view.restKnowledge.value * view.restKnowledge.confidence
     const restScore = restEvidence * fatigue ** 1.4 * (view.isSleeping ? 1.3 : 1)
     if (restScore > bestScore) return { type: 'sleep' }
+    if (tool) return tool
     if (recalled) return steer(view, { x: recalled.x - view.x, y: recalled.y - view.y }, 'recall')
     if (target) return investigate(view, target)
     return steer(view, wanderHeading(view), 'explore')

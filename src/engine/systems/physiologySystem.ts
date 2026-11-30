@@ -1,7 +1,8 @@
 import type { Human, Tile, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
-import { climateAt } from '../climate'
+import { climateOf, type Climate } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { recordIslandEvent } from '../islandJournal'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
@@ -72,19 +73,31 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
-export function updatePhysiology(world: World, seconds: number, random: () => number): void {
+export function updatePhysiology(world: World, seconds: number, random: () => number, climate?: Climate): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
-  const { temperature } = climateAt(world.seed, world.elapsedSeconds)
+  const { temperature } = climate ?? climateOf(world)
   const heat = Math.max(0, temperature - HYDRATION.heatThreshold)
   const thirstRate = HYDRATION.thirstPerSecond * (1 + heat * HYDRATION.heatRatePerDegree)
   let survivors = 0
   const potentialParents: Human[] = []
   for (const human of world.humans) {
+    const wasAlive = human.health > 0
     if (human.health > 0 && human.activity === 'acting' && human.moveDirection) {
       moveHuman(world, human, human.moveDirection, seconds)
     }
     advanceVitals(human, seconds, thirstRate)
-    if (human.health <= 0) continue
+    if (human.health <= 0) {
+      let cause = ''
+      if (wasAlive) {
+        if (human.age >= PHYSIOLOGY.maxAge) cause = ' de vieillesse'
+        else if (human.hunger >= 100 && human.thirst === 100) cause = ' de faim et de soif'
+        else if (human.hunger >= 100) cause = ' de faim'
+        else if (human.thirst === 100) cause = ' de soif'
+      }
+      const years = Math.floor(human.age)
+      recordIslandEvent(world, 'human', `${human.name} a succombé${cause} à ${years} ${years > 1 ? 'ans' : 'an'}.`, human.id)
+      continue
+    }
     world.humans[survivors++] = human
     if (canReproduce(human)) potentialParents.push(human)
   }
@@ -102,6 +115,7 @@ export function updatePhysiology(world: World, seconds: number, random: () => nu
       if (traversableFraction(world, first, second, isLand) !== 1) continue
       const child = newborn(world.nextHumanId++, first, second, random)
       world.humans.push(child)
+      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, child.id)
       world.maxGeneration = Math.max(world.maxGeneration, child.generation)
       first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
       second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown

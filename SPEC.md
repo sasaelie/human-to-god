@@ -31,6 +31,8 @@ Le printemps, l’été, l’automne et l’hiver suivent l’horloge de l’îl
 
 La faune réagit à son environnement par espèce. Lapins et cerfs broutent et fuient les menaces proches. Les loups patrouillent, poursuivent une cible et mordent à portée. L’apprentissage individuel et la transmission culturelle concernent les humains.
 
+La foudre peut enflammer les arbres et les herbes. Le feu consomme le combustible sur place, blesse les habitants exposés et peut gagner une parcelle voisine. L’eau et la roche nue interrompent sa progression. Les précipitations mouillent progressivement la surface de l’île. Quand elles cessent, le terrain sèche avec le temps, plus vite par temps chaud. Un sol humide freine le feu. Les précipitations atténuent les flammes et les zones brûlées restent visibles sur la carte.
+
 ## Physiologie et génétique
 
 Les jauges de faim, de soif, d’énergie, de santé et d’âge s’inscrivent sur une échelle de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. La soif augmente avec le temps, plus vite par temps chaud. À son maximum, la déshydratation atteint la santé. Boire de l’eau douce étanche la soif, boire de l’eau de mer l’aggrave. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge progresse continuellement jusqu’à la mort naturelle à l’âge limite.
@@ -56,6 +58,10 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 - **Culture.** Lors d’une rencontre à courte distance, un tirage lié à la sociabilité peut transférer une connaissance ou un souvenir spatial de l’individu le plus confiant vers l’autre. La confiance transmise subit une légère atténuation.
 - **Journal.** `logs` conserve les dix dernières découvertes et décisions en français. Le journal peut ainsi indiquer « A goûté une baie pourpre et perdu 30 points de santé » et « A appris de Kael que les loups sont dangereux ».
 
+Un humain peut expérimenter avec les fibres végétales et découvrir un panier de cueillette. Il peut y garder une portion de baies pour la manger plus tard. Le fruit conserve ses effets comestibles ou toxiques. Un autre essai peut donner une protection d’écorce. Portée par l’humain, elle intercepte une morsure de loup puis casse. Les deux techniques peuvent être apprises et partagées séparément.
+
+Le **Journal de l’île** garde les 120 derniers événements datés en temps simulé. Il conserve les interventions divines, les phénomènes naturels et les événements de la vie des humains, y compris au cours du rattrapage hors ligne. Une entrée liée à un humain vivant permet d’ouvrir sa fiche. Les anciennes parties commencent ce journal à partir de la mise à jour.
+
 ## Pouvoirs divins et temps
 
 | Commande | Action |
@@ -66,7 +72,8 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 | `spawn_predator` | Fait apparaître un prédateur. |
 | `spawn_food` | Fait pousser des baies comestibles. |
 | `spawn_spring` | Fait jaillir une source d’eau douce sur une case sèche de l’île principale, y compris en pause. |
-| `smite` | Élimine par la foudre l’entité ciblée, y compris une ressource. |
+| `smite` | Frappe le lieu touché, jusque sur les îlots ou en mer. Sur une silhouette visible, la foudre atteint l’entité. Sur un arbre, elle atteint le terrain à son pied. |
+| `weather` | Le joueur peut imposer des précipitations, les arrêter, ou rendre la main au cycle naturel. Par temps froid, les précipitations se changent en neige. |
 | `teach` | Depuis l’inspecteur, révèle à l’humain sélectionné la valeur d’un type parmi `berry_safe`, `berry_toxic`, `prey` et `predator`, avec une confiance de 1. |
 
 La barre supérieure propose pause (×0), ×1, ×3 et ×10. Elle indique la population et donne accès au réglage des micro-icônes et aux statistiques de l’île.

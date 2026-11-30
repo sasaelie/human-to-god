@@ -1,4 +1,4 @@
-import type { DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
+import type { BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
@@ -17,6 +17,12 @@ export interface AgentPerception extends Readonly<Position> {
   readonly energy: number
   readonly health: number
   readonly dna: Readonly<DNA>
+  readonly fibresHere?: boolean
+  readonly barkHere?: boolean
+  readonly barkGuard?: boolean
+  readonly guardKnowledge?: Readonly<Knowledge>
+  readonly basket?: Readonly<{ berry?: BerryKind }>
+  readonly craftKnowledge?: Readonly<Knowledge>
   readonly restKnowledge: Readonly<Knowledge>
   readonly isSleeping?: boolean
   readonly heading?: Readonly<Position>
@@ -26,7 +32,15 @@ export interface AgentPerception extends Readonly<Position> {
   readonly walkableDirections: readonly Readonly<Position>[]
 }
 
+export type ToolDecision =
+  | { type: 'weave' }
+  | { type: 'makeGuard' }
+  | { type: 'storeBerry'; targetId: string }
+  | { type: 'eatStored' }
+  | { type: 'discardStored' }
+
 export type AgentDecision =
+  | ToolDecision
   | { type: 'idle' }
   | { type: 'sleep' }
   | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall'; targetId?: string }
@@ -37,7 +51,7 @@ export interface EntityExperience {
   readonly position: Readonly<Position>
   readonly deltaHealth: number
   readonly deltaHunger: number
-  readonly action: 'taste' | 'hunt' | 'bite' | 'encounter'
+  readonly action: 'taste' | 'tasteStored' | 'hunt' | 'bite' | 'encounter'
 }
 
 export interface WaterExperience {
@@ -49,8 +63,27 @@ export interface WaterExperience {
   readonly deltaHunger: 0
 }
 
+export interface CraftExperience {
+  readonly action: 'weave' | 'makeGuard'
+  readonly kind: 'basket' | 'barkGuard'
+  readonly position: Readonly<Position>
+  readonly capacityGained: 0 | 1
+  readonly deltaEnergy: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+}
+
+export interface GuardInterception {
+  readonly action: 'intercept'
+  readonly kind: 'barkGuard'
+  readonly position: Readonly<Position>
+  readonly intercepted: 1
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+}
+
 /** Energy feedback is local to the individual's own rest, separate from encounters. */
-export type Experience = EntityExperience | WaterExperience | {
+export type Experience = EntityExperience | WaterExperience | CraftExperience | GuardInterception | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

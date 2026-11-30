@@ -5,6 +5,7 @@ import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } f
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { traversableFraction } from '../terrainMovement'
+import { hasForestMaterials, useTool } from '../toolSystem'
 import { consumeBerry } from './resourceSystem'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
@@ -69,6 +70,7 @@ export function perceive(world: World, human: Human): AgentPerception {
     })
   }
   const waterKnowledge = getWaterKnowledge(human)
+  const forestMaterials = hasForestMaterials(world, human)
   observations.sort((a, b) => a.distance - b.distance)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
@@ -78,6 +80,11 @@ export function perceive(world: World, human: Human): AgentPerception {
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
+    fibresHere: forestMaterials, barkHere: forestMaterials,
+    barkGuard: !!human.barkGuard,
+    guardKnowledge: { ...(human.guardKnowledge ?? unknownRest) },
+    basket: human.basket ? { ...human.basket } : undefined,
+    craftKnowledge: { ...(human.craftKnowledge ?? unknownRest) },
     restKnowledge: { ...(human.restKnowledge ?? unknownRest) },
     knowledge: {
       berry_safe: { ...human.knowledge.berry_safe }, berry_toxic: { ...human.knowledge.berry_toxic },
@@ -98,12 +105,13 @@ function reinforced(brain: AgentBrain, previous: Readonly<Knowledge>, experience
   }
 }
 
-function learn(world: World, human: Human, experience: EntityExperience | WaterExperience, brain: AgentBrain, emit?: WorldEventSink): void {
+function learn(world: World, human: Human, experience: EntityExperience | WaterExperience, brain: AgentBrain, emit?: WorldEventSink): boolean {
   const { kind, deltaHealth, deltaHunger } = experience
   const previous = readKnowledge(human, kind)
   const next = reinforced(brain, previous, experience)
   writeKnowledge(human, kind, next)
-  if (previous.confidence === 0 && next.confidence > 0) {
+  const discovery = previous.confidence === 0 && next.confidence > 0
+  if (discovery) {
     emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
   }
   if (deltaHealth < 0) {
@@ -116,13 +124,14 @@ function learn(world: World, human: Human, experience: EntityExperience | WaterE
       remember(human, { x: human.x, y: human.y, timestamp: world.elapsedSeconds, kind: 'water',
         strength: -experience.deltaThirst / HYDRATION.freshRelief })
     }
-  } else if (deltaHealth < 0 || deltaHunger < 0) {
+  } else if (experience.action !== 'tasteStored' && (deltaHealth < 0 || deltaHunger < 0)) {
     const hurt = deltaHealth < 0
     remember(human, {
       ...experience.position, timestamp: world.elapsedSeconds, kind: hurt ? 'danger' : 'food',
       strength: Math.min(1, (hurt ? -deltaHealth : -deltaHunger) / 35),
     })
   }
+  return discovery || deltaHealth < 0
 }
 
 const nouns: Record<LearningKind, string> = {
@@ -149,7 +158,7 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
 
   const deltaThirst = human.thirst - priorThirst
   const deltaHealth = human.health - priorHealth
-  learn(world, human, {
+  const notable = learn(world, human, {
     action: 'drink', kind: site.kind, position: { x: site.x, y: site.y }, deltaThirst, deltaHealth, deltaHunger: 0,
   }, brain, emit)
   const effect: string[] = []
@@ -157,7 +166,7 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
   if (deltaThirst > 0) effect.push(`sa soif a augmenté de ${amount(deltaThirst)}`)
   if (deltaHealth < 0) effect.push(`sa santé a baissé de ${amount(-deltaHealth)}`)
   const source = site.kind === 'fresh_water' ? 'douce' : 'salée'
-  logHuman(human, `A bu de l’eau ${source}${effect.length ? `, ${effect.join(' et ')}` : ''}.`)
+  logHuman(human, `A bu de l’eau ${source}${effect.length ? `, ${effect.join(' et ')}` : ''}.`, notable ? world : undefined)
   human.activity = 'acting'
 }
 
@@ -215,6 +224,21 @@ export function applyDecision(
     return
   }
 
+  if (decision?.type === 'weave' || decision?.type === 'makeGuard' || decision?.type === 'storeBerry' ||
+      decision?.type === 'eatStored' || decision?.type === 'discardStored') {
+    const experience = useTool(world, human, decision, random)
+    if (experience && 'capacityGained' in experience) {
+      const field = experience.kind === 'basket' ? 'craftKnowledge' : 'guardKnowledge'
+      human[field] = reinforced(brain, human[field] ?? unknownRest, experience)
+      if (experience.capacityGained && human[field].confidence > 0) {
+        emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+      }
+    } else if (experience) {
+      learn(world, human, experience, brain, emit)
+    }
+    return
+  }
+
   if (decision?.type !== 'interact') return
   const target = findVisibleTarget(world, human, decision.targetId, true)
   if (!target) return
@@ -229,27 +253,27 @@ export function applyDecision(
     if (!consumeBerry(world, human.id, target.id)) return
     const deltaHealth = human.health - beforeHealth
     const deltaHunger = human.hunger - beforeHunger
-    learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, action: 'taste' }, brain, emit)
+    const notable = learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, action: 'taste' }, brain, emit)
     const effect = deltaHealth < 0 ? ` et perdu ${amount(-deltaHealth)} points de santé`
       : deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
-    logHuman(human, `A goûté ${nouns[target.kind]}${effect}.`)
+    logHuman(human, `A goûté ${nouns[target.kind]}${effect}.`, notable ? world : undefined)
   } else if (target.kind === 'prey') {
     const caught = tryHuntPrey(world, human, target, random)
     const deltaHunger = human.hunger - beforeHunger
-    learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, action: 'hunt' }, brain, emit)
+    const notable = learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, action: 'hunt' }, brain, emit)
     const effect = deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
-    logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.')
+    logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.', notable ? world : undefined)
   } else {
     // An actual bite already supplied the outcome for this pair during this tick.
-    if (target.kind === 'predator' && bites.some(bite => bite.humanId === human.id && bite.predatorId === target.id && bite.damage > 0)) return
+    if (target.kind === 'predator' && bites.some(bite => bite.humanId === human.id && bite.predatorId === target.id && (bite.intercepted || bite.damage > 0))) return
     const firstObservation = human.knowledge[target.kind].confidence === 0
-    learn(world, human, {
+    const notable = learn(world, human, {
       kind: target.kind, position, deltaHealth: human.health - beforeHealth,
       deltaHunger: human.hunger - beforeHunger, action: 'encounter',
     }, brain, emit)
     if (firstObservation) {
       const description = target.kind === 'human' ? `A rencontré ${target.name} sans incident.` : 'A approché un loup sans subir de morsure.'
-      logHuman(human, description)
+      logHuman(human, description, notable ? world : undefined)
     }
   }
   human.activity = 'acting'
@@ -258,15 +282,23 @@ export function applyDecision(
 /** Wildlife already applied the damage. Attribute each landed bite exactly once at tick resolution. */
 export function learnFromBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain, emit?: WorldEventSink): void {
   for (const bite of bites) {
-    if (!Number.isFinite(bite.damage) || bite.damage <= 0) continue
+    if (!Number.isFinite(bite.damage) || (!bite.intercepted && bite.damage <= 0)) continue
     const human = world.humans.find(candidate => candidate.id === bite.humanId)
     const wolf = world.animals.find(candidate => candidate.id === bite.predatorId && candidate.kind === 'predator')
     if (!human || !wolf) continue
+    if (bite.intercepted) {
+      human.guardKnowledge = reinforced(brain, human.guardKnowledge ?? unknownRest, {
+        action: 'intercept', kind: 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
+        deltaHealth: 0, deltaHunger: 0,
+      })
+      emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+      continue
+    }
     learn(world, human, {
       kind: wolf.kind, position: { x: wolf.x, y: wolf.y },
       deltaHealth: -bite.damage, deltaHunger: 0, action: 'bite',
     }, brain, emit)
-    logHuman(human, `A subi une morsure de loup et perdu ${amount(bite.damage)} points de santé.`)
+    logHuman(human, `A subi une morsure de loup et perdu ${amount(bite.damage)} points de santé.`, world)
   }
 }
 
@@ -286,6 +318,6 @@ export function learnFromRest(world: World, human: Human, brain: AgentBrain, emi
     emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
   }
   if (previous.confidence === 0 && deltaEnergy > 0 && human.restKnowledge.value > 0 && human.restKnowledge.confidence > 0) {
-    logHuman(human, 'A découvert que le sommeil lui rend de l’énergie.')
+    logHuman(human, 'A découvert que le sommeil lui rend de l’énergie.', world)
   }
 }

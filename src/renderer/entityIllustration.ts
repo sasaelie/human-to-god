@@ -136,6 +136,8 @@ const plantUnit = (scale: number) => Math.max(.105, .54 / scale)
 export interface MapHit {
   humanId?: string
   entityId?: string
+  /** Ground contact of the tree whose illustrated crown or trunk was touched. */
+  treePoint?: Position
 }
 
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */

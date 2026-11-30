@@ -1,0 +1,79 @@
+import { useId, useState } from 'react'
+import { BookOpenText, Leaf, ScanEye, Sparkles, UsersRound } from 'lucide-react'
+import { SEASON_SECONDS } from '../engine/climate'
+import type { Human, IslandJournalEntry } from '../types/simulation'
+import { CloseObservation, ObservationDialog } from './InspectorSheet'
+
+interface JournalProps {
+  entries: readonly IslandJournalEntry[]
+  humans: readonly Human[]
+  onInspect(id: string): void
+  onClose(): void
+}
+
+const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['nature', 'Nature']] as const
+const categories = {
+  human: { name: 'Humains', icon: UsersRound }, divine: { name: 'Divin', icon: Sparkles }, nature: { name: 'Nature', icon: Leaf },
+} as const
+const seasons = ['printemps', 'été', 'automne', 'hiver']
+const seconds = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+
+function islandDate(at: number): string {
+  const season = Math.floor(at / SEASON_SECONDS)
+  return `An ${1 + Math.floor(season / 4)} · ${seasons[season % 4]} · ${seconds.format(at)} s`
+}
+
+export function IslandJournalSheet({ entries, humans, onInspect, onClose }: JournalProps) {
+  const title = useId()
+  const [filter, setFilter] = useState<typeof filters[number][0]>('all')
+  const living = new Map(humans.filter(person => person.health > 0).map(person => [person.id, person]))
+  const duplicates = new Map<string, number>()
+  const rows = entries.slice(-120).filter(entry => filter === 'all' || entry.category === filter)
+    .map(entry => {
+      // Repeated divine actions can share both the same text and the same paused instant.
+      const signature = `${entry.at}/${entry.category}/${entry.humanId ?? ''}/${entry.message}`
+      const count = duplicates.get(signature) ?? 0
+      duplicates.set(signature, count + 1)
+      return { entry, key: signature + '/' + count }
+    }).reverse()
+
+  return (
+    <ObservationDialog variant="island-journal" titleId={title} onClose={onClose}>
+      <header className="obs-head">
+        <span className="obs-seal"><BookOpenText aria-hidden="true" /></span>
+        <div className="obs-head-copy"><h2 id={title}>Journal de l’île</h2></div>
+        <CloseObservation onClose={onClose} />
+      </header>
+      <div className="island-journal-filters" role="group" aria-label="Filtrer les événements">
+        {filters.map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={id === filter} onClick={() => setFilter(id)}>{label}</button>
+        ))}
+      </div>
+      <section className="obs-scroll island-journal-content" aria-label="Événements récents" tabIndex={0}>
+        {rows.length === 0 ? <p className="obs-empty">{entries.length
+          ? 'Aucun événement dans cette catégorie.' : 'Aucun événement consigné pour le moment.'}</p> :
+          <ol className="island-journal-list">
+            {rows.map(({ entry, key }) => {
+              const { icon: Icon, name } = categories[entry.category]
+              const human = entry.humanId ? living.get(entry.humanId) : undefined
+              return (
+                <li key={key} data-category={entry.category}>
+                  <Icon size={16} aria-hidden="true" />
+                  <div>
+                    <p className="island-journal-meta"><strong>{name}</strong>
+                      <time dateTime={`PT${entry.at.toFixed(2)}S`}>{islandDate(entry.at)}</time>
+                    </p>
+                    <p>{entry.message}</p>
+                    {human && <button type="button" className="island-journal-person"
+                      aria-label={`Inspecter ${human.name}`} onClick={() => onInspect(human.id)}>
+                      <ScanEye size={14} aria-hidden="true" />Inspecter {human.name}
+                    </button>}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>}
+      </section>
+    </ObservationDialog>
+  )
+}

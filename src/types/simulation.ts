@@ -68,6 +68,10 @@ export interface Human extends Entity {
   /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */
   nextDecisionAt?: number
   nextSocialAt?: number
+  basket?: { berry?: BerryKind }
+  craftKnowledge?: Knowledge
+  barkGuard?: boolean
+  guardKnowledge?: Knowledge
   /** Learned from the energy change during an actual rest decision. */
   restKnowledge?: Knowledge
   restStartEnergy?: number
@@ -104,6 +108,7 @@ export type GodPower =
   | 'spawn_spring'
   | 'smite'
   | 'teach'
+  | 'weather'
 
 /** Snapshot of a physical or cultural event; renderers decide how long to display it. */
 export interface WorldEvent {
@@ -123,7 +128,29 @@ export interface SimulationClock {
   remainder: number
 }
 
+export type WeatherControl = 'natural' | 'wet' | 'dry'
+
+export interface FireCell {
+  cell: number
+  intensity: number
+  fuel: number
+}
+
+export interface IslandJournalEntry {
+  at: number
+  category: 'nature' | 'human' | 'divine'
+  message: string
+  humanId?: string
+}
+
 export interface World {
+  weatherControl?: WeatherControl
+  /** Mean surface wetness, from dry (0) to saturated (1). */
+  surfaceMoisture?: number
+  fires?: FireCell[]
+  burnScars?: number[]
+  burnRevision?: number
+  journal?: IslandJournalEntry[]
   seed: number
   width: number
   height: number

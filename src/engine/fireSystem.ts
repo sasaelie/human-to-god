@@ -1,0 +1,186 @@
+import type { FireCell, Position, Tile, World } from '../types/simulation'
+import { logHuman, remember } from './brain/cognitiveMemory'
+import { climateOf } from './climate'
+import { recordIslandEvent } from './islandJournal'
+
+const maxActive = 96
+const fuelPerSecond = 0.1
+const offsets = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const
+const scarCache = new WeakMap<World, { source?: number[]; revision?: number; cells: Set<number> }>()
+
+function scarIndex(world: World) {
+  let index = scarCache.get(world)
+  if (!index || index.source !== world.burnScars || index.revision !== world.burnRevision) {
+    index = { source: world.burnScars, revision: world.burnRevision, cells: new Set(world.burnScars) }
+    scarCache.set(world, index)
+  }
+  return index
+}
+
+export function isBurned(world: World, cell: number): boolean {
+  return !!world.burnScars?.length && scarIndex(world).cells.has(cell)
+}
+
+function charGround(world: World, cell: number): void {
+  const index = scarIndex(world)
+  if (index.cells.has(cell)) return
+  const scars = world.burnScars ??= []
+  scars.push(cell)
+  world.burnRevision = (world.burnRevision ?? 0) + 1
+  index.cells.add(cell)
+  index.source = scars
+  index.revision = world.burnRevision
+}
+
+const cellOf = (world: World, point: Position) => Math.floor(point.y) * world.width + Math.floor(point.x)
+const dryLand = (tile: Tile) => tile.island !== null && !tile.freshwater &&
+  tile.biome !== 'deep_water' && tile.biome !== 'shallow_water'
+
+function fuelAt(world: World, cell: number, hasBush: boolean): number {
+  const tile = world.tiles[cell]
+  if (!tile || !dryLand(tile)) return 0
+  if (!isBurned(world, cell)) {
+    if (tile.biome === 'forest') return 1
+    if (tile.biome === 'grass') return hasBush ? 0.8 : 0.65
+  }
+  // A planted shrub supplies its own fuel, including on an old scar.
+  return hasBush ? 0.35 : 0
+}
+
+/** The strike can char living vegetation during pause; subsequent fire dynamics use simulation time. */
+export function igniteFromLightning(world: World, point: Position): boolean {
+  if (!(point.x >= 0 && point.x < world.width && point.y >= 0 && point.y < world.height)) return false
+  const cell = cellOf(world, point)
+  if (!dryLand(world.tiles[cell])) return false
+  const fires = world.fires
+  const existing = fires?.find(fire => fire.cell === cell)
+  const moisture = world.surfaceMoisture ?? 0
+  const intensity = (climateOf(world).weather === 'clear' ? 0.7 : 0.20) * (1 - 0.8 * moisture)
+  if (existing) {
+    existing.intensity = Math.max(existing.intensity, intensity)
+    return true
+  }
+  if (moisture >= 0.9) return false
+  const fuel = fuelAt(world, cell, world.resources.some(plant => cellOf(world, plant) === cell))
+  if (fuel === 0 || (fires?.length ?? 0) >= maxActive) return false
+  const active = world.fires ??= []
+  active.push({ cell, fuel, intensity })
+  charGround(world, cell)
+  return true
+}
+
+export function extinguishAtSpring(world: World, point: Position): void {
+  const fires = world.fires
+  if (!fires?.length) return
+  const at = fires.findIndex(fire => fire.cell === cellOf(world, point))
+  if (at < 0) return
+  fires.splice(at, 1)
+  recordIslandEvent(world, 'nature', fires.length ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
+}
+
+// On older saves, even the highest animal or plant ID can disappear in a fire before
+// the first divine spawn initializes its counter.
+function counterAfterLoss(current: number | undefined, id: string, prefix: string): number | undefined {
+  const serial = id.startsWith(prefix) ? Number(id.slice(prefix.length)) : 0
+  return Number.isSafeInteger(serial) && serial > 0 ? Math.max(current ?? 1, serial + 1) : current
+}
+
+function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerousPulse: ReadonlySet<number>): void {
+  for (const human of world.humans) {
+    const exposure = heat.get(cellOf(world, human))
+    if (!exposure || human.health <= 0) continue
+    human.health = Math.max(0, human.health - 12 * exposure)
+    const recent = human.spatialMemory.some(memory => memory.kind === 'danger' &&
+      world.elapsedSeconds - memory.timestamp < 5 && Math.hypot(memory.x - human.x, memory.y - human.y) < 1)
+    const injury = 'Les flammes lui ont brûlé la peau.'
+    if (!recent || !human.logs.includes(injury)) {
+      remember(human, { x: human.x, y: human.y, kind: 'danger', timestamp: world.elapsedSeconds, strength: 0.85 })
+      human.nextDecisionAt = world.elapsedSeconds
+      logHuman(human, injury)
+      recordIslandEvent(world, 'human', `${human.name} a été pris dans les flammes.`, human.id)
+    }
+  }
+
+  // Fire destroys the whole plant, including unripe shrubs; it cannot then regrow berries.
+  for (let i = world.resources.length - 1; i >= 0; i--) {
+    const plant = world.resources[i]
+    if (heat.has(cellOf(world, plant))) {
+      world.nextResourceId = counterAfterLoss(world.nextResourceId, plant.id, 'resource-')
+      world.resources.splice(i, 1)
+    }
+  }
+  let casualties = 0
+  for (let i = world.animals.length - 1; i >= 0; i--) {
+    const animal = world.animals[i]
+    if (dangerousPulse.has(cellOf(world, animal))) {
+      world.nextAnimalId = counterAfterLoss(world.nextAnimalId, animal.id, 'animal-')
+      world.animals.splice(i, 1)
+      casualties++
+    }
+  }
+  if (casualties) {
+    const message = casualties === 1 ? 'Un animal a péri dans l’incendie.' : `${casualties} animaux ont péri dans l’incendie.`
+    recordIslandEvent(world, 'nature', message)
+  }
+}
+
+/** Advance sparse burning cells. A newly ignited neighbour starts burning on the next tick. */
+export function updateFire(world: World, dt: number, random: () => number): void {
+  const fires = world.fires
+  if (!fires?.length || !Number.isFinite(dt) || dt <= 0) return
+  const priorCount = fires.length
+  const priorScars = world.burnScars?.length ?? 0
+  const weather = climateOf(world).weather
+  const moisture = world.surfaceMoisture ?? 0
+  const precipitation = weather === 'rain' ? 0.85 : weather === 'snow' ? 1.15 : 0
+  const damping = Math.max(precipitation, (moisture - 0.55) * 0.9)
+  const heat = new Map<number, number>()
+  const pulses = new Set<number>()
+  let remaining = 0
+  for (const fire of fires) {
+    if (!dryLand(world.tiles[fire.cell])) continue
+    const duration = Math.min(dt, fire.fuel / fuelPerSecond, damping ? fire.intensity / damping : Infinity)
+    const oldFuel = fire.fuel, oldIntensity = fire.intensity
+    fire.fuel = Math.max(0, oldFuel - duration * fuelPerSecond)
+    const intensity = damping ? oldIntensity - damping * duration : oldIntensity + duration * 0.55
+    fire.intensity = Math.max(0, Math.min(1, intensity, fire.fuel * 6))
+    heat.set(fire.cell, duration * (oldIntensity + fire.intensity) / 2)
+    // Fuel thresholds produce occasional opportunities to spread without extra timers or per-tick rolls.
+    if (!damping && fire.intensity >= 0.5 && Math.ceil(oldFuel * 8) > Math.ceil(fire.fuel * 8)) pulses.add(fire.cell)
+    if (fire.intensity > 1e-8 && fire.fuel > 1e-8) fires[remaining++] = fire
+  }
+  fires.length = remaining
+  burnOccupants(world, heat, pulses)
+
+  if (pulses.size && fires.length < maxActive) {
+    const bushes = new Set(world.resources.map(plant => cellOf(world, plant)))
+    const occupied = new Set(heat.keys())
+    for (const cell of pulses) {
+      if (fires.length >= maxActive) break
+      const options: FireCell[] = []
+      const x = cell % world.width, y = Math.floor(cell / world.width)
+      for (const [dx, dy] of offsets) {
+        const nx = x + dx, ny = y + dy, next = ny * world.width + nx
+        if (nx < 0 || nx >= world.width || ny < 0 || ny >= world.height || occupied.has(next)) continue
+        const fuel = fuelAt(world, next, bushes.has(next))
+        if (fuel) options.push({ cell: next, fuel, intensity: 0.48 })
+      }
+      if (!options.length || random() >= 0.62 * (1 - moisture) ** 2) continue
+      const next = options[Math.floor(random() * options.length)]
+      next.intensity *= 1 - 0.8 * moisture
+      fires.push(next)
+      occupied.add(next.cell)
+      charGround(world, next.cell)
+    }
+  }
+  const scars = world.burnScars?.length ?? 0
+  if (scars > priorScars && (priorCount === 1 || Math.floor(scars / 16) !== Math.floor(priorScars / 16))) {
+    recordIslandEvent(world, 'nature', 'Le feu s’est propagé à la végétation voisine.')
+  }
+  if (!fires.length) {
+    const cause = precipitation ? 'Les précipitations ont éteint les derniers foyers.' :
+      damping ? 'Le sol encore humide a étouffé les derniers foyers.' : 'Le feu s’est éteint après avoir épuisé son combustible.'
+    const total = scars === 1 ? 'Une parcelle reste brûlée.' : `L’archipel compte désormais ${scars} parcelles brûlées.`
+    recordIslandEvent(world, 'nature', `${cause} ${total}`)
+  }
+}

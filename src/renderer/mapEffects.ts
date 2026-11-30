@@ -66,7 +66,7 @@ function badge(ctx: Ink, danger: boolean): void {
 }
 
 function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, progress: number): void {
-  const human = event.humanId && event.kind !== 'transmission'
+  const human = event.humanId && event.kind !== 'transmission' && event.kind !== 'lightning'
     ? world.humans.find(person => person.id === event.humanId && person.health > 0)
     : undefined
   const point = human ?? event.from
@@ -114,15 +114,27 @@ function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, pr
       break
     }
     case 'lightning': {
-      ctx.strokeStyle = gold
-      ring(ctx, 5 + 12 * progress, 2.5 + 5 * progress)
+      const radius = 4 + 11 * progress
+      ctx.strokeStyle = '#ffdb84'
+      ring(ctx, radius, radius * 0.53)
+      // Both forks feed the stroke landing at local (0, 0), the actual map hit.
       ctx.beginPath()
-      ctx.moveTo(9, -53); ctx.lineTo(-6, -27); ctx.lineTo(1, -29)
-      ctx.lineTo(-6, -5); ctx.lineTo(10, -34); ctx.lineTo(3, -32)
-      ctx.closePath()
-      ctx.fillStyle = '#fff1b8'
-      ctx.fill()
+      ctx.moveTo(11, -56); ctx.lineTo(-1, -38); ctx.lineTo(4, -38); ctx.lineTo(-5, -23)
+      ctx.lineTo(1, -25); ctx.lineTo(-3, -12); ctx.lineTo(0, 0)
+      ctx.moveTo(-14, -43); ctx.lineTo(-10, -34); ctx.lineTo(-5, -33); ctx.lineTo(-5, -23)
+      ctx.strokeStyle = '#785c3c'
+      ctx.lineWidth = 3.8
       ctx.stroke()
+      ctx.strokeStyle = '#ffe49c'
+      ctx.lineWidth = 2.5
+      ctx.stroke()
+      ctx.strokeStyle = '#fff8df'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(0, 0, 1.7, 0, Math.PI * 2)
+      ctx.fillStyle = '#fff8df'
+      ctx.fill()
       break
     }
   }
@@ -141,13 +153,13 @@ export class MapEffects {
     }, start: now })
   }
 
-  draw(ctx: Ink, world: World, scale: number, now: number, showSignals: boolean): boolean {
+  draw(ctx: Ink, world: World, scale: number, now: number, showSignals: boolean, reducedMotion = false): boolean {
     let kept = 0
     for (const entry of this.entries) {
       const progress = Math.max(0, now - entry.start) / durationMs
       if (progress >= 1 || (!showSignals && entry.event.kind !== 'lightning')) continue
       this.entries[kept++] = entry
-      paintEvent(ctx, entry.event, world, scale, progress)
+      paintEvent(ctx, entry.event, world, scale, reducedMotion ? 0.25 : progress)
     }
     this.entries.length = kept
     return kept > 0
