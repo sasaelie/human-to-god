@@ -7,6 +7,7 @@ import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/ca
 
 export interface GameCanvasHandle {
   focusMap(): void
+  refreshEntities(): void
   zoomIn(): void
   zoomOut(): void
   resetView(): void
@@ -46,7 +47,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
-  const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
+  const controls = useRef<Pick<GameCanvasHandle, 'zoomIn' | 'zoomOut' | 'resetView'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
   const current = useRef({ layers, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
@@ -59,6 +60,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
 
   useImperativeHandle(ref, () => ({
     focusMap: () => canvasRef.current?.focus({ preventScroll: true }),
+    refreshEntities: () => {
+      if (current.current.layers.entities) invalidate.current?.()
+    },
     zoomIn: () => controls.current?.zoomIn(),
     zoomOut: () => controls.current?.zoomOut(),
     resetView: () => controls.current?.resetView(),
@@ -73,6 +77,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let frame = 0
     let lastZoom = -1
     let lastView: MapView | undefined
+    let labelsVisible: boolean | undefined
 
     function redraw(): void {
       frame = 0
@@ -88,6 +93,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       ctx.save()
       renderer.draw(ctx, current.current.layers, view.scale)
       ctx.restore()
+      // Simulation ticks move entities. Only a camera or layer change needs new label positions.
+      const viewChanged =
+        lastView?.width !== view.width || lastView.height !== view.height ||
+        lastView.scale !== view.scale || lastView.offsetX !== view.offsetX || lastView.offsetY !== view.offsetY
+      if (!viewChanged && labelsVisible === current.current.layers.labels) return
+      labelsVisible = current.current.layers.labels
       for (const label of layout.labels) {
         const anchor = anchors.current.get(label.id)
         if (!anchor) continue
@@ -104,8 +115,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         lastZoom = view.zoomPercent
         current.current.onZoomChange?.(lastZoom)
       }
-      if (lastView?.width !== view.width || lastView.height !== view.height ||
-          lastView.scale !== view.scale || lastView.offsetX !== view.offsetX || lastView.offsetY !== view.offsetY) {
+      if (viewChanged) {
         lastView = view
         current.current.onViewChange?.(view)
       }

@@ -7,6 +7,9 @@ import type {
   Tile,
   World,
 } from '../types/simulation'
+import { SeededRandom } from './random'
+import { emptyKnowledge } from './systems/physiologySystem'
+import { PHYSIOLOGY } from './constants'
 
 const WIDTH = 240
 const HEIGHT = 154
@@ -21,16 +24,6 @@ interface Landform extends Island {
   radiusY: number
   rotation: number
   phases: number[]
-}
-
-function seededRandom(seed: number): Random {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let bits = Math.imul(state ^ (state >>> 15), state | 1)
-    bits ^= bits + Math.imul(bits ^ (bits >>> 7), bits | 61)
-    return ((bits ^ (bits >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 function makeLandforms(random: Random): Landform[] {
@@ -135,18 +128,14 @@ function terrainAt(x: number, y: number, islands: Landform[], seed: number): Til
 }
 
 function createHuman(id: string, name: string, position: Position, random: Random): Human {
-  const trait = () => Math.round((0.1 + random() * 0.9) * 1000) / 1000
+  const trait = () => Math.round((PHYSIOLOGY.minTrait + random() * (PHYSIOLOGY.maxTrait - PHYSIOLOGY.minTrait)) * 1000) / 1000
   return {
     id, name, kind: 'human', ...position,
-    age: 18 + Math.floor(random() * 12),
+    age: PHYSIOLOGY.adultAge + Math.floor(random() * 12),
     health: 100, energy: 95, hunger: 20,
     dna: { speed: trait(), curiosity: trait(), caution: trait(), strength: trait(), sociability: trait() },
     generation: 1, parentIds: null,
-    knowledge: {
-      berry_safe: { value: 0, confidence: 0 }, berry_toxic: { value: 0, confidence: 0 },
-      prey: { value: 0, confidence: 0 }, predator: { value: 0, confidence: 0 },
-      human: { value: 0, confidence: 0 },
-    },
+    knowledge: emptyKnowledge(),
     spatialMemory: [], logs: [], reproductionCooldown: 0, slowRemaining: 0,
   }
 }
@@ -156,7 +145,8 @@ export function generateWorld(
   layout: 'landscape' | 'portrait' = 'landscape',
 ): World {
   const worldSeed = seed >>> 0
-  const random = seededRandom(worldSeed)
+  const generator = new SeededRandom(worldSeed)
+  const random = generator.next
   const landforms = makeLandforms(random)
   const portrait = layout === 'portrait'
   const width = portrait ? HEIGHT : WIDTH
@@ -226,5 +216,6 @@ export function generateWorld(
     seed: worldSeed, width, height, tiles,
     islands: landforms.map((island) => ({ id: island.id, name: island.name, ...orient(island) })),
     humans, animals, resources, elapsedSeconds: 0,
+    maxGeneration: 1, nextHumanId: humans.length + 1, randomState: generator.state,
   }
 }

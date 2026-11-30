@@ -23,8 +23,10 @@ import { GameCanvas, type GameCanvasHandle } from './components/GameCanvas'
 import { MapLegend } from './components/MapLegend'
 import { CompassRose } from './components/CompassRose'
 import { generateWorld } from './engine/mapGenerator'
+import { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
+import type { World } from './types/simulation'
 
 const layerOptions = [
   { key: 'relief', title: 'Relief et végétation', icon: Mountain },
@@ -49,8 +51,18 @@ function initialWorld() {
   return generateWorld(seed, layout)
 }
 
+function entityCounts(world: World) {
+  return {
+    humans: world.humans.length,
+    animals: world.animals.length,
+    resources: world.resources.length,
+  }
+}
+
 function App() {
-  const [world] = useState(initialWorld)
+  const [simulation] = useState(() => new SimulationEngine(initialWorld()))
+  const world = simulation.world
+  const [counts, setCounts] = useState(() => entityCounts(world))
   const [view, setView] = useState<MapView>()
   // The HUD only needs the scale. Panning updates the Canvas without rerendering React.
   const updateScale = useCallback((next: MapView) => {
@@ -65,6 +77,60 @@ function App() {
   const layersPanel = useRef<HTMLDivElement>(null)
   const helpDialog = useRef<HTMLDialogElement>(null)
   const helpButton = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    let frame: number | undefined
+    let previousTime: number | undefined
+    let lastCounts = entityCounts(world)
+
+    function animate(time: number) {
+      if (previousTime !== undefined) {
+        // RAF timestamps are monotonic. Limit catch-up after an OS or main-thread stall.
+        const realSeconds = Math.min((time - previousTime) / 1000, 0.25)
+        if (simulation.advance(realSeconds) > 0) {
+          canvas.current?.refreshEntities()
+          if (
+            lastCounts.humans !== world.humans.length ||
+            lastCounts.animals !== world.animals.length ||
+            lastCounts.resources !== world.resources.length
+          ) {
+            lastCounts = entityCounts(world)
+            setCounts(lastCounts)
+          }
+        }
+      }
+      previousTime = time
+      frame = window.requestAnimationFrame(animate)
+    }
+
+    function resume() {
+      if (!document.hidden && frame === undefined) frame = window.requestAnimationFrame(animate)
+    }
+
+    function suspend() {
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      frame = undefined
+      previousTime = undefined
+    }
+
+    function visibilityChanged() {
+      if (document.hidden) suspend()
+      else resume()
+    }
+
+    const events = new AbortController()
+    const options = { signal: events.signal }
+    document.addEventListener('visibilitychange', visibilityChanged, options)
+    window.addEventListener('pagehide', suspend, options)
+    window.addEventListener('pageshow', resume, options)
+    window.addEventListener('blur', suspend, options)
+    window.addEventListener('focus', resume, options)
+    resume()
+    return () => {
+      events.abort()
+      suspend()
+    }
+  }, [simulation, world])
 
   useEffect(() => {
     if (!showLayers) return
@@ -234,15 +300,15 @@ function App() {
         <div className="counts">
           <span title="Population humaine">
             <UsersRound />
-            <b>{world.humans.length}</b> humains
+            <b>{counts.humans}</b> humains
           </span>
           <span title="Faune présente">
             <PawPrint />
-            <b>{world.animals.length}</b> animaux
+            <b>{counts.animals}</b> animaux
           </span>
           <span title="Plants de baies">
             <Sprout />
-            <b>{world.resources.length}</b> ressources
+            <b>{counts.resources}</b> ressources
           </span>
         </div>
         <div className="seed">

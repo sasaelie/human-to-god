@@ -1,0 +1,101 @@
+import type { Human, Tile, World } from '../../types/simulation'
+import { PHYSIOLOGY } from '../constants'
+import { remainingSeconds } from '../time'
+import { traversableFraction } from '../terrainMovement'
+import { moveHuman } from './humanMovement'
+
+export function emptyKnowledge(): Human['knowledge'] {
+  return {
+    berry_safe: { value: 0, confidence: 0 },
+    berry_toxic: { value: 0, confidence: 0 },
+    prey: { value: 0, confidence: 0 },
+    predator: { value: 0, confidence: 0 },
+    human: { value: 0, confidence: 0 },
+  }
+}
+
+function advanceVitals(human: Human, seconds: number): void {
+  const timeToStarvation = Math.max(0, (100 - human.hunger) / PHYSIOLOGY.hungerPerSecond)
+  const starvationTime = Math.max(0, seconds - timeToStarvation)
+  human.hunger = Math.min(100, human.hunger + seconds * PHYSIOLOGY.hungerPerSecond)
+  human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond)
+
+  if (human.activity === 'sleeping') {
+    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond)
+  } else if (human.activity === 'acting') {
+    human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond)
+  }
+  human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
+  human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
+  human.age = Math.min(PHYSIOLOGY.maxAge, human.age + seconds * PHYSIOLOGY.yearsPerSecond)
+  if (human.age >= PHYSIOLOGY.maxAge) human.health = 0
+}
+
+function canReproduce(human: Human): boolean {
+  return human.age >= PHYSIOLOGY.adultAge &&
+    human.reproductionCooldown === 0 &&
+    human.health > PHYSIOLOGY.reproductionMinHealth &&
+    human.hunger < PHYSIOLOGY.reproductionMaxHunger &&
+    human.energy > PHYSIOLOGY.reproductionMinEnergy
+}
+
+const CHILD_NAMES = ['Sira', 'Eno', 'Uma', 'Tao', 'Lio', 'Mira', 'Anouk', 'Élia']
+const isLand = (tile: Tile): boolean => tile.island !== null
+
+function newborn(serial: number, first: Human, second: Human, random: () => number): Human {
+  const inherit = (a: number, b: number) => {
+    const mutation = (random() * 2 - 1) * PHYSIOLOGY.mutationRange
+    return Math.min(PHYSIOLOGY.maxTrait, Math.max(PHYSIOLOGY.minTrait, (a + b) / 2 + mutation))
+  }
+  return {
+    id: `human-${serial}`, name: CHILD_NAMES[(serial - 1) % CHILD_NAMES.length], kind: 'human',
+    x: first.x, y: first.y,
+    age: 0, health: 100, energy: 100, hunger: 0, activity: 'idle',
+    dna: {
+      speed: inherit(first.dna.speed, second.dna.speed),
+      curiosity: inherit(first.dna.curiosity, second.dna.curiosity),
+      caution: inherit(first.dna.caution, second.dna.caution),
+      strength: inherit(first.dna.strength, second.dna.strength),
+      sociability: inherit(first.dna.sociability, second.dna.sociability),
+    },
+    parentIds: [first.id, second.id], generation: Math.max(first.generation, second.generation) + 1,
+    knowledge: emptyKnowledge(), spatialMemory: [], logs: [],
+    reproductionCooldown: 0, slowRemaining: 0,
+  }
+}
+
+/** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
+export function updatePhysiology(world: World, seconds: number, random: () => number): void {
+  if (!Number.isFinite(seconds) || seconds <= 0) return
+  let survivors = 0
+  const potentialParents: Human[] = []
+  for (const human of world.humans) {
+    if (human.health > 0 && human.activity === 'acting' && human.moveDirection) {
+      moveHuman(world, human, human.moveDirection, seconds)
+    }
+    advanceVitals(human, seconds)
+    if (human.health <= 0) continue
+    world.humans[survivors++] = human
+    if (canReproduce(human)) potentialParents.push(human)
+  }
+  world.humans.length = survivors
+
+  const rangeSquared = PHYSIOLOGY.reproductionRadius ** 2
+  for (let i = 0; i < potentialParents.length; i++) {
+    const first = potentialParents[i]
+    if (first.reproductionCooldown > 0) continue
+    for (let j = i + 1; j < potentialParents.length; j++) {
+      const second = potentialParents[j]
+      if (second.reproductionCooldown > 0) continue
+      const distanceSquared = (first.x - second.x) ** 2 + (first.y - second.y) ** 2
+      if (distanceSquared > rangeSquared) continue
+      if (traversableFraction(world, first, second, isLand) !== 1) continue
+      const child = newborn(world.nextHumanId++, first, second, random)
+      world.humans.push(child)
+      world.maxGeneration = Math.max(world.maxGeneration, child.generation)
+      first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
+      second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
+      break
+    }
+  }
+}

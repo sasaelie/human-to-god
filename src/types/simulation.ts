@@ -59,11 +59,20 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   spatialMemory: SpatialMemory[]
   logs: string[]
+  /** An external action sets these fields. Idle humans initiate no survival behavior. */
+  activity?: 'idle' | 'acting' | 'sleeping'
+  moveDirection?: Position
   reproductionCooldown: number
   slowRemaining: number
 }
 
-export type Animal = Entity & (
+export interface AnimalMotion {
+  heading: number
+  wanderRemaining: number
+  biteCooldown: number
+}
+
+export type Animal = Entity & { motion?: AnimalMotion } & (
   | { kind: 'prey'; species: 'rabbit' | 'deer' }
   | { kind: 'predator'; species: 'wolf' }
 )
@@ -95,5 +104,19 @@ export interface World {
   humans: Human[]
   animals: Animal[]
   resources: Resource[]
+  maxGeneration: number
+  nextHumanId: number
+  randomState: number
   elapsedSeconds: number
+}
+
+export interface WorldStats {
+  population: number
+  prey: number
+  predators: number
+  ripePlants: number
+  maxGeneration: number
+  meanDNA: DNA | null
+  /** Number of living humans with nonzero confidence about each kind. */
+  knowledgeHolders: Record<KnowledgeKind, number>
 }

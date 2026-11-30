@@ -1,0 +1,21 @@
+import type { Human, Position, World } from '../../types/simulation'
+import { PHYSIOLOGY } from '../constants'
+import { traversableFraction } from '../terrainMovement'
+
+/** Resolve a supplied direction; physiology owns the slow timer and chooses no destination. */
+export function moveHuman(world: World, human: Human, direction: Position, dt: number): void {
+  if (!Number.isFinite(dt) || dt <= 0 || human.health <= 0 || human.activity === 'sleeping') return
+  const magnitude = Math.hypot(direction.x, direction.y)
+  if (!Number.isFinite(magnitude) || magnitude === 0) return
+
+  const slowTime = Math.min(dt, Math.max(0, human.slowRemaining))
+  const equivalentTime = (dt - slowTime) + slowTime * PHYSIOLOGY.toxicSpeedMultiplier
+  const distance = PHYSIOLOGY.walkSpeed * human.dna.speed * equivalentTime
+  const dx = (direction.x / magnitude) * distance
+  const dy = (direction.y / magnitude) * distance
+  const destination = { x: human.x + dx, y: human.y + dy }
+  const fraction = traversableFraction(world, human, destination)
+  if (fraction === 0) return
+  human.x += dx * fraction
+  human.y += dy * fraction
+}
