@@ -1,0 +1,59 @@
+import type { DNA, Knowledge, KnowledgeKind, Position, SpatialMemory } from '../../types/simulation'
+
+/** A percept identifies an entity so consequences can later be attributed to its kind. */
+export interface PerceivedEntity extends Readonly<Position> {
+  readonly id: string
+  readonly kind: KnowledgeKind
+  readonly inReach: boolean
+}
+
+/** Local, detached observations. No world reference, physical effects or hidden targets. */
+export interface AgentPerception extends Readonly<Position> {
+  readonly id: string
+  readonly time: number
+  readonly hunger: number
+  readonly energy: number
+  readonly health: number
+  readonly dna: Readonly<DNA>
+  readonly restKnowledge: Readonly<Knowledge>
+  readonly isSleeping?: boolean
+  readonly heading?: Readonly<Position>
+  readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
+  readonly spatialMemory: readonly Readonly<SpatialMemory>[]
+  readonly nearby: readonly PerceivedEntity[]
+  readonly walkableDirections: readonly Readonly<Position>[]
+}
+
+export type AgentDecision =
+  | { type: 'idle' }
+  | { type: 'sleep' }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall'; targetId?: string }
+  | { type: 'interact'; targetId: string }
+
+export interface EntityExperience {
+  readonly kind: KnowledgeKind
+  readonly position: Readonly<Position>
+  readonly deltaHealth: number
+  readonly deltaHunger: number
+  readonly action: 'taste' | 'hunt' | 'bite' | 'encounter'
+}
+
+/** Energy feedback is local to the individual's own rest, separate from encounters. */
+export type Experience = EntityExperience | {
+  readonly action: 'rest'
+  readonly kind: 'rest'
+  readonly deltaEnergy: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+  readonly position: Readonly<Position>
+}
+
+/**
+ * The engine asks for an available intent and owns its physical resolution.
+ * A future hybrid adapter can prepare a plan asynchronously and return its latest
+ * intent (or a local fallback) here without blocking the simulation clock.
+ */
+export interface AgentBrain {
+  decide(view: AgentPerception, random: () => number): AgentDecision
+  learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge
+}

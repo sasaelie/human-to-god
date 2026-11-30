@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "tsc -p tsconfig.test.json && node node_modules/.cache/human-to-god-tests/tests/physics.test.js"
+    "test": "tsc -p tsconfig.test.json && node node_modules/.cache/human-to-god-tests/tests/suite.js"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.2.0",

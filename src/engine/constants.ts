@@ -1,5 +1,6 @@
 // Rates and cooldowns use simulation seconds. Positions and distances use tile units.
 export const TICK_SECONDS = 1 / 20
+export const DECISION_SECONDS = 1
 
 export const PHYSIOLOGY = {
   hungerPerSecond: 0.18,

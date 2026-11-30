@@ -1,0 +1,134 @@
+import type { Human, KnowledgeKind, SpatialMemory, World } from '../../types/simulation'
+import { traversableFraction } from '../terrainMovement'
+
+const memoryLimit = 12
+const mergeRadius = 2
+const memoryHalfLife = 120
+const forgettingThreshold = 0.04
+export const socialRadius = 2.5
+const socialCooldown = 5
+const testimonyRetention = 0.9
+
+const topics = {
+  berry_safe: 'les baies ambre',
+  berry_toxic: 'les baies pourpres',
+  prey: 'les proies',
+  predator: 'les loups',
+  human: 'les autres humains',
+} satisfies Record<KnowledgeKind, string>
+
+const knowledgeKinds = Object.keys(topics) as KnowledgeKind[]
+
+function stronger(a: SpatialMemory, b: SpatialMemory): boolean {
+  return a.strength > b.strength || (a.strength === b.strength && a.timestamp > b.timestamp)
+}
+
+/** Prefer the same place. Otherwise offer an empty slot, then the weakest, oldest memory. */
+function memorySlot(memories: SpatialMemory[], incoming: SpatialMemory): number {
+  const nearby = memories.findIndex(memory => memory.kind === incoming.kind &&
+    Math.hypot(memory.x - incoming.x, memory.y - incoming.y) <= mergeRadius)
+  if (nearby >= 0) return stronger(incoming, memories[nearby]) ? nearby : -1
+  if (memories.length < memoryLimit) return memories.length
+  let weakest = 0
+  for (let i = 1; i < memories.length; i++) {
+    if (stronger(memories[weakest], memories[i])) weakest = i
+  }
+  return stronger(incoming, memories[weakest]) ? weakest : -1
+}
+
+export function remember(human: Human, memory: SpatialMemory): void {
+  if (!Number.isFinite(memory.x) || !Number.isFinite(memory.y) || !Number.isFinite(memory.timestamp) ||
+      !Number.isFinite(memory.strength) || memory.strength < forgettingThreshold) return
+  const incoming = { ...memory, strength: Math.min(1, memory.strength) }
+  const index = memorySlot(human.spatialMemory, incoming)
+  if (index >= 0) human.spatialMemory[index] = incoming
+}
+
+export function decayMemories(human: Human, dt: number): void {
+  if (!Number.isFinite(dt) || dt <= 0 || human.spatialMemory.length === 0) return
+  const retention = Math.pow(0.5, dt / memoryHalfLife)
+  let kept = 0
+  for (const memory of human.spatialMemory) {
+    memory.strength *= retention
+    if (memory.strength >= forgettingThreshold) human.spatialMemory[kept++] = memory
+  }
+  human.spatialMemory.length = kept
+}
+
+export function logHuman(human: Human, text: string): void {
+  if (!text || human.logs.at(-1) === text) return
+  human.logs.push(text)
+  if (human.logs.length > 10) human.logs.splice(0, human.logs.length - 10)
+}
+
+type Share =
+  | { type: 'knowledge'; subject: KnowledgeKind; confidence: number; gain: number }
+  | { type: 'location'; memory: SpatialMemory; gain: number }
+
+function bestShare(donor: Human, recipient: Human): Share | undefined {
+  let best: Share | undefined
+  for (const subject of knowledgeKinds) {
+    const confidence = donor.knowledge[subject].confidence * testimonyRetention
+    const gain = confidence - recipient.knowledge[subject].confidence
+    if (gain > (best?.gain ?? 0)) best = { type: 'knowledge', subject, confidence, gain }
+  }
+  for (const source of donor.spatialMemory) {
+    const strength = source.strength * testimonyRetention
+    if (strength < forgettingThreshold) continue
+    const memory = { ...source, strength }
+    const index = memorySlot(recipient.spatialMemory, memory)
+    if (index < 0) continue
+    const gain = strength - (recipient.spatialMemory[index]?.strength ?? 0)
+    if (gain > (best?.gain ?? 0)) best = { type: 'location', memory, gain }
+  }
+  return best
+}
+
+function passOn(donor: Human, recipient: Human, share: Share): void {
+  const source = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(donor.name) ? `d’${donor.name}` : `de ${donor.name}`
+  if (share.type === 'location') {
+    // Keep the observation time of the original witness through every retelling.
+    remember(recipient, share.memory)
+    const place = share.memory.kind === 'food' ? 'un lieu de nourriture' : 'un lieu dangereux'
+    logHuman(recipient, `A appris ${source} où se trouve ${place}.`)
+    logHuman(donor, `A indiqué ${place} à ${recipient.name}.`)
+    return
+  }
+  const value = donor.knowledge[share.subject].value
+  recipient.knowledge[share.subject] = { value, confidence: share.confidence }
+  const meaning = value < 0 ? 'présentent un danger' :
+    value > 0 ? 'peuvent être bénéfiques' : 'semblent sans effet'
+  const topic = topics[share.subject]
+  logHuman(recipient, `A appris ${source} que ${topic} ${meaning}.`)
+  logHuman(donor, `A partagé avec ${recipient.name} un savoir sur ${topic}.`)
+}
+
+/** Each encounter can communicate one item. Both participants then wait in simulation time. */
+export function transmitCulture(world: World, random: () => number): void {
+  const now = world.elapsedSeconds
+  const ready = (human: Human) => human.health > 0 && human.activity !== 'sleeping' &&
+    (human.nextSocialAt ?? 0) <= now + 1e-9
+  const humans = world.humans
+  for (let i = 0; i < humans.length; i++) {
+    const first = humans[i]
+    if (!ready(first)) continue
+    const retryAt = Math.floor(now + 1e-9) + 1
+    first.nextSocialAt = retryAt
+    for (let j = i + 1; j < humans.length; j++) {
+      const second = humans[j]
+      if (!ready(second) || Math.hypot(first.x - second.x, first.y - second.y) > socialRadius) continue
+      if (traversableFraction(world, first, second) !== 1) continue
+      const forward = bestShare(first, second)
+      const reverse = bestShare(second, first)
+      const fromSecond = reverse !== undefined && (!forward || reverse.gain > forward.gain)
+      const share = fromSecond ? reverse : forward
+      if (!share) continue
+
+      const donor = fromSecond ? second : first
+      const recipient = fromSecond ? first : second
+      first.nextSocialAt = second.nextSocialAt = now + socialCooldown
+      if (random() < donor.dna.sociability) passOn(donor, recipient, share)
+      break
+    }
+  }
+}

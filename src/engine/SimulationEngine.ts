@@ -1,5 +1,9 @@
 import type { DNA, KnowledgeKind, SimulationSpeed, World, WorldStats } from '../types/simulation'
-import { TICK_SECONDS } from './constants'
+import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import type { AgentBrain } from './brain/AgentBrain'
+import { LocalLearningBrain } from './brain/LocalLearningBrain'
+import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
+import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
 import { SeededRandom } from './random'
 import { updatePhysiology } from './systems/physiologySystem'
 import { updateResources } from './systems/resourceSystem'
@@ -13,7 +17,7 @@ export class SimulationEngine {
   private multiplier: SimulationSpeed = 1
   private readonly random: SeededRandom
 
-  constructor(readonly world: World) {
+  constructor(readonly world: World, private readonly brain: AgentBrain = new LocalLearningBrain()) {
     this.random = new SeededRandom(world.randomState)
   }
 
@@ -35,7 +39,19 @@ export class SimulationEngine {
     this.remainder = Math.max(0, available - ticks * TICK_SECONDS)
     for (let i = 0; i < ticks; i++) {
       updateResources(this.world, TICK_SECONDS)
-      updateWildlife(this.world, TICK_SECONDS, this.random.next)
+      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next)
+      learnFromBites(this.world, bites, this.brain)
+      for (const human of this.world.humans) {
+        if (human.health <= 0) continue
+        decayMemories(human, TICK_SECONDS)
+        if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
+        learnFromRest(this.world, human, this.brain)
+        const view = perceive(this.world, human)
+        const decision = this.brain.decide(view, this.random.next)
+        human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
+        applyDecision(this.world, human, decision, this.brain, this.random.next, bites)
+      }
+      transmitCulture(this.world, this.random.next)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next)
       this.world.elapsedSeconds += TICK_SECONDS
     }

@@ -59,7 +59,13 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   spatialMemory: SpatialMemory[]
   logs: string[]
-  /** An external action sets these fields. Idle humans initiate no survival behavior. */
+  /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */
+  nextDecisionAt?: number
+  nextSocialAt?: number
+  /** Learned from the energy change during an actual rest decision. */
+  restKnowledge?: Knowledge
+  restStartEnergy?: number
+  /** The brain supplies the intent; physiology resolves effort, motion and sleep. */
   activity?: 'idle' | 'acting' | 'sleeping'
   moveDirection?: Position
   reproductionCooldown: number

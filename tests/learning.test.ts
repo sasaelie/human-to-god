@@ -1,0 +1,210 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import type { AgentBrain, AgentPerception, Experience } from '../src/engine/brain/AgentBrain'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { TICK_SECONDS } from '../src/engine/constants'
+import { generateWorld } from '../src/engine/mapGenerator'
+import { SeededRandom } from '../src/engine/random'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
+import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import type { BerryKind, Human, Position, World } from '../src/types/simulation'
+
+type Subject = BerryKind | 'predator'
+const controlledDraw = () => 0.5
+
+// One rested, hungry founder on flat ground. Only the specimen varies between controls.
+function encounter(kind: Subject, offset: number, targetId = 'specimen'): World {
+  const world = generateWorld(42091)
+  world.width = world.height = 32
+  world.tiles = Array.from({ length: world.width * world.height }, () => ({
+    biome: 'grass', island: 'main', elevation: 0.3,
+  }))
+  world.islands = [{ id: 'main', name: 'Plaine', x: 12, y: 12 }]
+  world.humans.length = 1
+  const human = world.humans[0]
+  Object.assign(human, {
+    x: 12.5, y: 12.5, health: 100, hunger: 75, energy: 80,
+    dna: { curiosity: 0.5, caution: 0.5, speed: 0.5, strength: 0.5, sociability: 0.5 },
+  })
+  const target = { id: targetId, x: human.x + offset, y: human.y }
+  world.animals = kind === 'predator' ? [{ ...target, kind, species: 'wolf' }] : []
+  world.resources = kind === 'predator' ? [] : [{ ...target, kind, regrowthRemaining: 0 }]
+  return world
+}
+
+function distance(a: Position, b: Position): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+// Resolve the real decision and its physical movement. Positive means the person moved away.
+function changeInDistance(world: World, target: Position): number {
+  const brain = new LocalLearningBrain()
+  const human = world.humans[0]
+  const before = distance(human, target)
+  const decision = brain.decide(perceive(world, human), controlledDraw)
+  applyDecision(world, human, decision, brain, controlledDraw)
+  updatePhysiology(world, TICK_SECONDS, controlledDraw)
+  return distance(human, target) - before
+}
+
+function assertAcquiredAvoidance(kind: 'berry_toxic' | 'predator', trained: Human): void {
+  assert.ok(trained.knowledge[kind].value < 0)
+  assert.ok(trained.knowledge[kind].confidence > 0)
+  // Present a new specimen on the opposite side. Only the acquired knowledge differs:
+  // identical senses, hunger, health, DNA, spatial memory, and random draws.
+  const naive = encounter(kind, -4, 'new-specimen')
+  const replay = structuredClone(naive)
+  replay.humans[0].knowledge = structuredClone(trained.knowledge)
+  const target = naive.resources[0] ?? naive.animals[0]
+  assert.ok(changeInDistance(naive, target) < 0, 'avant le contact, l’humain approche')
+  assert.ok(changeInDistance(replay, target) > 0, 'après le contact, il s’éloigne du nouveau spécimen')
+}
+
+test('un humain ignorant explore de la même façon une baie ambre, une baie pourpre et un loup', () => {
+  for (const kind of ['berry_safe', 'berry_toxic', 'predator'] as const) {
+    const world = encounter(kind, 4)
+    assert.deepEqual(world.humans[0].knowledge[kind], { value: 0, confidence: 0 })
+    const target = world.resources[0] ?? world.animals[0]
+    assert.ok(changeInDistance(world, target) < 0, kind)
+    assert.deepEqual(world.humans[0].knowledge[kind], { value: 0, confidence: 0 })
+  }
+})
+
+test('le cerveau par défaut goûte une baie pourpre et apprend à éviter les autres', () => {
+  const world = encounter('berry_toxic', 0.75)
+  const human = world.humans[0]
+  const plant = world.resources[0]
+  const engine = new SimulationEngine(world)
+  for (let i = 0; i < 3 / TICK_SECONDS && plant.regrowthRemaining === 0; i++) {
+    engine.advance(TICK_SECONDS)
+  }
+  assert.ok(plant.regrowthRemaining > 0, 'une baie a réellement été récoltée')
+  assert.equal(human.health, 70, 'effet physique de l’ingestion')
+  assert.deepEqual(human.knowledge.berry_safe, { value: 0, confidence: 0 })
+  assertAcquiredAvoidance('berry_toxic', human)
+})
+
+test('une morsure réelle apprend à la victime à fuir un autre loup', () => {
+  const world = encounter('predator', 0.75)
+  const human = world.humans[0]
+  const engine = new SimulationEngine(world)
+  for (let i = 0; i < 5 / TICK_SECONDS && human.health === 100; i++) {
+    engine.advance(TICK_SECONDS)
+  }
+  assert.equal(human.health, 75, 'une seule morsure effective dans le moteur')
+  assertAcquiredAvoidance('predator', human)
+})
+
+test('le moteur attribue le soulagement de la faim à la baie ambre et le savoir guide le choix suivant', () => {
+  const world = encounter('berry_safe', 0.75)
+  const human = world.humans[0]
+  const local = new LocalLearningBrain()
+  const observed: Experience[] = []
+  // An interchangeable brain asks for one physical interaction and records its consequences.
+  const observer: AgentBrain = {
+    decide: view => ({ type: 'interact', targetId: view.nearby[0].id }),
+    learn(previous, experience) {
+      observed.push(experience)
+      return local.learn(previous, experience)
+    },
+  }
+  const engine = new SimulationEngine(world, observer)
+  engine.advance(TICK_SECONDS)
+  assert.equal(observed.length, 1)
+  assert.equal(observed[0].kind, 'berry_safe')
+  assert.equal(observed[0].deltaHunger, -35)
+  assert.equal(observed[0].deltaHealth, 0)
+  assert.ok(human.hunger > 75 - 35, 'la faim a aussi augmenté pendant le tick')
+  assert.ok(human.knowledge.berry_safe.value > 0)
+  assert.ok(human.knowledge.berry_safe.confidence > 0)
+
+  const choice = encounter('berry_safe', -4, 'known-food')
+  const food = choice.resources[0]
+  // The untested berry is nearer, on the opposite side.
+  choice.resources.unshift({ id: 'unknown', kind: 'berry_toxic', x: 15.5, y: 12.5, regrowthRemaining: 0 })
+  const replay = structuredClone(choice)
+  replay.humans[0].knowledge = structuredClone(human.knowledge)
+  assert.ok(changeInDistance(choice, food) > 0, 'sans expérience, l’humain explore la baie la plus proche')
+  assert.ok(changeInDistance(replay, food) < 0, 'après ingestion, il préfère l’aliment bénéfique connu')
+})
+
+test('une intention hors de portée produit zéro ingestion et zéro apprentissage', () => {
+  const world = encounter('berry_toxic', 4)
+  let decisions = 0
+  const substitute: AgentBrain = {
+    decide(view) {
+      decisions++
+      const distantPlant = view.nearby[0]
+      assert.equal(distantPlant.inReach, false)
+      return { type: 'interact', targetId: distantPlant.id }
+    },
+    learn: () => assert.fail('une intention inachevée ne fournit aucune récompense'),
+  }
+  new SimulationEngine(world, substitute).advance(TICK_SECONDS)
+  assert.equal(decisions, 1)
+  assert.equal(world.humans[0].health, 100)
+  assert.equal(world.resources[0].regrowthRemaining, 0)
+  assert.deepEqual(world.humans[0].knowledge.berry_toxic, { value: 0, confidence: 0 })
+})
+
+test('une expérience réelle du sommeil rend le repos plus attractif à fatigue identique', () => {
+  const original = encounter('berry_safe', 4)
+  original.humans[0].energy = 15
+  const local = new LocalLearningBrain()
+  const seeds = Array.from({ length: 128 }, (_, i) => i + 1)
+  const choose = (view: AgentPerception, seed: number) => local.decide(view, new SeededRandom(seed).next)
+  const naiveView = perceive(original, original.humans[0])
+  assert.deepEqual(naiveView.restKnowledge, { value: 0, confidence: 0 })
+  const naiveTrials = seeds.filter(seed => choose(naiveView, seed).type === 'sleep')
+  assert.ok(naiveTrials.length > 0 && naiveTrials.length < seeds.length, 'le repos peut être essayé librement')
+
+  // Replay a draw on which the ignorant local brain itself tried resting.
+  const practice = structuredClone(original)
+  const learner = practice.humans[0]
+  const observations: Experience[] = []
+  const engine = new SimulationEngine(practice, {
+    decide: view => choose(view, naiveTrials[0]),
+    learn(previous, experience) {
+      observations.push(experience)
+      return local.learn(previous, experience)
+    },
+  })
+  for (let i = 0; i < 5 / TICK_SECONDS && observations.length === 0; i++) engine.advance(TICK_SECONDS)
+  const rest = observations[0]
+  assert.ok(rest && rest.action === 'rest' && rest.deltaEnergy > 0, 'le sommeil a réellement rendu de l’énergie')
+  assert.ok(learner.energy > original.humans[0].energy)
+  assert.deepEqual(learner.knowledge, original.humans[0].knowledge)
+  assert.ok(learner.restKnowledge && learner.restKnowledge.value > 0 && learner.restKnowledge.confidence > 0)
+
+  // Replay the choice between resting and investigating with identical needs, senses, and draws.
+  const replay = structuredClone(original)
+  replay.humans[0].restKnowledge = { ...learner.restKnowledge }
+  const practicedView = perceive(replay, replay.humans[0])
+  const practicedTrials = seeds.filter(seed => choose(practicedView, seed).type === 'sleep')
+  assert.ok(practicedTrials.length > naiveTrials.length, 'l’expérience change le choix autonome du repos')
+})
+
+test('hors de vue, le souvenir d’une vraie récolte oriente le trajet vers son emplacement', () => {
+  // Opposite remembered locations rule out wandering in a single fortunate direction.
+  for (const plantX of [3, 29.5]) {
+    const world = encounter('berry_safe', 0.75)
+    const human = world.humans[0]
+    const plant = world.resources[0]
+    human.x = plantX - 0.75
+    plant.x = plantX
+    const engine = new SimulationEngine(world)
+    for (let i = 0; i < 3 / TICK_SECONDS && plant.regrowthRemaining === 0; i++) {
+      engine.advance(TICK_SECONDS)
+    }
+    assert.ok(human.spatialMemory.some(place => place.kind === 'food'))
+
+    human.x = 16.5
+    human.hunger = 75
+    human.activity = 'idle'
+    delete human.moveDirection
+    plant.regrowthRemaining = 0
+    assert.deepEqual(perceive(world, human).nearby, [], 'la plante est mûre et hors de portée des sens')
+    assert.ok(changeInDistance(world, plant) < 0, 'à perceptions identiques, le trajet suit le souvenir')
+  }
+})

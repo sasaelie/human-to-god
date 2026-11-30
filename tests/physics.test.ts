@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import type { AgentBrain } from '../src/engine/brain/AgentBrain'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { TICK_SECONDS, RESOURCES } from '../src/engine/constants'
@@ -21,7 +22,12 @@ test('une baie récoltée repousse au tick exact, sans cueillette automatique', 
   assert.equal(human.energy, 60)
   assert.equal(consumeBerry(world, human.id, plant.id), false)
 
-  const engine = new SimulationEngine(world)
+  // Isolate regrowth from the autonomous choices exercised by the learning tests.
+  const restingObserver: AgentBrain = {
+    decide: () => ({ type: 'idle' }),
+    learn: previous => ({ ...previous }),
+  }
+  const engine = new SimulationEngine(world, restingObserver)
   engine.advance(RESOURCES.regrowthSeconds - TICK_SECONDS)
   assert.ok(plant.regrowthRemaining > 0)
   engine.advance(TICK_SECONDS)

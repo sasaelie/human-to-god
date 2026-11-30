@@ -1,0 +1,160 @@
+import type { Knowledge, Position } from '../../types/simulation'
+import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
+const distance = (a: Readonly<Position>, b: Readonly<Position>) => Math.hypot(a.x - b.x, a.y - b.y)
+type MoveReason = Extract<AgentDecision, { type: 'move' }>['reason']
+
+// Hold exploratory preferences for a few decisions, without mutable state in the brain.
+function preference(id: string, epoch: number): number {
+  let bits = epoch | 0
+  for (let i = 0; i < id.length; i++) bits = Math.imul(bits ^ id.charCodeAt(i), 16777619)
+  bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b)
+  return ((bits ^ (bits >>> 13)) >>> 0) / 4294967296
+}
+
+function wanderHeading(view: AgentPerception): Position {
+  const angle = 2 * Math.PI * preference(view.id, Math.floor(view.time / 10))
+  return {
+    x: Math.cos(angle) + 0.6 * (view.heading?.x ?? 0),
+    y: Math.sin(angle) + 0.6 * (view.heading?.y ?? 0),
+  }
+}
+
+function steer(view: AgentPerception, desired: Position, reason: MoveReason, targetId?: string): AgentDecision {
+  let best: Readonly<Position> | undefined
+  let alignment = -Infinity
+  // Coinciding positions still give a bitten individual a way out.
+  const heading = desired.x === 0 && desired.y === 0 ? wanderHeading(view) : desired
+  for (const direction of view.walkableDirections) {
+    const length = Math.hypot(direction.x, direction.y)
+    if (!length) continue
+    const dot = (direction.x * heading.x + direction.y * heading.y) / length
+    if (dot > alignment) {
+      alignment = dot
+      best = direction
+    }
+  }
+  if (!best || (reason === 'avoid' && alignment < 0)) return { type: 'idle' }
+  return { type: 'move', direction: { x: best.x, y: best.y }, reason, targetId }
+}
+
+function flee(view: AgentPerception): AgentDecision | undefined {
+  const sensitivity = 0.55 + view.dna.caution + 0.35 * (1 - view.health / 100)
+  let threat: Readonly<Position> | undefined
+  let threatId: string | undefined
+  let highest = 0.06
+  const assess = (position: Readonly<Position>, evidence: number, id?: string) => {
+    if (evidence <= 0) return
+    const risk = evidence * sensitivity
+    const pressure = risk * (1 - distance(view, position) / (1.8 + 9 * risk))
+    if (pressure > highest) {
+      highest = pressure
+      threat = position
+      threatId = id
+    }
+  }
+  for (const entity of view.nearby) {
+    const knowledge = view.knowledge[entity.kind]
+    assess(entity, -knowledge.value * knowledge.confidence, entity.id)
+  }
+  // A directly perceived threat gives a more precise escape direction than a remembered place.
+  if (!threat) {
+    for (const place of view.spatialMemory) {
+      if (place.kind === 'danger') assess(place, place.strength * 0.75)
+    }
+  }
+  if (threat) return steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
+}
+
+function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecision {
+  if (target.inReach) return { type: 'interact', targetId: target.id }
+  return steer(view, { x: target.x - view.x, y: target.y - view.y }, 'approach', target.id)
+}
+
+export class LocalLearningBrain implements AgentBrain {
+  learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
+    // Use the observed changes alone. Hunger relief and health loss have opposite signs.
+    const outcome = experience.action === 'rest' ? experience.deltaEnergy
+      : experience.deltaHealth / 30 - experience.deltaHunger / 60
+    const reward = Math.max(-1, Math.min(1, outcome))
+    const rate = 1 / (1 + 2 * previous.confidence)
+    return {
+      value: previous.value + rate * (reward - previous.value),
+      confidence: previous.confidence + (1 - previous.confidence) * (0.35 + 0.3 * Math.abs(reward)),
+    }
+  }
+
+  decide(view: AgentPerception, random: () => number): AgentDecision {
+    const escape = flee(view)
+    if (escape) return escape
+
+    const { curiosity, caution } = view.dna
+    const appetite = clamp01((view.hunger - 8) / 72)
+    const epoch = Math.floor(view.time / 7)
+    const possibilities: { target: PerceivedEntity; weight: number }[] = []
+    let curiosityWeight = 0
+    let bestScore = 0.085 + 0.035 * caution
+    let target: PerceivedEntity | undefined
+    let ties = 0
+    for (const entity of view.nearby) {
+      const { value, confidence } = view.knowledge[entity.kind]
+      const evidence = value * confidence
+      if (evidence < -0.08 / (0.7 + caution)) continue
+      const proximity = entity.inReach ? 1 : 1 / (1 + distance(view, entity) * 0.10)
+      // Temporarily lose interest in uneventful encounters, leaving time to travel elsewhere.
+      const interested = epoch === 0 || preference(view.id + '/' + entity.id, epoch) > 0.3
+      const novelty = interested ? (1 - confidence) ** 3 : 0
+      // An initially neutral trial (for example at satiety) can be revisited when hungry.
+      const retry = interested ? 0.05 * appetite * confidence * (1 - Math.abs(value)) : 0
+      const weight = (novelty + retry) * proximity
+      if (weight > 0.02) {
+        possibilities.push({ target: entity, weight })
+        curiosityWeight += weight
+      }
+      const bonus = novelty * (0.22 + 0.30 * curiosity) * (1 - 0.4 * caution)
+      const score = (1.25 * Math.max(0, evidence) * appetite + bonus) * proximity
+      if (score > bestScore) {
+        bestScore = score
+        target = entity
+        ties = 1
+      } else if (target && score === bestScore) {
+        // Equally promising candidates must not inherit the world's entity-list order.
+        ties++
+        if (random() < 1 / ties) target = entity
+      }
+    }
+
+    const epsilon = 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
+    if (random() < epsilon) {
+      // Rest is an experiment too. Even an uneventful trial can be retried later.
+      const restWeight = 0.04 + 0.5 * (1 - view.restKnowledge.confidence) ** 2
+      let draw = random() * (curiosityWeight + restWeight + 0.3)
+      for (const opportunity of possibilities) {
+        draw -= opportunity.weight
+        if (draw < 0) return investigate(view, opportunity.target)
+      }
+      if (draw < restWeight) return { type: 'sleep' }
+      return steer(view, wanderHeading(view), 'explore')
+    }
+
+    let recalled: Readonly<Position> | undefined
+    for (const place of view.spatialMemory) {
+      if (place.kind !== 'food') continue
+      const range = distance(view, place)
+      if (range < 2.5) continue
+      const score = 0.72 * place.strength * appetite / (1 + range * 0.045)
+      if (score > bestScore) {
+        bestScore = score
+        recalled = place
+      }
+    }
+    const fatigue = clamp01(1 - view.energy / 100)
+    const restEvidence = view.restKnowledge.value * view.restKnowledge.confidence
+    const restScore = restEvidence * fatigue ** 1.4 * (view.isSleeping ? 1.3 : 1)
+    if (restScore > bestScore) return { type: 'sleep' }
+    if (recalled) return steer(view, { x: recalled.x - view.x, y: recalled.y - view.y }, 'recall')
+    if (target) return investigate(view, target)
+    return steer(view, wanderHeading(view), 'explore')
+  }
+}
