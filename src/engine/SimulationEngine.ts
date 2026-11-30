@@ -9,6 +9,7 @@ import { climateOf, updateSurfaceMoisture } from './climate'
 import { updateFire } from './fireSystem'
 import { recordIslandEvent } from './islandJournal'
 import { SeededRandom } from './random'
+import { updateRemains } from './remains'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { updatePhysiology } from './systems/physiologySystem'
 import { updateResources } from './systems/resourceSystem'
@@ -94,6 +95,7 @@ export class SimulationEngine {
     const emit = this.listeners.size > 0 ? this.publish : undefined
     for (let i = 0; i < ticks; i++) {
       const climate = climateOf(this.world)
+      updateRemains(this.world, TICK_SECONDS, climate.temperature)
       updateSurfaceMoisture(this.world, climate, TICK_SECONDS)
       updateResources(this.world, TICK_SECONDS)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)

@@ -7,6 +7,7 @@ const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability']
 const topics = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human']
 const islandIds = new Set(['main', 'northwest', 'southeast'])
 const landBiomes = new Set(['sand', 'grass', 'forest', 'rock'])
+const remainsSpecies = new Set(['human', 'rabbit', 'deer', 'wolf'])
 
 function record(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -81,6 +82,22 @@ function animal(entry: Fields): boolean {
     finite(motion.heading) && nonNegative(motion.wanderRemaining) && nonNegative(motion.biteCooldown))
 }
 
+function validHumanSerial(id: string, nextHumanId: number): boolean {
+  const serial = /^human-(\d+)$/.exec(id)
+  return !serial || Number(serial[1]) < nextHumanId
+}
+
+function validRemains(entries: unknown, inside: (point: Fields) => boolean, ids: Set<string>, nextHumanId: number): boolean {
+  return list(entries, entry => {
+    if (!record(entry) || !inside(entry) || !text(entry.sourceId) || ids.has(entry.sourceId) ||
+        !validHumanSerial(entry.sourceId, nextHumanId) ||
+        !text(entry.species) || !remainsSpecies.has(entry.species) || !optional(entry.name, text) ||
+        !finite(entry.decay) || entry.decay < 0 || entry.decay >= 1) return false
+    ids.add(entry.sourceId)
+    return true
+  })
+}
+
 function validIslandHistory(world: Fields, cellCount: number): boolean {
   if (!optional(world.surfaceMoisture, moisture => between(moisture, 0, 1)) ||
       !optional(world.weatherControl, mode => mode === 'natural' || mode === 'wet' || mode === 'dry') ||
@@ -113,6 +130,8 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
 
   const inside = (point: Fields) => finite(point.x) && point.x >= 0 && point.x < width &&
     finite(point.y) && point.y >= 0 && point.y < height
+  const ids = new Set<string>()
+  if (!optional(value.remains, entries => validRemains(entries, inside, ids, nextHumanId))) return false
   const islands = new Set<string>()
   if (!list(value.islands, island => {
     if (!record(island) || !inside(island) || !text(island.id) || !islandIds.has(island.id) ||
@@ -133,7 +152,6 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
     }) || land.size !== islands.size) return false
   }
 
-  const ids = new Set<string>()
   function entities(group: unknown, check: (entry: Fields) => boolean): boolean {
     return list(group, entry => {
       if (!record(entry) || !inside(entry) || !text(entry.id) || ids.has(entry.id) || !check(entry)) return false
@@ -143,9 +161,7 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
   }
   return entities(value.humans, entry => {
     // Births use this counter directly. Parents may have died and left the island.
-    if (!text(entry.id) || !human(entry, inside, maxGeneration)) return false
-    const serial = /^human-(\d+)$/.exec(entry.id)
-    return !serial || Number(serial[1]) < nextHumanId
+    return text(entry.id) && human(entry, inside, maxGeneration) && validHumanSerial(entry.id, nextHumanId)
   }) && entities(value.animals, animal) && entities(value.resources, entry =>
     (entry.kind === 'berry_safe' || entry.kind === 'berry_toxic') && nonNegative(entry.regrowthRemaining))
 }

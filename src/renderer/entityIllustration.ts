@@ -1,30 +1,9 @@
-import type { Animal, Human, Position, Resource, World } from '../types/simulation'
+import type { Animal, Human, Position, Remains, Resource, World } from '../types/simulation'
+import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT } from '../engine/remains'
+import { dot, ink } from './atlasInk'
+import { paintRemains } from './remainsIllustration'
 
 type Ink = CanvasRenderingContext2D
-const outlines = new Map<string, Path2D>()
-
-// Each outline is authored at the scale of a small ink drawing and reused at every zoom.
-function ink(ctx: Ink, outline: string, fill: string, stroke?: string, width = 0.75): void {
-  let path = outlines.get(outline)
-  if (!path) {
-    path = new Path2D(outline)
-    outlines.set(outline, path)
-  }
-  ctx.fillStyle = fill
-  ctx.fill(path)
-  if (stroke) {
-    ctx.strokeStyle = stroke
-    ctx.lineWidth = width
-    ctx.stroke(path)
-  }
-}
-
-function dot(ctx: Ink, x: number, y: number, rx: number, ry: number, color: string): void {
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-  ctx.fill()
-}
 
 const people = [
   { skin: '#d79b6c', hair: '#49372c', hide: '#ead5a1' },
@@ -174,8 +153,14 @@ interface SpriteBox { left: number; top: number; width: number; height: number }
 const personBox: SpriteBox = { left: -8, top: -25, width: 16, height: 28 }
 const animalBox: SpriteBox = { left: -16, top: -25, width: 32, height: 29 }
 const plantBox: SpriteBox = { left: -9, top: -10, width: 18, height: 13 }
+const remainsBox: SpriteBox = { left: -15, top: -10, width: 30, height: 16 }
 const paintPlant = (ctx: Ink, plant: Resource) =>
   shrub(ctx, plant.regrowthRemaining <= 0, plant.kind === 'berry_safe')
+const remainsPaint = {
+  fresh: (ctx: Ink, body: Remains) => paintRemains(ctx, body.species, 'fresh'),
+  decaying: (ctx: Ink, body: Remains) => paintRemains(ctx, body.species, 'decaying'),
+  bones: (ctx: Ink, body: Remains) => paintRemains(ctx, body.species, 'bones'),
+}
 
 /** Share an illustration between actors with the same appearance, independent of position and DNA. */
 export class EntityIllustrations {
@@ -212,10 +197,32 @@ export class EntityIllustrations {
     }
   }
 
+  private drawRemains(ctx: Ink, body: Remains, unit: number): void {
+    const { decay, species } = body
+    const originalAlpha = ctx.globalAlpha
+    const opacity = originalAlpha * Math.max(0, Math.min(1, (1 - decay) / 0.1))
+    const draw = (stage: ReturnType<typeof decayStage>, alpha: number) => {
+      ctx.globalAlpha = opacity * alpha
+      this.stamp(ctx, body, unit, remainsBox, `remains-${species}-${stage}`, remainsPaint[stage])
+    }
+    // Blend adjacent originals near the simulation's actual stage boundaries.
+    const boundary = decay < (FRESH_DECAY_LIMIT + BONES_DECAY_START) / 2 ? FRESH_DECAY_LIMIT : BONES_DECAY_START
+    const halfWidth = 0.045
+    if (Math.abs(decay - boundary) < halfWidth) {
+      const progress = (decay - boundary + halfWidth) / (2 * halfWidth)
+      draw(decayStage(boundary - halfWidth), 1 - progress)
+      draw(decayStage(boundary), progress)
+    } else {
+      draw(decayStage(decay), 1)
+    }
+    ctx.globalAlpha = originalAlpha
+  }
+
   draw(ctx: Ink, world: World, scale: number): void {
     const animalSize = animalUnit(scale)
     const plantSize = plantUnit(scale)
-    const largestUnit = Math.max(animalSize, plantSize, .14, .68 / scale)
+    const remainsSize = Math.max(.15, .74 / scale)
+    const largestUnit = Math.max(animalSize, plantSize, .14, .68 / scale, world.remains?.length ? remainsSize : 0)
     const transform = ctx.getTransform()
     const physicalSize = largestUnit * Math.max(transform.a, transform.d)
     const density = Math.max(2, 2 ** Math.ceil(Math.log2(physicalSize)))
@@ -226,6 +233,15 @@ export class EntityIllustrations {
     ctx.save()
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
+    if (world.remains?.length) {
+      const left = -transform.e / transform.a - 15 * remainsSize
+      const right = (ctx.canvas.width - transform.e) / transform.a + 15 * remainsSize
+      const top = -transform.f / transform.d - 6 * remainsSize
+      const bottom = (ctx.canvas.height - transform.f) / transform.d + 10 * remainsSize
+      for (const body of world.remains) {
+        if (body.x >= left && body.x <= right && body.y >= top && body.y <= bottom) this.drawRemains(ctx, body, remainsSize)
+      }
+    }
     for (const plant of world.resources) {
       const key = plant.regrowthRemaining > 0 ? 'empty-shrub' : plant.kind
       this.stamp(ctx, plant, plantSize, plantBox, key, paintPlant)

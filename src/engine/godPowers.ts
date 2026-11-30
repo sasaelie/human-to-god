@@ -1,8 +1,10 @@
 import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
+import { nextSerial } from './entityIds'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
+import { leaveRemains } from './remains'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export type TeachingKind = Exclude<KnowledgeKind, 'human'>
@@ -21,17 +23,6 @@ const lessons = {
 } as const satisfies Record<TeachingKind, { value: number; text: string }>
 
 const positionOf = ({ x, y }: Position): Position => ({ x, y })
-
-/** Older worlds may have entity IDs without a stored allocation counter. */
-function nextSerial(entities: readonly Entity[], prefix: string, counter = 1): number {
-  let next = Math.max(1, Number.isSafeInteger(counter) ? counter : 1)
-  for (const entity of entities) {
-    if (!entity.id.startsWith(prefix)) continue
-    const used = Number(entity.id.slice(prefix.length))
-    if (Number.isSafeInteger(used)) next = Math.max(next, used + 1)
-  }
-  return next
-}
 
 function targetAt(world: World, command: MapCommand): Entity | undefined {
   // In a tie, the entity painted last is on top. A renderer may also supply its exact hit.
@@ -66,23 +57,25 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
         'La foudre frappe le sol.'
     return { ok: true, message, event }
   }
-  let name: string
+  let message: string
   if (target.kind === 'human') {
-    name = target.name
+    message = `La foudre a tué ${target.name}.`
     event.humanId = target.id
     target.health = 0
     world.humans.splice(world.humans.indexOf(target), 1)
+    leaveRemains(world, target)
   } else if (target.kind === 'prey' || target.kind === 'predator') {
-    name = target.kind === 'prey' ? 'La proie' : 'Le loup'
-    world.nextAnimalId ??= nextSerial(world.animals, 'animal-')
+    const species = target.species === 'rabbit' ? 'le lapin' : target.species === 'deer' ? 'le cerf' : 'le loup'
+    message = `La foudre a tué ${species}.`
     world.animals.splice(world.animals.indexOf(target), 1)
+    leaveRemains(world, target)
   } else {
-    name = 'Le buisson'
+    message = 'Le buisson a disparu sous la foudre.'
     world.nextResourceId ??= nextSerial(world.resources, 'resource-')
     world.resources.splice(world.resources.indexOf(target), 1)
   }
   return {
-    ok: true, message: fire ? `${name} a disparu sous la foudre. La végétation brûle.` : `${name} a disparu sous la foudre.`,
+    ok: true, message: fire ? `${message} La végétation brûle.` : message,
     ...(event.humanId ? { humanId: event.humanId } : {}),
     event,
   }
@@ -140,7 +133,7 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
   if (!isDryIslandTile(tile)) return { ok: false, message: 'Touchez un terrain sec sur l’une des trois îles.' }
   if (command.power === 'spawn_human') {
-    const serial = nextSerial(world.humans, 'human-', world.nextHumanId)
+    const serial = nextSerial(world.humans, 'human-', world.nextHumanId, world.remains)
     const human = createFounder(`human-${serial}`, founderNames[(serial - 1) % founderNames.length], { x, y }, random)
     world.humans.push(human)
     world.nextHumanId = serial + 1
@@ -153,7 +146,7 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     return { ok: true, message: 'Un buisson de baies ambre a poussé.' }
   }
 
-  const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId)
+  const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const id = `animal-${serial}`
   if (command.power === 'spawn_prey') {
     const species = random() < 0.5 ? 'rabbit' : 'deer'

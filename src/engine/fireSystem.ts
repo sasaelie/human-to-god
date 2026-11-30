@@ -1,7 +1,9 @@
 import type { FireCell, Position, Tile, World } from '../types/simulation'
 import { logHuman, remember } from './brain/cognitiveMemory'
 import { climateOf } from './climate'
+import { reserveSerial } from './entityIds'
 import { recordIslandEvent } from './islandJournal'
+import { leaveRemains } from './remains'
 
 const maxActive = 96
 const fuelPerSecond = 0.1
@@ -78,13 +80,6 @@ export function extinguishAtSpring(world: World, point: Position): void {
   recordIslandEvent(world, 'nature', fires.length ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
 }
 
-// On older saves, even the highest animal or plant ID can disappear in a fire before
-// the first divine spawn initializes its counter.
-function counterAfterLoss(current: number | undefined, id: string, prefix: string): number | undefined {
-  const serial = id.startsWith(prefix) ? Number(id.slice(prefix.length)) : 0
-  return Number.isSafeInteger(serial) && serial > 0 ? Math.max(current ?? 1, serial + 1) : current
-}
-
 function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerousPulse: ReadonlySet<number>): void {
   for (const human of world.humans) {
     const exposure = heat.get(cellOf(world, human))
@@ -105,7 +100,7 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const plant = world.resources[i]
     if (heat.has(cellOf(world, plant))) {
-      world.nextResourceId = counterAfterLoss(world.nextResourceId, plant.id, 'resource-')
+      world.nextResourceId = reserveSerial(world.nextResourceId ?? 1, plant.id, 'resource-')
       world.resources.splice(i, 1)
     }
   }
@@ -113,8 +108,8 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i]
     if (dangerousPulse.has(cellOf(world, animal))) {
-      world.nextAnimalId = counterAfterLoss(world.nextAnimalId, animal.id, 'animal-')
       world.animals.splice(i, 1)
+      leaveRemains(world, animal)
       casualties++
     }
   }

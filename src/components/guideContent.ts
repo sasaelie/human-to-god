@@ -52,6 +52,7 @@ const entityTips = {
   Prédateur: 'Le loup poursuit instinctivement les proies et les humains. Une morsure fait perdre 25 points de santé.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
+  Dépouille: 'Les humains et les animaux morts restent au sol. Leur dépouille fraîche se décompose, puis les os apparaissent et finissent par disparaître. Le froid ralentit ce processus. Il suit le temps simulé et s’arrête en pause.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
 
 const waterTips = {

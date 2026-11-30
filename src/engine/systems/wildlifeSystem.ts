@@ -1,5 +1,6 @@
 import type { Animal, Human, IslandId, Position, World } from '../../types/simulation'
 import { WILDLIFE } from '../constants'
+import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { interceptBite } from '../toolSystem'
@@ -30,12 +31,12 @@ function crossesLand(world: World, from: Position, to: Position, island: IslandI
 
 function closestVisible(
   world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
-  radius: number, removed?: ReadonlySet<string>,
+  radius: number, removed?: ReadonlySet<Animal | Human>,
 ): Animal | Human | undefined {
   let closest: Animal | Human | undefined
   let bestDistance = radius * radius
   for (const candidate of candidates) {
-    if (removed?.has(candidate.id) || (candidate.kind === 'human' && candidate.health <= 0)) continue
+    if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
     const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
     if (distance > bestDistance || !crossesLand(world, origin, candidate, island)) continue
     closest = candidate
@@ -88,7 +89,7 @@ function withinReach(world: World, from: Position, to: Position, island: IslandI
 export function updateWildlife(world: World, dt: number, random: Random): WildlifeBite[] {
   const bites: WildlifeBite[] = []
   if (!Number.isFinite(dt) || dt <= 0) return bites
-  const captured = new Set<string>()
+  const captured = new Set<Animal | Human>()
   const wolves = world.animals.filter(animal => animal.kind === 'predator')
   const prey = world.animals.filter(animal => animal.kind === 'prey')
   const quarry = [...prey, ...world.humans]
@@ -121,12 +122,12 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
       target.health -= damage
       bites.push({ predatorId: wolf.id, humanId: target.id, damage })
     } else {
-      captured.add(target.id)
+      captured.add(target)
     }
   }
 
   for (const animal of prey) {
-    if (captured.has(animal.id)) continue
+    if (captured.has(animal)) continue
     const island = islandAt(world, animal.x, animal.y)
     if (!island) continue
     const motion = prepareMotion(animal, dt, random)
@@ -142,7 +143,13 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
       if (motion.wanderRemaining < 1.5) move(world, animal, island, motion, heading, dt * WILDLIFE.grazeSpeed)
     }
   }
-  if (captured.size) world.animals = world.animals.filter(animal => !captured.has(animal.id))
+  if (captured.size) {
+    world.animals = world.animals.filter(animal => {
+      if (!captured.has(animal)) return true
+      leaveRemains(world, animal)
+      return false
+    })
+  }
   return bites
 }
 
@@ -157,7 +164,8 @@ export function tryHuntPrey(world: World, hunter: Human, target: Animal, random:
     WILDLIFE.huntStrengthWeight * human.dna.strength +
     WILDLIFE.huntSpeedWeight * human.dna.speed
   if (random() >= chance) return false
-  world.animals.splice(preyIndex, 1)
+  const [prey] = world.animals.splice(preyIndex, 1)
+  leaveRemains(world, prey)
   human.hunger = Math.max(0, human.hunger - WILDLIFE.huntFood)
   return true
 }

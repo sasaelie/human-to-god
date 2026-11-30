@@ -93,6 +93,14 @@ export type Animal = Entity & { motion?: AnimalMotion } & (
   | { kind: 'predator'; species: 'wolf' }
 )
 
+export interface Remains extends Position {
+  sourceId: string
+  species: 'human' | Animal['species']
+  name?: string
+  /** Progress from death (0) to complete disappearance (1). */
+  decay: number
+}
+
 export interface Resource extends Entity {
   kind: BerryKind
   /** Simulation seconds left until the berries can be harvested again. */
@@ -161,6 +169,7 @@ export interface World {
   islands: Island[]
   humans: Human[]
   animals: Animal[]
+  remains?: Remains[]
   resources: Resource[]
   maxGeneration: number
   nextHumanId: number

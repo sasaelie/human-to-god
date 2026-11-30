@@ -91,7 +91,8 @@ function Game({ simulation, restored, game }: GameProps) {
       setObservation({ kind: 'person', human: structuredClone(human) })
     } else {
       closeObservation()
-      setNotice({ text: 'Cet humain est mort.' })
+      const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
+      setNotice({ text: body?.name ? `${body.name} a succombé. Sa dépouille repose sur place.` : 'Cet humain est mort.' })
     }
   }, [world, simulation, closeObservation])
 

@@ -6,6 +6,7 @@ import { deleteDB, openDB } from 'idb'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { isValidWorld } from '../src/storage/validateWorld'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
 
 function database(t: TestContext, suffix = '') {
@@ -351,4 +352,105 @@ test('une partie en pause retrouve un foyer, ses cendres, la météo, le panier 
   for (let frame = 0; frame < 200; frame++) replay.advance(0.1)
   assert.deepEqual(replay.world, world)
   assert.equal(world.fires?.length ?? 0, 0)
+})
+
+test('une sauvegarde en pause conserve chaque dépouille au stade et à la position de la capture', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(61)
+  const { x, y } = world.humans[0]
+  world.remains = [
+    { species: 'human', sourceId: 'première-habitante', name: 'Élia', x: x + 0.125, y: y + 0.375, decay: 0.456789 },
+    { species: 'rabbit', sourceId: 'ancien-lapin', x, y, decay: 0 },
+    { species: 'deer', sourceId: 'ancien-cerf', x: x + 1, y, decay: 0.75 },
+    { species: 'wolf', sourceId: 'ancien-loup', x, y: y - 1, decay: 0.999999 },
+  ]
+  const captured = structuredClone(world.remains)
+  const clock = { speed: 0, remainder: TICK_SECONDS / 4 } as const
+  const pending = writer.save({ world, clock })
+  world.remains[0].decay = 0.8
+  world.remains.pop()
+  await pending
+
+  const reader = db.open()
+  const restored = await reader.load()
+  assert.ok(restored)
+  assert.deepEqual(restored.world.remains, captured)
+  assert.deepEqual(restored.clock, clock)
+  const replay = new SimulationEngine(restored.world, undefined, restored.clock)
+  assert.equal(replay.advance(3600), 0)
+  assert.deepEqual(replay.world.remains, captured)
+
+  world.remains = captured
+  const uninterrupted = new SimulationEngine(world, undefined, clock)
+  for (const simulation of [replay, uninterrupted]) {
+    simulation.setSpeed(3)
+    simulation.advance(2.04)
+  }
+  await reader.save({ world: replay.world, clock: replay.clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.remains, uninterrupted.world.remains)
+  assert.deepEqual(resumed.clock, uninterrupted.clock)
+})
+
+test('une ancienne sauvegarde sans dépouilles conserve son journal sans reconstituer des morts', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(62)
+  world.journal = [{ at: 0, category: 'human', message: 'Élia est morte.', humanId: 'première-habitante' }]
+  world.remains = []
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state)
+    assert.ok(state.simulation && typeof state.simulation === 'object')
+    Reflect.deleteProperty(state.simulation, 'remains')
+    await raw.put('world', state, 'state')
+  } finally { raw.close() }
+  const reader = db.open()
+  const legacy = await reader.load()
+  assert.ok(legacy)
+  assert.deepEqual(legacy.world.remains ?? [], [])
+  assert.deepEqual(legacy.world.journal, world.journal)
+  legacy.world.remains = []
+  await reader.save(legacy)
+  assert.deepEqual((await db.open().load())?.world.remains, [])
+})
+
+test('une dépouille malformée est refusée avant écriture comme au chargement', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(63)
+  const { x, y } = world.humans[0]
+  const valid = { sourceId: 'ancien-cerf', species: 'deer', x, y, decay: 0.25 } as const
+  const clock = { speed: 1, remainder: 0 } as const
+  world.remains = [valid]
+  await writer.save({ world, clock })
+  const invalidFields = [
+    { sourceId: '' }, { sourceId: world.animals[0].id }, { sourceId: `human-${world.nextHumanId}`, species: 'human' },
+    { name: null }, { species: 'prey' }, { x: -0.5 }, { y: world.height },
+    { decay: -0.1 }, { decay: 1 }, { decay: NaN },
+  ]
+  const invalidEntries = invalidFields.map(fields => [{ ...valid, ...fields }])
+  for (const entries of [null, {}, [null], [valid, valid], ...invalidEntries]) {
+    assert.equal(isValidWorld({ ...world, remains: entries }, world.tiles), false)
+  }
+  world.remains = [{ ...valid, decay: 1 }]
+  await assert.rejects(writer.save({ world, clock }), InvalidSaveError)
+  assert.deepEqual((await db.open().load())?.world.remains, [valid])
+
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state)
+    assert.ok(state.simulation && typeof state.simulation === 'object')
+    await raw.put('world', { ...state, simulation: { ...state.simulation, remains: [{ ...valid, decay: Infinity }] } }, 'state')
+  } finally { raw.close() }
+  await assert.rejects(db.open().load(), InvalidSaveError)
 })

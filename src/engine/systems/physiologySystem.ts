@@ -3,6 +3,7 @@ import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type Climate } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { recordIslandEvent } from '../islandJournal'
+import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
@@ -95,6 +96,7 @@ export function updatePhysiology(world: World, seconds: number, random: () => nu
         else if (human.thirst === 100) cause = ' de soif'
       }
       const years = Math.floor(human.age)
+      leaveRemains(world, human)
       recordIslandEvent(world, 'human', `${human.name} a succombé${cause} à ${years} ${years > 1 ? 'ans' : 'an'}.`, human.id)
       continue
     }

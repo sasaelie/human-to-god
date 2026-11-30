@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Bone,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,7 @@ export const mapEntities = [
   { title: 'Prédateur', color: '#eb8d7d', icon: PawPrint },
   { title: 'Baie ambre', color: '#f59e0b', icon: Cherry },
   { title: 'Baie pourpre', color: '#b785e1', icon: Cherry },
+  { title: 'Dépouille', color: '#e4d7b6', icon: Bone },
 ] as const
 
 export const mapWaters = [

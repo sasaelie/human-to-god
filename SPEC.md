@@ -23,6 +23,8 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 | `prey` | Le lapin ou le cerf broute et fuit à l’approche d’une autre entité. Une chasse réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
 | `predator` | Le loup patrouille et chasse les proies et les humains à proximité. Sa morsure coûte 25 points de santé. |
 
+À la mort d’un humain ou d’un animal, sa dépouille reste au sol à l’endroit du décès. D’abord fraîche, elle se décompose et laisse des os qui finissent par disparaître. Le froid ralentit cette évolution. La décomposition suit le temps simulé, y compris pendant le rattrapage hors ligne, et s’arrête en pause.
+
 ## Eaux intérieures et saisons
 
 À la création de l’archipel, le relief de l’île principale détermine les eaux intérieures. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Les anciennes parties reçoivent ces eaux à la reprise et conservent leurs habitants et leurs acquis.

@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { PHYSIOLOGY } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { WorldTimeline } from '../src/engine/worldTimeline'
@@ -10,6 +11,8 @@ const start = Date.UTC(2026, 10, 30, 21)
 test('le rattrapage borné reproduit les ticks, le hasard et les événements à chaque vitesse', () => {
   for (const speed of [1, 3, 10] as const) {
     const direct = new SimulationEngine(generateWorld(42091))
+    const elder = direct.world.humans[0]
+    elder.age = PHYSIOLOGY.maxAge
     direct.advance(0.017)
     direct.setSpeed(speed)
     const replay = new SimulationEngine(structuredClone(direct.world), undefined, direct.clock)
@@ -35,6 +38,10 @@ test('le rattrapage borné reproduit les ticks, le hasard et les événements à
     // The two floating-point accumulations can differ below a picosecond.
     assert.ok(Math.abs(replay.clock.remainder - direct.clock.remainder) < 1e-12)
     assert.deepEqual(replay.world, direct.world)
+    if (speed === 1) {
+      const remains = replay.world.remains?.find(body => body.sourceId === elder.id)
+      assert.ok(remains && remains.decay > 0, 'la dépouille vieillit aussi pendant le rattrapage')
+    }
     assert.deepEqual(replayEvents, directEvents)
   }
 })
