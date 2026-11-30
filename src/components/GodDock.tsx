@@ -13,7 +13,7 @@ interface Tool {
   description: string
 }
 
-const tools: readonly Tool[] = [
+export const mapPowerTools: readonly Tool[] = [
   { power: 'inspect', icon: ScanEye, label: 'Inspecter', description: 'Inspecter un humain' },
   { power: 'spawn_human', icon: UserRoundPlus, label: 'Humain', description: 'Faire apparaître un humain' },
   { power: 'spawn_prey', icon: Rabbit, label: 'Proie', description: 'Faire apparaître une proie' },
@@ -25,7 +25,7 @@ const tools: readonly Tool[] = [
 export function GodDock({ active, onSelect }: GodDockProps) {
   return (
     <div className="god-dock glass" role="group" aria-label="Pouvoirs divins">
-      {tools.map(({ power, icon: Icon, label, description }) => (
+      {mapPowerTools.map(({ power, icon: Icon, label, description }) => (
         <button
           key={power} type="button" className="god-dock__tool"
           data-power={power} aria-pressed={active === power}

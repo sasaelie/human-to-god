@@ -52,8 +52,11 @@ export function TopBar({
         </button>
         <button
           type="button" id="navigation-help-trigger" className="god-help-button"
-          aria-label="Guide de navigation" title="Guide de navigation"
-          aria-haspopup="dialog" onClick={onHelp}
+          aria-label="Guide de jeu" title="Guide de jeu"
+          aria-haspopup="dialog" onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            onHelp()
+          }}
         >
           <CircleHelp aria-hidden="true" size={19} />
         </button>

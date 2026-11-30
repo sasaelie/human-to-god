@@ -72,6 +72,8 @@ Les anciennes sauvegardes prennent leur dernière date d’écriture comme point
 
 L’écran de jeu occupe `100dvh` sur `100vw`. Le Canvas utilise `touch-action: none` et la page ne défile pas. L’interface privilégie le portrait mobile et l’usage à une main, avec un dock flottant en bas. Elle s’adapte aussi au paysage et au bureau. Le glissement à un doigt ou à la souris déplace la caméra. Le pincement à deux doigts ou la molette règle le zoom.
 
+Le **Guide de jeu** s’ouvre depuis l’accueil, le bouton **?** ou la **Légende** de la carte. Ses quatre rubriques expliquent les pouvoirs, les symboles de la carte, l’observation des humains et la gestion de la partie. En jeu, **Choisir** sélectionne un pouvoir. Le joueur touche ensuite sa cible sur la carte pour l’utiliser.
+
 | Élément | Couleur |
 | --- | --- |
 | Océan profond | `#1B3B4B` |

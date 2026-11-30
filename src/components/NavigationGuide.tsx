@@ -1,80 +1,113 @@
-import { useEffect, useRef } from 'react'
-import { BookOpen, Compass, Eye, Hand, Mouse, X } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { X } from 'lucide-react'
+import type { MapPower } from '../engine/godPowers'
+import { guideSections, type GuideSectionId, type GuideItem } from './guideContent'
+import './guide.css'
 
-export function NavigationGuide({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current
-    if (dialog && !dialog.open) dialog.showModal()
-  }, [])
+interface GuideProps {
+  initialSection?: GuideSectionId
+  onClose(): void
+  onSelectPower?(power: MapPower): void
+}
+
+function GuideRow({ item, onSelectPower }: { item: GuideItem; onSelectPower?: GuideProps['onSelectPower'] }) {
+  const { icon: Icon, label, text, color, symbol, power } = item
+  const style: CSSProperties & { '--guide-color'?: string } = { '--guide-color': color }
   return (
-    <dialog
-      ref={ref}
-      className="help-dialog glass"
-      aria-labelledby="help-title"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) ref.current?.close()
-      }}
-    >
-      <div className="help-content">
-        <div className="help-heading">
-          <BookOpen size={19} />
-          <button
-            className="icon-button"
-            onClick={() => ref.current?.close()}
-            aria-label="Fermer le guide"
-          >
-            <X size={18} />
+    <li className="guide-row">
+      <span className="guide-icon" aria-hidden="true" style={style} data-symbol={symbol}>
+        {symbol ? <span className="guide-symbol" /> : <Icon size={20} strokeWidth={1.7} />}
+      </span>
+      <div className="guide-copy">
+        <strong>{label}</strong>
+        <p>{text}</p>
+        {power && onSelectPower && (
+          <button type="button" className="guide-choose" aria-label={`Choisir le pouvoir ${label}`}
+            onClick={() => onSelectPower(power)}>
+            Choisir
           </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+export function NavigationGuide({ initialSection = 'pouvoirs', onClose, onSelectPower }: GuideProps) {
+  const [active, setActive] = useState(initialSection)
+  const ref = useRef<HTMLDialogElement>(null)
+  const tabs = useRef(new Map<GuideSectionId, HTMLButtonElement>())
+  const id = useId()
+
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    const opener = document.activeElement
+    dialog.showModal()
+    tabs.current.get(initialSection)?.focus({ preventScroll: true })
+    return () => {
+      dialog.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [initialSection])
+
+  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const count = guideSections.length
+    let next: number
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + count - 1) % count; break
+      case 'ArrowRight': next = (index + 1) % count; break
+      case 'Home': next = 0; break
+      case 'End': next = count - 1; break
+      default: return
+    }
+    event.preventDefault()
+    const { id: nextSection } = guideSections[next]
+    setActive(nextSection)
+    tabs.current.get(nextSection)?.focus()
+  }
+
+  return (
+    <dialog ref={ref} className="game-guide glass" aria-labelledby={`${id}-title`}
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) onClose()
+      }}>
+      <div className="guide-shell">
+        <header className="guide-header">
+          <div><h2 id={`${id}-title`}>Guide de jeu</h2></div>
+          <button type="button" className="guide-close" aria-label="Fermer le guide" onClick={onClose}>
+            <X size={20} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="guide-tabs" role="tablist" aria-label="Rubriques du guide">
+          {guideSections.map(({ id: key, label, icon: Icon }, index) => (
+            <button type="button" role="tab" className="guide-tab" key={key} id={`${id}-tab-${key}`}
+              ref={(node) => { if (node) tabs.current.set(key, node); else tabs.current.delete(key) }}
+              aria-selected={active === key} aria-controls={`${id}-panel-${key}`} tabIndex={active === key ? 0 : -1}
+              onClick={() => setActive(key)} onKeyDown={(event) => navigateTabs(event, index)}>
+              <Icon size={16} aria-hidden="true" />{label}
+            </button>
+          ))}
         </div>
-        <h2 id="help-title">Guide de navigation</h2>
-        <ul>
-          <li>
-            <Eye />
-            <div>
-              <strong>Observer et enseigner</strong>
-              <span>
-                Avec Inspecter, touchez un humain pour voir ses savoirs et son journal. Dans sa fiche,
-                Enseigner permet de lui révéler une connaissance.
-              </span>
-            </div>
-          </li>
-          <li>
-            <Hand />
-            <div>
-              <strong>Sur écran tactile</strong>
-              <span>
-                Choisissez un pouvoir puis touchez sa cible. Glissez avec un doigt pour déplacer la
-                carte ou pincez avec deux doigts pour zoomer.
-              </span>
-            </div>
-          </li>
-          <li>
-            <Mouse />
-            <div>
-              <strong>À la souris et au clavier</strong>
-              <span>
-                Cliquez pour agir, glissez pour explorer et utilisez la molette pour zoomer. Sur la
-                carte, les flèches déplacent la vue. Maintenez Maj pour affiner la visée, utilisez + ou
-                − pour zoomer et Entrée pour agir au centre.
-              </span>
-            </div>
-          </li>
-          <li>
-            <Compass />
-            <div>
-              <strong>Retrouver l’archipel</strong>
-              <span>
-                Utilisez le viseur de recentrage ou la touche Début pour retrouver les trois îles. La
-                légende et les calques permettent de lire la carte.
-              </span>
-            </div>
-          </li>
-        </ul>
-        <button className="back-map" onClick={() => ref.current?.close()}>
-          Retour à la carte
-        </button>
+        {guideSections.map(({ id: key, intro, groups }) => (
+          <section role="tabpanel" className="guide-panel" key={key} id={`${id}-panel-${key}`}
+            aria-labelledby={`${id}-tab-${key}`} tabIndex={0} hidden={active !== key}>
+            {active === key && <>
+              <p className="guide-intro">{intro}</p>
+              {groups.map(({ title, items }) => (
+                <div className="guide-group" key={title}>
+                  <h3>{title}</h3>
+                  <ul className="guide-items">
+                    {items.map((item) => <GuideRow key={item.label} item={item} onSelectPower={onSelectPower} />)}
+                  </ul>
+                </div>
+              ))}
+            </>}
+          </section>
+        ))}
       </div>
     </dialog>
   )

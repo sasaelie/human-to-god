@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { CircleAlert, Compass, HardDrive, Play, Plus, RotateCw, Save } from 'lucide-react'
+import { CircleAlert, CircleHelp, Compass, HardDrive, Play, Plus, RotateCw, Save } from 'lucide-react'
+import { NavigationGuide } from './NavigationGuide'
 import './home-screen.css'
 
 interface HomeScreenProps {
@@ -35,6 +36,7 @@ export function HomeScreen({
   canContinue, hasProgress, lastSavedAt, busy, error, canSave, confirmRestore = false,
   onContinue, onNew, onSave, onRetry,
 }: HomeScreenProps) {
+  const [guideOpen, setGuideOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<keyof typeof confirmations | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -85,6 +87,13 @@ export function HomeScreen({
                 <Save size={16} aria-hidden="true" />Sauvegarder
               </button>}
             </div>
+            <button type="button" className="home-guide-link" aria-haspopup="dialog"
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true })
+                setGuideOpen(true)
+              }}>
+              <CircleHelp size={17} aria-hidden="true" />Guide de jeu
+            </button>
             <div className="home-storage" role="status">
               <HardDrive size={14} aria-hidden="true" /><span>{state}</span>
             </div>
@@ -97,6 +106,7 @@ export function HomeScreen({
           </div>
         </div>
       </div>
+      {guideOpen && <NavigationGuide onClose={() => setGuideOpen(false)} />}
       {copy && <dialog ref={dialog} className="home-confirm" aria-labelledby={`${dialogId}-title`} aria-describedby={`${dialogId}-description`}
         onCancel={event => { event.preventDefault(); setConfirmation(null) }}>
         <h2 id={`${dialogId}-title`}>{copy.title}</h2>

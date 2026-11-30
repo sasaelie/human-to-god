@@ -8,6 +8,7 @@ import { IslandStatsModal } from './components/IslandStatsModal'
 import { MapControls } from './components/MapControls'
 import { MapLegend } from './components/MapLegend'
 import { NavigationGuide } from './components/NavigationGuide'
+import type { GuideSectionId } from './components/guideContent'
 import { TopBar } from './components/TopBar'
 import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
@@ -50,7 +51,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [showWelcome, setShowWelcome] = useState(!restored)
   const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<{ text: string } | null>(null)
-  const [helpOpen, setHelpOpen] = useState(false)
+  const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
   const target = useRef<ObservationTarget | null>(null)
   const canvas = useRef<GameCanvasHandle>(null)
@@ -131,6 +132,11 @@ function Game({ simulation, restored, game }: GameProps) {
     setSpeed(simulation.speed)
   }
 
+  function selectPower(next: MapPower) {
+    setPower(next)
+    setNotice(null)
+  }
+
   function mapTap(point: Position, radius: number, hit: MapHit) {
     setShowWelcome(false)
     if ((power === 'inspect' || power === 'smite') && !layers.entities) {
@@ -196,7 +202,7 @@ function Game({ simulation, restored, game }: GameProps) {
         onSpeedChange={changeSpeed}
         onToggleSignals={() => setShowSignals((previous) => !previous)}
         onStats={openStats}
-        onHelp={() => setHelpOpen(true)}
+        onHelp={() => setGuideSection('pouvoirs')}
         onGame={() => setMenuOpen(true)}
         hasSaveError={game.status === 'error'}
       />
@@ -229,7 +235,7 @@ function Game({ simulation, restored, game }: GameProps) {
           </div>
         </section>
         <CompassRose />
-        <MapLegend />
+        <MapLegend onGuide={() => setGuideSection('carte')} />
         <MapControls
           layers={layers}
           view={view}
@@ -241,13 +247,7 @@ function Game({ simulation, restored, game }: GameProps) {
         <div className={'map-notice' + (message ? ' visible' : '')} role="status">
           {message}
         </div>
-        <GodDock
-          active={power}
-          onSelect={(next) => {
-            setPower(next)
-            setNotice(null)
-          }}
-        />
+        <GodDock active={power} onSelect={selectPower} />
       </main>
       <footer className="status-bar">
         <div className="counts">
@@ -277,7 +277,15 @@ function Game({ simulation, restored, game }: GameProps) {
       {observation?.kind === 'stats' && (
         <IslandStatsModal stats={observation.stats} onClose={closeObservation} />
       )}
-      {helpOpen && <NavigationGuide onClose={() => setHelpOpen(false)} />}
+      {guideSection && (
+        <NavigationGuide initialSection={guideSection} onClose={() => setGuideSection(null)}
+          onSelectPower={(next) => {
+            selectPower(next)
+            setGuideSection(null)
+            window.requestAnimationFrame(() => canvas.current?.focusMap())
+          }}
+        />
+      )}
       {menuOpen && (
         <GameMenu
           status={game.status}

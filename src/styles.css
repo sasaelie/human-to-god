@@ -31,8 +31,7 @@ button:hover:enabled { color: #fbe8c2; }
 .brand-subtitle { font-family: var(--mono); font-size: 9px; color: #adc0bd; text-transform: uppercase; letter-spacing: .19em; margin-top: 6px; }
 .mode { gap: 9px; border-radius: 20px; background: #c89e4710; border: 1px solid #b9995c56; color: #e9c487; padding: 5px 12px; font-size: 12px; font-weight: 500; }
 .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: #F59E0B; box-shadow: 0 0 8px #e7b1605c; }
-.icon-button { display: grid; place-items: center; border-radius: 6px; color: #bed0ca; }
-.icon-button:hover, .zoom-stack button:hover { background: #d5e3db12; }
+.zoom-stack button:hover { background: #d5e3db12; }
 .map-stage { position: relative; overflow: hidden; isolation: isolate; flex: 1; min-height: 0; background: #1b3b4b; }
 .terrain-canvas { cursor: grab; }
 .terrain-canvas[data-dragging="true"] { cursor: grabbing; }
@@ -101,20 +100,6 @@ input:focus-visible + .toggle-check { outline: 2px solid white; outline-offset: 
 .counts b, .seed b { font: 11px var(--mono); color: #e1e2d5; }
 .seed { gap: 7px; }
 .seed svg { color: #929f96; }
-.help-dialog { position: fixed; inset: 0; margin: auto; width: min(390px, calc(100vw - 30px)); max-height: 85dvh; overflow: auto; padding: 0; border-radius: 16px; color: #f2efe1; }
-.help-dialog::backdrop { background: #0612189c; backdrop-filter: blur(4px); }
-.help-content { padding: 22px 25px; }
-.help-heading { display: flex; align-items: center; justify-content: space-between; color: var(--brass); }
-.icon-button { width: 32px; height: 32px; }
-.help-dialog h2 { font: 600 32px/1.1 var(--display); margin: 7px 0; }
-.help-dialog p { color: #abbeb7; font-size: 14px; }
-.help-dialog ul { margin: 20px 0; padding: 0; display: grid; gap: 16px; list-style: none; }
-.help-dialog li { display: flex; gap: 13px; }
-.help-dialog li > svg { width: 17px; height: 17px; color: var(--brass); flex-shrink: 0; margin-top: 2px; }
-.help-dialog li strong, .help-dialog li span { display: block; font-size: 13px; }
-.help-dialog li span { margin-top: 3px; line-height: 1.5; color: #b7c6c1; }
-.back-map { padding: 10px 14px; display: flex; gap: 10px; align-items: center; justify-content: center; width: 100%; border-radius: 7px; font-size: 13px; background: #d9b77a; color: #16292d; }
-.back-map:hover:enabled { background: #eacd91; color: #15252a; }
 @media (min-width: 740px) and (max-width: 960px) {
   .legend { bottom: 100px; }
 }
