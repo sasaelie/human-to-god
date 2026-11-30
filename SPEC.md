@@ -2,7 +2,7 @@
 
 ## Intention
 
-Jeu de simulation divine en 2D, à l’aube de l’humanité. Le joueur surplombe une île habitée, entourée d’océan et de deux îlots. Il peut observer les humains, intervenir sur la population, la faune et les ressources, accélérer le temps et transmettre un savoir à un individu. Les deux îlots sont visibles dès la V1. Leur exploration en bateau est prévue en V2.
+Jeu de simulation divine en 2D, à l’aube de l’humanité. Le joueur surplombe une île habitée, entourée d’océan et de deux îlots. Il peut observer les humains, intervenir sur la population, la faune et les ressources, accélérer le temps et transmettre un savoir à un individu. Les deux îlots sont visibles dès la V1 et le joueur peut les peupler grâce à ses pouvoirs. La navigation des humains entre les îles en bateau est prévue en V2.
 
 ### Règle d’or
 
@@ -64,6 +64,8 @@ Le **Journal de l’île** garde les 120 derniers événements datés en temps s
 
 ## Pouvoirs divins et temps
 
+Sur l’île principale comme sur chacun des deux îlots, les cinq pouvoirs de placement permettent de faire apparaître un humain, une proie, un prédateur, un buisson de baies ambre ou une source d’eau douce. Ils s’appliquent aux cases de terre ferme dépourvues d’eau douce.
+
 | Commande | Action |
 | --- | --- |
 | `inspect` | Outil sélectionné par défaut. Toucher un humain ouvre sa fiche. |
@@ -71,7 +73,7 @@ Le **Journal de l’île** garde les 120 derniers événements datés en temps s
 | `spawn_prey` | Fait apparaître une proie. |
 | `spawn_predator` | Fait apparaître un prédateur. |
 | `spawn_food` | Fait pousser des baies comestibles. |
-| `spawn_spring` | Fait jaillir une source d’eau douce sur une case sèche de l’île principale, y compris en pause. |
+| `spawn_spring` | Fait jaillir une source d’eau douce à l’endroit touché, y compris en pause. |
 | `smite` | Frappe le lieu touché, jusque sur les îlots ou en mer. Sur une silhouette visible, la foudre atteint l’entité. Sur un arbre, elle atteint le terrain à son pied. |
 | `weather` | Le joueur peut imposer des précipitations, les arrêter, ou rendre la main au cycle naturel. Par temps froid, les précipitations se changent en neige. |
 | `teach` | Depuis l’inspecteur, révèle à l’humain sélectionné la valeur d’un type parmi `berry_safe`, `berry_toxic`, `prey` et `predator`, avec une confiance de 1. |

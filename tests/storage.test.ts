@@ -264,7 +264,7 @@ test('une ancienne partie reprend à savedAt et une date de progression invalide
   }
 })
 
-test('une source ajoutée à une ancienne partie survit aux sauvegardes suivantes et au rechargement', async t => {
+test('un îlot peuplé et sa source survivent à la reprise d’une ancienne partie', async t => {
   const db = database(t)
   const writer = db.open()
   await writer.load()
@@ -296,10 +296,12 @@ test('une source ajoutée à une ancienne partie survit aux sauvegardes suivante
   const engine = new SimulationEngine(world, undefined, clock)
   await live.save({ world, clock })
   assert.deepEqual((await db.open().load())?.world.tiles, world.tiles)
-  const dry = world.tiles.findIndex(tile => tile.island === 'main' && !tile.freshwater)
+  const dry = world.tiles.findIndex(tile => tile.island === 'northwest' && tile.biome === 'grass' && !tile.freshwater)
   assert.ok(dry >= 0)
   const point = { x: dry % world.width + 0.5, y: Math.floor(dry / world.width) + 0.5 }
   const pending = live.save({ world, clock })
+  const founder = engine.usePower({ power: 'spawn_human', point, radius: 1 })
+  assert.ok(founder.ok && founder.humanId)
   assert.ok(engine.usePower({ power: 'spawn_spring', point, radius: 1 }).ok)
   assert.equal(engine.usePower({ power: 'spawn_spring', point, radius: 1 }).ok, false)
   const saved = live.save({ world, clock })
@@ -307,6 +309,9 @@ test('une source ajoutée à une ancienne partie survit aux sauvegardes suivante
   const restored = await db.open().load()
   assert.ok(restored)
   assert.equal(restored.clock.speed, 0)
+  const resident = restored.world.humans.find(human => human.id === founder.humanId)
+  assert.ok(resident)
+  assert.deepEqual({ x: resident.x, y: resident.y }, point)
   assert.equal(restored.world.tiles[dry].freshwater, 'spring')
   assert.equal(restored.world.hydrologyVersion, world.hydrologyVersion)
 })

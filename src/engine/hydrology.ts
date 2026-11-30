@@ -6,6 +6,10 @@ const ocean = (tile: Tile) => tile.biome === 'shallow_water' || tile.biome === '
 const mainLand = (tile: Tile) => tile.island === 'main' && !ocean(tile)
 const walkable = (tile: Tile) => tile.biome !== 'deep_water' && tile.freshwater !== 'lake'
 
+export function isDryIslandTile(tile: Tile | undefined): boolean {
+  return tile !== undefined && tile.island !== null && !ocean(tile) && !tile.freshwater
+}
+
 function variation(index: number, seed: number): number {
   let value = Math.imul(index ^ seed, 0x85ebca6b)
   value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35)
@@ -132,7 +136,7 @@ export function addSpring(world: World, point: Position): boolean {
   const x = Math.floor(point.x), y = Math.floor(point.y)
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= world.width || y >= world.height) return false
   const index = y * world.width + x
-  if (!mainLand(world.tiles[index]) || world.tiles[index].freshwater) return false
+  if (!isDryIslandTile(world.tiles[index])) return false
   const previous = world.hydrologyVersion
   world.tiles[index] = { ...world.tiles[index], freshwater: 'spring' }
   world.hydrologyVersion = (previous ?? 0) + 1

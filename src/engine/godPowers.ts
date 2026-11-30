@@ -1,7 +1,7 @@
 import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
-import { addSpring } from './hydrology'
+import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
@@ -131,17 +131,14 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     return smite(world, target ?? command.point, target)
   }
 
-  const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
-    ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
-  if (tile?.island !== 'main' || tile.biome === 'deep_water' || tile.biome === 'shallow_water') {
-    return { ok: false, message: 'Touchez la terre ferme de l’île principale.' }
-  }
   if (command.power === 'spawn_spring') {
-    if (!addSpring(world, command.point)) return { ok: false, message: 'Choisissez un terrain sans eau sur l’île principale.' }
+    if (!addSpring(world, command.point)) return { ok: false, message: 'Pour créer une source, touchez la terre ferme.' }
     extinguishAtSpring(world, command.point)
     return { ok: true, message: 'Une source d’eau douce jaillit.' }
   }
-  if (tile.freshwater) return { ok: false, message: 'Touchez un terrain sec de l’île principale.' }
+  const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
+    ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
+  if (!isDryIslandTile(tile)) return { ok: false, message: 'Touchez un terrain sec sur l’une des trois îles.' }
   if (command.power === 'spawn_human') {
     const serial = nextSerial(world.humans, 'human-', world.nextHumanId)
     const human = createFounder(`human-${serial}`, founderNames[(serial - 1) % founderNames.length], { x, y }, random)

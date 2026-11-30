@@ -59,15 +59,43 @@ test('les pouvoirs créent leurs entités au point touché, y compris en pause',
   assert.deepEqual([stats.population, stats.prey, stats.predators, stats.ripePlants], [2, 1, 1, 1])
 })
 
-test('eau, îlots et points hors carte refusent les créations sans modifier le monde', () => {
+test('les deux îlots générés accueillent humains, faune, baies et sources', () => {
+  const world = generateWorld(seed)
+  const engine = new SimulationEngine(world, still)
+  engine.setSpeed(0)
+  for (const id of ['northwest', 'southeast'] as const) {
+    const island = world.islands.find(candidate => candidate.id === id)
+    assert.ok(island)
+    const point = { x: Math.floor(island.x) + 0.5, y: Math.floor(island.y) + 0.5 }
+    const index = Math.floor(point.y) * world.width + Math.floor(point.x)
+    assert.equal(world.tiles[index].island, id)
+    const founder = at(engine, 'spawn_human', point)
+    assert.ok(founder.ok && founder.humanId)
+    assert.equal(at(engine, 'inspect', point).humanId, founder.humanId)
+    for (const power of ['spawn_prey', 'spawn_predator', 'spawn_food'] as const) {
+      assert.ok(at(engine, power, point).ok)
+    }
+    const entities = [...world.animals, ...world.resources].filter(entity => entity.x === point.x && entity.y === point.y)
+    assert.deepEqual(entities.map(entity => entity.kind).sort(), ['berry_safe', 'predator', 'prey'])
+
+    const spring = { x: point.x + 1, y: point.y }
+    assert.ok(at(engine, 'spawn_spring', spring).ok)
+    assert.equal(world.tiles[index + 1].freshwater, 'spring')
+    assert.equal(at(engine, 'spawn_spring', spring).ok, false)
+  }
+})
+
+test('eau salée, eau douce et points hors carte refusent les créations sans modifier le monde', () => {
   const world = clearing()
   world.tiles[0] = { biome: 'deep_water', island: null, elevation: -1 }
-  world.tiles[1] = { biome: 'grass', island: 'southeast', elevation: 0.4 }
+  world.tiles[1] = { biome: 'shallow_water', island: null, elevation: -0.1 }
+  world.tiles[2] = { biome: 'grass', island: 'southeast', elevation: 0.4, freshwater: 'lake' }
+  world.tiles[3] = { biome: 'grass', island: 'northwest', elevation: 0.4, freshwater: 'river' }
   const engine = new SimulationEngine(world, still)
   const before = structuredClone(world)
-  for (const point of [{ x: 0.5, y: 0.5 }, { x: 1.5, y: 0.5 }, { x: -1, y: 7 }]) {
-    for (const power of ['spawn_human', 'spawn_prey', 'spawn_predator', 'spawn_food'] as const) {
-      assert.equal(at(engine, power, point).ok, false)
+  for (const x of [0.5, 1.5, 2.5, 3.5, -1, world.width]) {
+    for (const power of ['spawn_human', 'spawn_prey', 'spawn_predator', 'spawn_food', 'spawn_spring'] as const) {
+      assert.equal(at(engine, power, { x, y: 0.5 }).ok, false)
     }
   }
   assert.equal(engine.usePower({ power: 'teach', humanId: 'absent', kind: 'predator' }).ok, false)

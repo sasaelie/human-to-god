@@ -33,12 +33,12 @@ const powerTips = {
   spawn_prey: 'Faites apparaître un lapin ou un cerf. Observez sa réaction quand un humain ou un loup approche.',
   spawn_predator: 'Placez un loup près d’une proie ou d’un humain pour observer une poursuite.',
   spawn_food: 'Faites pousser un buisson de baies ambre mûres à l’endroit touché.',
-  spawn_spring: 'Touchez une case de terre ferme de l’île principale pour y faire jaillir de l’eau douce. Un humain qui en boit peut mémoriser le lieu.',
+  spawn_spring: 'Touchez la terre ferme pour y faire jaillir de l’eau douce. Un humain qui boit à cette nouvelle source peut en mémoriser l’emplacement.',
   smite: 'Touchez une entité visible pour la foudroyer, ou visez le terrain. L’éclair frappe aussi l’eau. Sur l’herbe, les arbres ou un buisson, il peut déclencher un incendie.',
 } satisfies Record<MapPower, string>
 
 const biomeTips = {
-  'Eau profonde': 'L’océan sépare l’île principale des deux îlots et empêche la traversée à pied.',
+  'Eau profonde': 'L’océan profond sépare les trois îles et empêche toute traversée à pied. La navigation en bateau est prévue en V2.',
   'Eau peu profonde': 'Les humains peuvent avancer dans cette frange d’eau près du rivage.',
   Plage: 'Le sable clair dessine le bord de chaque île.',
   Prairie: 'Les zones d’herbe dégagées laissent bien voir les déplacements.',
@@ -64,7 +64,7 @@ const waterTips = {
 export const guideSections: readonly GuideSection[] = [
   {
     id: 'pouvoirs', label: 'Pouvoirs', icon: Zap,
-    intro: 'Choisissez un pouvoir puis touchez sa cible. Pour une apparition, visez la terre ferme de l’île principale.',
+    intro: 'Choisissez un pouvoir puis touchez sa cible. Sur chacune des trois îles, visez la terre ferme pour placer un humain, une proie, un prédateur, un buisson de baies ou une source.',
     groups: [
       {
         title: 'Agir sur la carte',
@@ -151,7 +151,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le pourcentage indique l’humidité moyenne du sol, qui sèche progressivement par temps clair.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
           { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 événements les plus récents, datés selon le temps simulé. Filtrez les actions humaines, divines ou naturelles. Inspectez un humain vivant depuis une entrée qui le concerne.' },
-          { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent sur l’île.' },
+          { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent dans tout l’archipel.' },
           { label: 'Graine', icon: Fingerprint, text: 'Le numéro près de l’empreinte en bas de l’écran identifie la graine qui a servi à dessiner l’archipel.' },
           { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Comparez la génération maximale, l’ADN moyen et le nombre de détenteurs de chaque savoir. Consultez aussi les proies, les prédateurs et les plants mûrs.' },
         ],
