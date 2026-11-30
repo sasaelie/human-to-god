@@ -1,5 +1,7 @@
 import type { Human, Tile, World } from '../../types/simulation'
-import { PHYSIOLOGY } from '../constants'
+import { emptyWaterKnowledge } from '../brain/waterKnowledge'
+import { climateAt } from '../climate'
+import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
@@ -14,11 +16,16 @@ export function emptyKnowledge(): Human['knowledge'] {
   }
 }
 
-function advanceVitals(human: Human, seconds: number): void {
+function advanceVitals(human: Human, seconds: number, thirstRate: number): void {
+  const thirst = human.thirst ?? HYDRATION.initialThirst
+  const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
+  const dehydrationTime = Math.max(0, seconds - timeToDehydration)
+  human.thirst = Math.min(100, thirst + seconds * thirstRate)
   const timeToStarvation = Math.max(0, (100 - human.hunger) / PHYSIOLOGY.hungerPerSecond)
   const starvationTime = Math.max(0, seconds - timeToStarvation)
   human.hunger = Math.min(100, human.hunger + seconds * PHYSIOLOGY.hungerPerSecond)
-  human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond)
+  human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond
+    - dehydrationTime * HYDRATION.dehydrationDamagePerSecond)
 
   if (human.activity === 'sleeping') {
     human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond)
@@ -50,7 +57,7 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
   return {
     id: `human-${serial}`, name: CHILD_NAMES[(serial - 1) % CHILD_NAMES.length], kind: 'human',
     x: first.x, y: first.y,
-    age: 0, health: 100, energy: 100, hunger: 0, activity: 'idle',
+    age: 0, health: 100, energy: 100, hunger: 0, thirst: 0, activity: 'idle',
     dna: {
       speed: inherit(first.dna.speed, second.dna.speed),
       curiosity: inherit(first.dna.curiosity, second.dna.curiosity),
@@ -59,21 +66,24 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
       sociability: inherit(first.dna.sociability, second.dna.sociability),
     },
     parentIds: [first.id, second.id], generation: Math.max(first.generation, second.generation) + 1,
-    knowledge: emptyKnowledge(), spatialMemory: [], logs: [],
+    knowledge: emptyKnowledge(), waterKnowledge: emptyWaterKnowledge(), spatialMemory: [], logs: [],
     reproductionCooldown: 0, slowRemaining: 0,
   }
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
 export function updatePhysiology(world: World, seconds: number, random: () => number): void {
-  if (!Number.isFinite(seconds) || seconds <= 0) return
+  if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
+  const { temperature } = climateAt(world.seed, world.elapsedSeconds)
+  const heat = Math.max(0, temperature - HYDRATION.heatThreshold)
+  const thirstRate = HYDRATION.thirstPerSecond * (1 + heat * HYDRATION.heatRatePerDegree)
   let survivors = 0
   const potentialParents: Human[] = []
   for (const human of world.humans) {
     if (human.health > 0 && human.activity === 'acting' && human.moveDirection) {
       moveHuman(world, human, human.moveDirection, seconds)
     }
-    advanceVitals(human, seconds)
+    advanceVitals(human, seconds, thirstRate)
     if (human.health <= 0) continue
     world.humans[survivors++] = human
     if (canReproduce(human)) potentialParents.push(human)

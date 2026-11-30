@@ -1,11 +1,12 @@
 import {
-  ChartNoAxesCombined, Circle, CircleAlert, CircleHelp, Compass, Dna, Eye, Feather, Fingerprint, Focus,
+  ChartNoAxesCombined, Circle, CircleAlert, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Focus,
   FolderOpen, Hand, Heart, Hexagon, House, Keyboard, Layers3, Link2, Map, MapPin, Pause,
   Plus, Save, ScanEye, Sparkle, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
+import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities } from './MapLegend'
+import { mapBiomes, mapEntities, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -32,6 +33,7 @@ const powerTips = {
   spawn_prey: 'Faites apparaître un lapin ou un cerf. Observez sa réaction quand un humain ou un loup approche.',
   spawn_predator: 'Placez un loup près d’une proie ou d’un humain pour observer une poursuite.',
   spawn_food: 'Faites pousser un buisson de baies ambre mûres à l’endroit touché.',
+  spawn_spring: 'Touchez une case de terre ferme de l’île principale pour y faire jaillir de l’eau douce. Un humain qui en boit peut mémoriser le lieu.',
   smite: 'Touchez un humain, un animal ou un buisson pour l’éliminer immédiatement.',
 } satisfies Record<MapPower, string>
 
@@ -46,11 +48,18 @@ const biomeTips = {
 
 const entityTips = {
   Humain: 'Repérez la silhouette à tunique claire. Inspectez-la pour suivre ce qu’elle apprend.',
-  Proie: 'Lapins et cerfs broutent et fuient les menaces. Une chasse réussie réduit la faim de 60 points.',
-  Prédateur: 'Le loup chasse les proies et les humains. Une morsure fait perdre 25 points de santé.',
+  Proie: 'Par instinct, lapins et cerfs broutent et fuient les menaces. Une chasse humaine réussie réduit la faim de 60 points.',
+  Prédateur: 'Le loup poursuit instinctivement les proies et les humains. Une morsure fait perdre 25 points de santé.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
+
+const waterTips = {
+  'Source d’eau douce': `L’eau jaillit en un point. Une gorgée d’eau douce réduit la soif de ${HYDRATION.freshRelief} points, dans la limite de la jauge.`,
+  'Lac d’eau douce': 'La rive du lac donne accès à l’eau douce. Un humain peut se souvenir de ce lieu après y avoir bu.',
+  'Rivière d’eau douce': 'Les humains peuvent traverser ce cours d’eau peu profond et boire sur ses rives.',
+  'Mer salée': `Boire de l’eau de mer augmente la soif de ${HYDRATION.saltLoad} points et peut blesser un humain déjà déshydraté.`,
+} satisfies Record<typeof mapWaters[number]['title'], string>
 
 export const guideSections: readonly GuideSection[] = [
   {
@@ -79,6 +88,10 @@ export const guideSections: readonly GuideSection[] = [
         items: mapBiomes.map(([label, color]) => ({ label, color, icon: Hexagon, symbol: 'biome', text: biomeTips[label] })),
       },
       {
+        title: 'Reconnaître les eaux',
+        items: mapWaters.map(({ title, color, icon }) => ({ label: title, color, icon, text: waterTips[title] })),
+      },
+      {
         title: 'Entités',
         items: mapEntities.map(({ title, color, icon }) => ({ label: title, color, icon, text: entityTips[title] })),
       },
@@ -104,10 +117,11 @@ export const guideSections: readonly GuideSection[] = [
         items: [
           { label: 'Santé', icon: Heart, color: '#9dcc9b', text: 'Le cœur indique les points de vie. Une morsure ou des baies toxiques les font baisser. À zéro, l’humain meurt.' },
           { label: 'Faim', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la faim. Elle augmente avec le temps. À 100, l’humain commence à perdre de la santé.' },
+          { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Chaque humain découvre en buvant les effets de l’eau douce et de l’eau salée.' },
           { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge une entité bénéfique ou dangereuse. La confiance indique à quel point il se fie à ce jugement.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite des traits de ses parents avec de petites mutations et commence avec une mémoire vierge.' },
-          { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux de nourriture ou de danger. La force d’un souvenir diminue avec le temps.' },
+          { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
           { label: 'Journal', icon: Feather, text: 'Lisez les dix dernières entrées pour distinguer une découverte personnelle, un échange ou une révélation.' },
         ],
       },
@@ -131,6 +145,8 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Suivre l’île',
         items: [
           { label: 'Pause, ×1, ×3 et ×10', icon: Pause, text: 'Accélérez pour observer plusieurs générations. En pause, le temps s’arrête et les pouvoirs divins restent disponibles.' },
+          { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
+          { label: 'Pluie et neige', icon: CloudRain, text: 'Le pictogramme indique un ciel clair, de la pluie ou de la neige. Lorsqu’un front humide traverse l’île, la température détermine si les précipitations tombent en pluie ou en neige.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent sur l’île.' },
           { label: 'Graine', icon: Fingerprint, text: 'Le numéro près de l’empreinte en bas de l’écran identifie la graine qui a servi à dessiner l’archipel.' },
           { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Comparez la génération maximale, l’ADN moyen et le nombre de détenteurs de chaque savoir. Consultez aussi les proies, les prédateurs et les plants mûrs.' },

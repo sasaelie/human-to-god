@@ -22,6 +22,18 @@ export const PHYSIOLOGY = {
   maxTrait: 1,
 } as const
 
+export const HYDRATION = {
+  initialThirst: 20,
+  thirstPerSecond: 0.22,
+  heatThreshold: 18,
+  heatRatePerDegree: 0.035,
+  dehydrationDamagePerSecond: 0.9,
+  drinkRadius: 2,
+  freshRelief: 40,
+  saltLoad: 20,
+  saltOverflowDamagePerPoint: 0.3,
+} as const
+
 export const RESOURCES = {
   eatRadius: 2,
   regrowthSeconds: 100,

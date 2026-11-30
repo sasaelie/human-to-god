@@ -5,6 +5,19 @@
 }
 .god-header__identity { display: contents; }
 .god-header .brand { flex: 1; min-width: 0; }
+.god-climate {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: #b7c8c0;
+  font: 500 .72rem/1.1 Inter, sans-serif;
+  white-space: nowrap;
+}
+.god-climate svg { flex: none; color: #e4c487; }
+.god-climate[data-weather="rain"] svg { color: #92cede; }
+.god-climate[data-weather="snow"] svg { color: #d3e6ee; }
+.god-climate__temp { color: #e0e5d6; font-family: var(--mono); }
 .god-header .mode { order: 3; flex: none; }
 .god-header__controls, .god-view-controls, .god-population, .god-clock {
   display: flex;
@@ -58,8 +71,8 @@
   bottom: 23px;
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  width: min(30rem, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: min(33rem, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   gap: 3px;
   padding: 5px;
   border-radius: 14px;
@@ -81,6 +94,7 @@
   touch-action: manipulation;
 }
 .god-dock__tool svg { color: #c1cbbc; }
+.god-dock__tool[data-power="spawn_spring"] svg { color: #91dfd3; }
 .god-dock__tool[data-power="smite"] svg { color: #efad8d; }
 .god-dock__tool:hover:enabled { background: #cfdfd412; }
 .god-dock__tool[aria-pressed="true"], .god-dock__tool[aria-pressed="true"]:hover:enabled {
@@ -113,6 +127,7 @@
   .god-header .brand img { width: 32px; height: 32px; }
   .god-header .wordmark { font-size: 25px; }
   .god-header .brand-subtitle { margin-top: 3px; font-size: 7.5px; }
+  .god-climate { margin-top: 3px; gap: 3px; font-size: .68rem; }
   .god-header .mode { order: 1; }
   .god-header__controls { justify-content: space-between; gap: 4px; }
   .god-header .god-help-button { min-width: 44px; }
@@ -234,8 +249,24 @@
   .god-header .brand { gap: 6px; }
   .god-header .brand img { width: 29px; height: 29px; }
   .god-header .wordmark { font-size: 23px; white-space: nowrap; }
+  .god-dock {
+    width: calc(100% - 6px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    gap: 0;
+    padding: 2px;
+  }
+  .god-dock__tool { font-size: .64rem; }
   .game-menu-head { gap: 8px; padding-inline: 13px 8px; }
   .game-menu-body { padding: 14px; }
+}
+@media (max-width: 359px), (min-width: 540px) and (max-width: 815px) and (orientation: landscape) {
+  /* The weather glyph remains visible and the complete French name stays available to assistive technology. */
+  .god-climate__sky {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
   .atlas-header.god-header { gap: 2px; padding-inline: max(7px, env(safe-area-inset-left)) max(7px, env(safe-area-inset-right)); }
@@ -245,4 +276,7 @@
   .god-header .brand { gap: 6px; }
   .god-header .brand-subtitle { display: none; }
   .god-header .wordmark { font-size: 21px; white-space: nowrap; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) and (max-width: 599px) {
+  .god-header .brand img { display: none; }
 }

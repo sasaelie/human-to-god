@@ -1,4 +1,4 @@
-import { Cherry, PawPrint, Rabbit, ScanEye, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
+import { Cherry, Droplets, PawPrint, Rabbit, ScanEye, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 
 interface GodDockProps {
@@ -19,6 +19,7 @@ export const mapPowerTools: readonly Tool[] = [
   { power: 'spawn_prey', icon: Rabbit, label: 'Proie', description: 'Faire apparaître une proie' },
   { power: 'spawn_predator', icon: PawPrint, label: 'Loup', description: 'Faire apparaître un loup' },
   { power: 'spawn_food', icon: Cherry, label: 'Baies', description: 'Faire pousser des baies' },
+  { power: 'spawn_spring', icon: Droplets, label: 'Source', description: 'Faire jaillir une source d’eau douce' },
   { power: 'smite', icon: Zap, label: 'Foudre', description: 'Foudre divine' },
 ]
 

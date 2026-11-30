@@ -14,6 +14,7 @@ import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
+import { climateAt } from './engine/climate'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
@@ -46,6 +47,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [view, setView] = useState<MapView>()
   const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
   const [power, setPower] = useState<MapPower>('inspect')
+  const [climate, setClimate] = useState(() => climateAt(world.seed, world.elapsedSeconds))
   const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
@@ -122,10 +124,13 @@ function Game({ simulation, restored, game }: GameProps) {
       refreshCounts()
       refreshObservation()
       setSpeed(simulation.speed)
+      const next = climateAt(world.seed, world.elapsedSeconds)
+      setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
+        previous.temperature === next.temperature ? previous : next)
     }
     refreshFrame()
     return onFrame(refreshFrame)
-  }, [simulation, onFrame, catchingUp, refreshCounts, refreshObservation])
+  }, [simulation, world, onFrame, catchingUp, refreshCounts, refreshObservation])
 
   function changeSpeed(next: SimulationSpeed) {
     game.onSpeedChange(next)
@@ -197,6 +202,7 @@ function Game({ simulation, restored, game }: GameProps) {
     >
       <TopBar
         speed={speed}
+        climate={climate}
         population={counts.humans}
         showSignals={showSignals}
         onSpeedChange={changeSpeed}

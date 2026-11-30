@@ -45,6 +45,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
   if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
+  if (!optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
+    record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
 
   const parents = person.parentIds
@@ -56,7 +58,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!record(dna) || !traits.every(trait => between(dna[trait], 0.1, 1))) return false
   if (!record(table) || !topics.every(topic => knowledge(table[topic]))) return false
   if (!list(person.spatialMemory, memory => record(memory) && inside(memory) &&
-      (memory.kind === 'food' || memory.kind === 'danger') &&
+      (memory.kind === 'food' || memory.kind === 'danger' || memory.kind === 'water') &&
       nonNegative(memory.timestamp) && between(memory.strength, 0, 1), 12)) return false
   if (!list(person.logs, text, 10)) return false
 
@@ -80,6 +82,7 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
   const { width, height, tiles, maxGeneration, nextHumanId } = value
   if (!positiveInteger(width) || !positiveInteger(height) || !Array.isArray(tiles) ||
       tiles.length !== width * height) return false
+  if (!optional(value.hydrologyVersion, positiveInteger)) return false
   if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(value.elapsedSeconds)) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false
@@ -97,8 +100,10 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
     const land = new Set<string>()
     if (!list(tiles, tile => {
       if (!record(tile) || !between(tile.elevation, -1, 1)) return false
-      if (tile.biome === 'deep_water' || tile.biome === 'shallow_water') return tile.island === null
+      if (tile.biome === 'deep_water' || tile.biome === 'shallow_water') return tile.island === null && tile.freshwater === undefined
       if (!text(tile.biome) || !landBiomes.has(tile.biome) || !text(tile.island) || !islands.has(tile.island)) return false
+      if (tile.freshwater !== undefined && tile.freshwater !== 'river' &&
+          tile.freshwater !== 'lake' && tile.freshwater !== 'spring') return false
       land.add(tile.island)
       return true
     }) || land.size !== islands.size) return false

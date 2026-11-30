@@ -1,4 +1,5 @@
-import type { Human, KnowledgeKind, SpatialMemory, World, WorldEventSink } from '../../types/simulation'
+import type { Human, SpatialMemory, World, WorldEventSink } from '../../types/simulation'
+import { readKnowledge, writeKnowledge, type LearningKind } from './waterKnowledge'
 import { traversableFraction } from '../terrainMovement'
 
 const memoryLimit = 12
@@ -15,9 +16,14 @@ const topics = {
   prey: 'les proies',
   predator: 'les loups',
   human: 'les autres humains',
-} satisfies Record<KnowledgeKind, string>
+  fresh_water: 'les eaux douces', salt_water: 'les eaux salées',
+} satisfies Record<LearningKind, string>
 
-const knowledgeKinds = Object.keys(topics) as KnowledgeKind[]
+const knowledgeKinds = Object.keys(topics) as LearningKind[]
+
+const places: Record<SpatialMemory['kind'], string> = {
+  food: 'un lieu de nourriture', danger: 'un lieu dangereux', water: 'un point d’eau',
+}
 
 function stronger(a: SpatialMemory, b: SpatialMemory): boolean {
   return a.strength > b.strength || (a.strength === b.strength && a.timestamp > b.timestamp)
@@ -64,14 +70,14 @@ export function logHuman(human: Human, text: string): void {
 }
 
 type Share =
-  | { type: 'knowledge'; subject: KnowledgeKind; confidence: number; gain: number }
+  | { type: 'knowledge'; subject: LearningKind; confidence: number; gain: number }
   | { type: 'location'; memory: SpatialMemory; gain: number }
 
 function bestShare(donor: Human, recipient: Human): Share | undefined {
   let best: Share | undefined
   for (const subject of knowledgeKinds) {
-    const confidence = donor.knowledge[subject].confidence * testimonyRetention
-    const gain = confidence - recipient.knowledge[subject].confidence
+    const confidence = readKnowledge(donor, subject).confidence * testimonyRetention
+    const gain = confidence - readKnowledge(recipient, subject).confidence
     if (gain > (best?.gain ?? 0)) best = { type: 'knowledge', subject, confidence, gain }
   }
   for (const source of donor.spatialMemory) {
@@ -91,13 +97,13 @@ function passOn(donor: Human, recipient: Human, share: Share): boolean {
   if (share.type === 'location') {
     // Keep the observation time of the original witness through every retelling.
     if (!remember(recipient, share.memory)) return false
-    const place = share.memory.kind === 'food' ? 'un lieu de nourriture' : 'un lieu dangereux'
+    const place = places[share.memory.kind]
     logHuman(recipient, `A appris ${source} où se trouve ${place}.`)
     logHuman(donor, `A indiqué ${place} à ${recipient.name}.`)
     return true
   }
-  const value = donor.knowledge[share.subject].value
-  recipient.knowledge[share.subject] = { value, confidence: share.confidence }
+  const value = readKnowledge(donor, share.subject).value
+  writeKnowledge(recipient, share.subject, { value, confidence: share.confidence })
   const meaning = value < 0 ? 'présentent un danger' :
     value > 0 ? 'peuvent être bénéfiques' : 'semblent sans effet'
   const topic = topics[share.subject]

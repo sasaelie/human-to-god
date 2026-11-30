@@ -3,11 +3,12 @@ import {
   type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
-  Activity, Check, Cherry, ChevronLeft, Eye, Feather, Fingerprint,
+  Activity, Check, Cherry, ChevronLeft, Droplet, Eye, Feather, Fingerprint,
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
-  Shield, Sparkles, Sprout, UsersRound, Wheat, X, Zap, type LucideIcon,
+  Shield, Sparkles, Sprout, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { TeachingKind } from '../engine/godPowers'
+import { HYDRATION } from '../engine/constants'
 import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory } from '../types/simulation'
 import './observation.css'
 
@@ -30,6 +31,16 @@ export const knowledgeTopics = {
   human: { name: 'Humains', icon: UsersRound, colour: '#f2dfac' },
 } satisfies Record<KnowledgeKind, { name: string; icon: LucideIcon; colour: string }>
 export const topicKeys = Object.keys(knowledgeTopics) as KnowledgeKind[]
+export const waterTopics = [
+  { key: 'fresh_water', name: 'Eau douce', icon: Droplet, colour: '#8bdfcd' },
+  { key: 'salt_water', name: 'Eau salée', icon: Waves, colour: '#91b5d3' },
+] as const
+const neutral = { value: 0, confidence: 0 }
+const memoryTopics = {
+  food: { name: 'Nourriture', icon: Sprout, colour: '#a8c99b' },
+  danger: { name: 'Danger', icon: Shield, colour: '#e9a08d' },
+  water: { name: 'Point d’eau', icon: Droplet, colour: '#8bdfcd' },
+} satisfies Record<SpatialMemory['kind'], { name: string; icon: LucideIcon; colour: string }>
 
 const revelations = [
   { kind: 'berry_safe', lesson: 'Ces baies sont comestibles.' },
@@ -99,6 +110,7 @@ function Vitals({ human }: { human: Human }) {
   const gauges = [
     { name: 'Santé', value: human.health, icon: Heart, colour: '#9dcc9b' },
     { name: 'Faim', value: human.hunger, icon: Wheat, colour: '#e3b96d' },
+    { name: 'Soif', value: human.thirst ?? HYDRATION.initialThirst, icon: Droplet, colour: '#8bdfcd' },
     { name: 'Énergie', value: human.energy, icon: Zap, colour: '#7dc8dc' },
   ]
   return (
@@ -137,7 +149,8 @@ function KnowledgePanel({ human }: { human: Human }) {
       <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
       <tbody>
         {topicKeys.map(key => <KnowledgeRow key={key} {...knowledgeTopics[key]} entry={human.knowledge[key]} />)}
-        <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? { value: 0, confidence: 0 }} />
+        {waterTopics.map(({ key, ...topic }) => <KnowledgeRow key={key} {...topic} entry={human.waterKnowledge?.[key] ?? neutral} />)}
+        <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? neutral} />
       </tbody>
     </table>
   )
@@ -149,11 +162,10 @@ function Places({ memories }: { memories: SpatialMemory[] }) {
   return (
     <ul className="obs-places">
       {latest.map((place, index) => {
-        const food = place.kind === 'food'
-        const Icon = food ? Sprout : Shield
+        const { name, icon: Icon, colour } = memoryTopics[place.kind]
         return <li key={`${place.kind}-${index}`}>
-          <Icon aria-hidden="true" size={18} color={food ? '#a8c99b' : '#e9a08d'} />
-          <div><strong>{food ? 'Nourriture' : 'Danger'}</strong>
+          <Icon aria-hidden="true" size={18} color={colour} />
+          <div><strong>{name}</strong>
             <span className="obs-number">x {coordinate.format(place.x)} · y {coordinate.format(place.y)}</span>
           </div>
           <small>Force {percent(place.strength)}<br />à {coordinate.format(place.timestamp)} s</small>

@@ -9,7 +9,9 @@ import type {
 } from '../types/simulation'
 import { SeededRandom } from './random'
 import { emptyKnowledge } from './systems/physiologySystem'
-import { PHYSIOLOGY } from './constants'
+import { HYDRATION, PHYSIOLOGY } from './constants'
+import { initializeHydrology } from './hydrology'
+import { emptyWaterKnowledge } from './brain/waterKnowledge'
 
 const WIDTH = 240
 const HEIGHT = 154
@@ -132,10 +134,10 @@ export function createFounder(id: string, name: string, position: Position, rand
   return {
     id, name, kind: 'human', ...position,
     age: PHYSIOLOGY.adultAge + Math.floor(random() * 12),
-    health: 100, energy: 95, hunger: 20,
+    health: 100, energy: 95, hunger: 20, thirst: HYDRATION.initialThirst,
     dna: { speed: trait(), curiosity: trait(), caution: trait(), strength: trait(), sociability: trait() },
     generation: 1, parentIds: null,
-    knowledge: emptyKnowledge(),
+    knowledge: emptyKnowledge(), waterKnowledge: emptyWaterKnowledge(),
     spatialMemory: [], logs: [], reproductionCooldown: 0, slowRemaining: 0,
   }
 }
@@ -212,11 +214,13 @@ export function generateWorld(
     })
   }
 
-  return {
+  const world: World = {
     seed: worldSeed, width, height, tiles,
     islands: landforms.map((island) => ({ id: island.id, name: island.name, ...orient(island) })),
     humans, animals, resources, elapsedSeconds: 0,
     maxGeneration: 1, nextHumanId: humans.length + 1, nextAnimalId: animals.length + 1,
     nextResourceId: resources.length + 1, randomState: generator.state,
   }
+  initializeHydrology(world)
+  return world
 }

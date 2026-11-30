@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { ChartNoAxesCombined, Dna, GitBranch, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
 import type { WorldStats } from '../types/simulation'
-import { CloseObservation, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile } from './InspectorSheet'
+import { CloseObservation, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
 
 interface StatsProps {
   stats: WorldStats
@@ -14,6 +14,10 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
     { name: 'Proies', count: stats.prey, icon: Rabbit },
     { name: 'Prédateurs', count: stats.predators, icon: PawPrint },
     { name: 'Plants mûrs', count: stats.ripePlants, icon: Sprout },
+  ]
+  const holders = [
+    ...topicKeys.map(key => ({ ...knowledgeTopics[key], count: stats.knowledgeHolders[key] })),
+    ...waterTopics.map(topic => ({ ...topic, count: stats.waterHolders?.[topic.key] ?? 0 })),
   ]
   return (
     <ObservationDialog variant="stats" titleId={title} onClose={onClose}>
@@ -42,15 +46,14 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
           <section>
             <h3><Library size={17} aria-hidden="true" />Détenteurs de savoirs</h3>
             <dl className="obs-holders">
-              {topicKeys.map(key => {
-                const { name, icon: Icon, colour } = knowledgeTopics[key]
-                return <div key={key}>
+              {holders.map(({ name, icon: Icon, colour, count }) => (
+                <div key={name}>
                   <dt><Icon size={15} color={colour} aria-hidden="true" />{name}</dt>
-                  <dd className="obs-number" aria-label={`${stats.knowledgeHolders[key]} sur ${stats.population}`}>
-                    {stats.knowledgeHolders[key]} <span>/ {stats.population}</span>
+                  <dd className="obs-number" aria-label={`${count} sur ${stats.population}`}>
+                    {count} <span>/ {stats.population}</span>
                   </dd>
                 </div>
-              })}
+              ))}
             </dl>
           </section>
         </div>

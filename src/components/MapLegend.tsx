@@ -3,12 +3,16 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  CircleDot,
   CircleHelp,
+  Droplets,
   Hexagon,
   PersonStanding,
   Rabbit,
   PawPrint,
   Cherry,
+  Spline,
+  Waves,
 } from 'lucide-react'
 
 export const mapBiomes = [
@@ -28,11 +32,20 @@ export const mapEntities = [
   { title: 'Baie pourpre', color: '#b785e1', icon: Cherry },
 ] as const
 
+export const mapWaters = [
+  { title: 'Source d’eau douce', color: '#91dfd3', icon: Droplets },
+  { title: 'Lac d’eau douce', color: '#72c7c2', icon: CircleDot },
+  { title: 'Rivière d’eau douce', color: '#87d6d5', icon: Spline },
+  { title: 'Mer salée', color: '#8bb2d0', icon: Waves },
+] as const
+
+const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités']] as const
+
 export function MapLegend({ onGuide }: { onGuide: () => void }) {
   const [open, setOpen] = useState(
     () => window.matchMedia('(min-width: 740px) and (min-height: 580px)').matches,
   )
-  const [tab, setTab] = useState<'terrain' | 'entities'>('terrain')
+  const [tab, setTab] = useState<typeof legendTabs[number][0]>('terrain')
   return (
     <aside className={'legend glass' + (open ? ' is-open' : '')}>
       <button
@@ -48,13 +61,10 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
       </button>
       {open && (
         <div id="legend-content">
-          <div className="legend-tabs" aria-label="Contenu de la légende">
-            <button aria-pressed={tab === 'terrain'} onClick={() => setTab('terrain')}>
-              Biomes
-            </button>
-            <button aria-pressed={tab === 'entities'} onClick={() => setTab('entities')}>
-              Entités
-            </button>
+          <div className="legend-tabs" role="group" aria-label="Contenu de la légende">
+            {legendTabs.map(([key, title]) => (
+              <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{title}</button>
+            ))}
           </div>
           <ul className="legend-rows">
             {tab === 'terrain'
@@ -64,9 +74,9 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                     <span>{title}</span>
                   </li>
                 ))
-              : mapEntities.map(({ title, color, icon: Icon }) => (
+              : (tab === 'water' ? mapWaters : mapEntities).map(({ title, color, icon: Icon }) => (
                   <li key={title}>
-                    <Icon size={15} style={{ color }} />
+                    <Icon size={15} style={{ color }} aria-hidden="true" />
                     <span>{title}</span>
                   </li>
                 ))}

@@ -1,9 +1,9 @@
-import type { DNA, Knowledge, KnowledgeKind, Position, SpatialMemory } from '../../types/simulation'
+import type { DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
   readonly id: string
-  readonly kind: KnowledgeKind
+  readonly kind: KnowledgeKind | WaterKind
   readonly inReach: boolean
 }
 
@@ -11,6 +11,8 @@ export interface PerceivedEntity extends Readonly<Position> {
 export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
+  readonly thirst?: number
+  readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>
   readonly hunger: number
   readonly energy: number
   readonly health: number
@@ -38,8 +40,17 @@ export interface EntityExperience {
   readonly action: 'taste' | 'hunt' | 'bite' | 'encounter'
 }
 
+export interface WaterExperience {
+  readonly kind: WaterKind
+  readonly action: 'drink'
+  readonly position: Readonly<Position>
+  readonly deltaThirst: number
+  readonly deltaHealth: number
+  readonly deltaHunger: 0
+}
+
 /** Energy feedback is local to the individual's own rest, separate from encounters. */
-export type Experience = EntityExperience | {
+export type Experience = EntityExperience | WaterExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

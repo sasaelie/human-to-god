@@ -140,6 +140,7 @@ export function createLandscapeSymbols(world: World): (ctx: Ink, relief: boolean
     for (const mark of marks) {
       if (mark.y > bounds.bottom + 7) break
       if (!relief && mark.model !== 'grass') continue
+      if (world.tiles[Math.floor(mark.y) * world.width + Math.floor(mark.x)]?.freshwater) continue
       const w = mark.width / 100, h = mark.height / 100
       const x = mark.x + left * w, y = mark.y + top * h
       if (x > bounds.right || y > bounds.bottom || x + width * w < bounds.left || y + height * h < bounds.top) continue

@@ -1,5 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { TICK_SECONDS } from '../engine/constants'
+import { initializeHydrology } from '../engine/hydrology'
+import { ensureWaterKnowledge } from '../engine/brain/waterKnowledge'
+import { HYDRATION, TICK_SECONDS } from '../engine/constants'
 import type { SimulationClock, Tile, World } from '../types/simulation'
 import { isValidWorld } from './validateWorld'
 
@@ -33,7 +35,7 @@ interface WorldDatabase extends DBSchema {
   world: { key: 'revision' | 'terrain' | 'state'; value: unknown }
 }
 
-type Terrain = Pick<World, 'seed' | 'width' | 'height' | 'islands' | 'tiles'>
+type Terrain = Pick<World, 'seed' | 'width' | 'height' | 'islands' | 'tiles' | 'hydrologyVersion'>
 type Dynamics = Omit<World, keyof Terrain>
 const empty = Symbol('empty slot')
 const damaged = Symbol('invalid revision')
@@ -74,7 +76,9 @@ function restore(state: unknown, terrain: unknown): StoredWorld {
     throw new InvalidSaveError()
   }
   const { seed, width, height, islands, tiles } = terrain
-  const world = { ...state.simulation, seed, width, height, islands, tiles }
+  const world = { ...state.simulation, seed, width, height, islands, tiles,
+    ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
+  }
   if (!isValidWorld(world)) throw new InvalidSaveError()
   return { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
 }
@@ -89,6 +93,7 @@ export class WorldStorage {
   private revision?: Revision
   private unreadable = false
   private activeTiles?: Tile[]
+  private savedTerrainVersion?: number
   private readonly terrainCache = new WeakMap<Tile[], Terrain>()
 
   constructor(private readonly databaseName = 'human-to-god') {}
@@ -124,14 +129,20 @@ export class WorldStorage {
       ])
       this.revision = revisionOf(revision)
       this.activeTiles = undefined
+      this.savedTerrainVersion = undefined
       this.unreadable = false
       if (this.revision === empty && state === undefined && terrain === undefined) return null
       this.unreadable = true
       if (this.revision === empty || this.revision === damaged) throw new InvalidSaveError()
       const snapshot = restore(state, terrain)
-      const { seed, width, height, tiles, islands } = snapshot.world
-      this.terrainCache.set(tiles, { seed, width, height, tiles, islands })
-      this.activeTiles = tiles
+      this.activeTiles = snapshot.world.tiles
+      this.savedTerrainVersion = snapshot.world.hydrologyVersion
+      // An older map acquires its waterways once. The next save writes the upgraded terrain.
+      initializeHydrology(snapshot.world)
+      for (const human of snapshot.world.humans) {
+        human.thirst ??= HYDRATION.initialThirst
+        ensureWaterKnowledge(human)
+      }
       this.unreadable = false
       return snapshot
     })
@@ -149,11 +160,12 @@ export class WorldStorage {
   private async write(snapshot: WorldSnapshot, replace: boolean): Promise<number> {
     const simulatedThrough = snapshot.simulatedThrough === undefined ? Date.now() : snapshot.simulatedThrough
     if (!validTimestamp(simulatedThrough)) throw new InvalidSaveError('Date de progression invalide.')
-    const { seed, width, height, tiles, islands, ...dynamic } = snapshot.world
-    const cached = replace ? undefined : this.terrainCache.get(tiles)
+    const { seed, width, height, tiles, islands, hydrologyVersion, ...dynamic } = snapshot.world
+    const previous = this.terrainCache.get(tiles)
+    const cached = !replace && previous?.hydrologyVersion === hydrologyVersion ? previous : undefined
     // Capture at the time of the request, before an earlier transaction or another tick runs.
-    // The simulation never mutates terrain; only a new map needs another immutable copy.
-    const terrain = cached ?? structuredClone({ seed, width, height, tiles, islands })
+    // A placed spring changes the tiles in place. Keep an immutable copy per terrain version.
+    const terrain = cached ?? structuredClone({ seed, width, height, tiles, islands, hydrologyVersion })
     const simulation: Dynamics = structuredClone(dynamic)
     const clock = { ...snapshot.clock }
     if (!validClock(clock) || !isValidWorld({ ...terrain, ...simulation }, cached?.tiles)) throw new InvalidSaveError()
@@ -171,7 +183,9 @@ export class WorldStorage {
         const actual = revisionOf(await tx.store.get('revision'))
         if (actual !== this.revision) throw new SaveConflictError()
         await tx.store.put({ version: 1, savedAt, simulatedThrough, simulation, clock }, 'state')
-        if (replace || !this.activeTiles) await tx.store.put(terrain, 'terrain')
+        if (replace || !this.activeTiles || this.savedTerrainVersion !== hydrologyVersion) {
+          await tx.store.put(terrain, 'terrain')
+        }
         await tx.store.put(next, 'revision')
         await tx.done
       } catch (error) {
@@ -182,6 +196,7 @@ export class WorldStorage {
       }
       this.revision = next
       this.activeTiles = tiles
+      this.savedTerrainVersion = hydrologyVersion
       this.terrainCache.set(tiles, terrain)
       this.unreadable = false
       return savedAt

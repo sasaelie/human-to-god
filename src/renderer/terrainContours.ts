@@ -2,7 +2,8 @@ import type { Position, World } from '../types/simulation'
 
 /** Marching squares joins interpolated elevations into continuous coastlines and contours.
  * Each shared tile edge has one integer key, so neighbouring cells meet exactly. */
-export function terrainContour(world: World, level: number, field?: Float32Array): Path2D {
+export function terrainContour(world: World, level: number, field?: Float32Array,
+  project?: (point: Position) => Position): Path2D {
   const { width, height, tiles } = world
   const valueAt = field ? (i: number) => field[i] : (i: number) => tiles[i].elevation
   const neighbours = new Map<number, number[]>()
@@ -23,10 +24,11 @@ export function terrainContour(world: World, level: number, field?: Float32Array
       const start = valueAt(index)
       const end = valueAt(index + (vertical ? width : 1))
       const fraction = (level - start) / (end - start)
-      points.set(key, {
+      const point = {
         x: index % width + 0.5 + (vertical ? 0 : fraction),
         y: Math.floor(index / width) + 0.5 + (vertical ? fraction : 0),
-      })
+      }
+      points.set(key, project ? project(point) : point)
     }
     return key
   }

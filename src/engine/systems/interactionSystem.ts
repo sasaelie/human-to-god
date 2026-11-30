@@ -1,7 +1,9 @@
-import type { Animal, Human, Knowledge, KnowledgeKind, Position, Resource, World, WorldEventSink } from '../../types/simulation'
-import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, PerceivedEntity } from '../brain/AgentBrain'
+import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSink } from '../../types/simulation'
+import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
-import { RESOURCES, WILDLIFE } from '../constants'
+import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
+import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
+import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { traversableFraction } from '../terrainMovement'
 import { consumeBerry } from './resourceSystem'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
@@ -16,6 +18,10 @@ const directions: readonly Position[] = [
 const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall'])
 
 type LocalEntity = Human | Animal | Resource
+
+function drinkSiteId(site: DrinkSite): string {
+  return `water:${site.kind}:${Math.floor(site.x)}:${Math.floor(site.y)}`
+}
 
 interface Observation { distance: number; percept: PerceivedEntity }
 
@@ -54,9 +60,20 @@ export function perceive(world: World, human: Human): AgentPerception {
       if (match) observations.push(match)
     }
   }
+  for (const site of nearbyDrinkSites(world, human, SIGHT_RADIUS)) {
+    const distance = Math.hypot(site.x - human.x, site.y - human.y)
+    if (distance > SIGHT_RADIUS) continue
+    observations.push({
+      distance,
+      percept: { ...site, id: drinkSiteId(site), inReach: distance <= HYDRATION.drinkRadius },
+    })
+  }
+  const waterKnowledge = getWaterKnowledge(human)
   observations.sort((a, b) => a.distance - b.distance)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    thirst: human.thirst ?? HYDRATION.initialThirst,
+    waterKnowledge: { fresh_water: { ...waterKnowledge.fresh_water }, salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health,
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
@@ -72,7 +89,7 @@ export function perceive(world: World, human: Human): AgentPerception {
   }
 }
 
-function reinforced(brain: AgentBrain, previous: Knowledge, experience: Experience): Knowledge {
+function reinforced(brain: AgentBrain, previous: Readonly<Knowledge>, experience: Experience): Knowledge {
   const result = brain.learn({ ...previous }, experience)
   if (!result || !Number.isFinite(result.value) || !Number.isFinite(result.confidence)) return { ...previous }
   return {
@@ -81,36 +98,80 @@ function reinforced(brain: AgentBrain, previous: Knowledge, experience: Experien
   }
 }
 
-function learn(world: World, human: Human, experience: EntityExperience, brain: AgentBrain, emit?: WorldEventSink): void {
-  const { kind, deltaHealth, deltaHunger, position: { x, y } } = experience
-  const previous = human.knowledge[kind]
-  human.knowledge[kind] = reinforced(brain, previous, experience)
-  if (previous.confidence === 0 && human.knowledge[kind].confidence > 0) {
+function learn(world: World, human: Human, experience: EntityExperience | WaterExperience, brain: AgentBrain, emit?: WorldEventSink): void {
+  const { kind, deltaHealth, deltaHunger } = experience
+  const previous = readKnowledge(human, kind)
+  const next = reinforced(brain, previous, experience)
+  writeKnowledge(human, kind, next)
+  if (previous.confidence === 0 && next.confidence > 0) {
     emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
   }
-  if (deltaHealth < 0 || deltaHunger < 0) {
+  if (deltaHealth < 0) {
+    human.nextDecisionAt = 0
+    emit?.({ kind: 'danger', from: { x: human.x, y: human.y }, humanId: human.id })
+  }
+  if (experience.action === 'drink') {
+    // A drink can be refused in place. Only remember the walkable bank where it helped.
+    if (experience.deltaThirst < 0) {
+      remember(human, { x: human.x, y: human.y, timestamp: world.elapsedSeconds, kind: 'water',
+        strength: -experience.deltaThirst / HYDRATION.freshRelief })
+    }
+  } else if (deltaHealth < 0 || deltaHunger < 0) {
     const hurt = deltaHealth < 0
     remember(human, {
-      x, y, timestamp: world.elapsedSeconds, kind: hurt ? 'danger' : 'food',
+      ...experience.position, timestamp: world.elapsedSeconds, kind: hurt ? 'danger' : 'food',
       strength: Math.min(1, (hurt ? -deltaHealth : -deltaHunger) / 35),
     })
-    if (hurt) {
-      human.nextDecisionAt = 0
-      emit?.({ kind: 'danger', from: { x: human.x, y: human.y }, humanId: human.id })
-    }
   }
 }
 
-const nouns: Record<KnowledgeKind, string> = {
+const nouns: Record<LearningKind, string> = {
   berry_safe: 'une baie ambrée', berry_toxic: 'une baie pourpre',
   prey: 'une proie', predator: 'un loup', human: 'un autre humain',
+  fresh_water: 'l’eau douce', salt_water: 'l’eau salée',
 }
 
 function amount(value: number): string {
   return Number(value.toFixed(1)).toLocaleString('fr-FR')
 }
 
-function findVisibleTarget(world: World, human: Human, targetId: string, mustReach = false): LocalEntity | undefined {
+function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, emit?: WorldEventSink): void {
+  const priorThirst = human.thirst ?? HYDRATION.initialThirst
+  const priorHealth = human.health
+  if (site.kind === 'fresh_water') {
+    human.thirst = Math.max(0, priorThirst - HYDRATION.freshRelief)
+  } else {
+    const load = priorThirst + HYDRATION.saltLoad
+    human.thirst = Math.min(100, load)
+    const excess = Math.max(0, load - 100)
+    human.health = Math.max(0, priorHealth - excess * HYDRATION.saltOverflowDamagePerPoint)
+  }
+
+  const deltaThirst = human.thirst - priorThirst
+  const deltaHealth = human.health - priorHealth
+  learn(world, human, {
+    action: 'drink', kind: site.kind, position: { x: site.x, y: site.y }, deltaThirst, deltaHealth, deltaHunger: 0,
+  }, brain, emit)
+  const effect: string[] = []
+  if (deltaThirst < 0) effect.push(`sa soif a diminué de ${amount(-deltaThirst)}`)
+  if (deltaThirst > 0) effect.push(`sa soif a augmenté de ${amount(deltaThirst)}`)
+  if (deltaHealth < 0) effect.push(`sa santé a baissé de ${amount(-deltaHealth)}`)
+  const source = site.kind === 'fresh_water' ? 'douce' : 'salée'
+  logHuman(human, `A bu de l’eau ${source}${effect.length ? `, ${effect.join(' et ')}` : ''}.`)
+  human.activity = 'acting'
+}
+
+function findVisibleTarget(world: World, human: Human, targetId: string, mustReach = false): LocalEntity | DrinkSite | undefined {
+  if (typeof targetId !== 'string') return
+  if (targetId.startsWith('water:')) {
+    const radius = mustReach ? HYDRATION.drinkRadius : SIGHT_RADIUS
+    return nearbyDrinkSites(world, human, radius).find(site => {
+      if (drinkSiteId(site) !== targetId || Math.hypot(site.x - human.x, site.y - human.y) > radius) return false
+      const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
+      return site.kind === 'fresh_water' ? Boolean(tile.freshwater) :
+        !tile.freshwater && (tile.biome === 'shallow_water' || tile.biome === 'deep_water')
+    })
+  }
   const target = world.resources.find(entity => entity.id === targetId) ??
     world.animals.find(entity => entity.id === targetId) ?? world.humans.find(entity => entity.id === targetId)
   if (!target) return
@@ -157,6 +218,10 @@ export function applyDecision(
   if (decision?.type !== 'interact') return
   const target = findVisibleTarget(world, human, decision.targetId, true)
   if (!target) return
+  if (!('id' in target)) {
+    drink(world, human, target, brain, emit)
+    return
+  }
   const beforeHealth = human.health
   const beforeHunger = human.hunger
   const position = { x: target.x, y: target.y }

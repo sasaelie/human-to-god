@@ -1,6 +1,7 @@
 import type { World } from '../types/simulation'
 import type { MapBounds } from './camera'
 import { EntityIllustrations } from './entityIllustration'
+import { createFreshwaterIllustration } from './freshwaterIllustration'
 import { createLandscapeSymbols } from './landscapeSymbols'
 import { terrainContour } from './terrainContours'
 import { createTerrainIllustration } from './terrainIllustration'
@@ -56,6 +57,8 @@ export class CanvasRenderer {
   private readonly depths: { path: Path2D; color: string }[]
   private readonly paintTerrain: (ctx: Ink) => void
   private readonly paintSymbols: ReturnType<typeof createLandscapeSymbols>
+  private paintWater?: ReturnType<typeof createFreshwaterIllustration>
+  private waterVersion = -1
   private readonly surface = document.createElement('canvas')
   private cache?: {
     left: number
@@ -88,7 +91,7 @@ export class CanvasRenderer {
     this.paintSymbols = createLandscapeSymbols(world)
   }
 
-  private paintBackground(ctx: Ink, bounds: MapBounds, relief: boolean): void {
+  private paintBackground(ctx: Ink, bounds: MapBounds, relief: boolean, scale: number): void {
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
     ocean(ctx, bounds, this.world)
@@ -111,6 +114,7 @@ export class CanvasRenderer {
     ctx.strokeStyle = '#ebdbb3'
     ctx.lineWidth = 0.20
     ctx.stroke(this.coast)
+    this.paintWater?.(ctx, scale)
   }
 
   /** Cache a screen-sized patch at the actual output resolution, including a small pan margin. */
@@ -118,6 +122,12 @@ export class CanvasRenderer {
     const { width, height } = ctx.canvas
     const { a: scaleX, d: scaleY, e, f } = ctx.getTransform()
     if (!width || !height || scaleX <= 0 || scaleY <= 0) return
+    const version = this.world.hydrologyVersion ?? 0
+    if (version !== this.waterVersion) {
+      this.paintWater = createFreshwaterIllustration(this.world)
+      this.waterVersion = version
+      this.cache = undefined
+    }
     const x = Math.round(-e)
     const y = Math.round(-f)
     const padX = Math.min(80, Math.floor(width * 0.06))
@@ -138,7 +148,7 @@ export class CanvasRenderer {
       this.paintBackground(background, {
         left: left / scaleX, top: top / scaleY,
         right: (left + w) / scaleX, bottom: (top + h) / scaleY,
-      }, layers.relief)
+      }, layers.relief, scale)
       cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief }
     }
 

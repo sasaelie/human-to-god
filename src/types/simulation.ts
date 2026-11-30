@@ -12,7 +12,11 @@ export interface Island extends Position {
   name: string
 }
 
+export type FreshwaterFeature = 'spring' | 'lake' | 'river'
+export type WaterKind = 'fresh_water' | 'salt_water'
+
 export interface Tile {
+  freshwater?: FreshwaterFeature
   biome: Biome
   /** Signed relief from -1 (ocean floor) through 0 (shoreline) to 1 (summit). */
   elevation: number
@@ -37,7 +41,7 @@ export interface Knowledge {
 }
 
 export interface SpatialMemory extends Position {
-  kind: 'food' | 'danger'
+  kind: 'food' | 'danger' | 'water'
   timestamp: number
   strength: number
 }
@@ -52,6 +56,8 @@ export interface Human extends Entity {
   age: number
   health: number
   hunger: number
+  thirst?: number
+  waterKnowledge?: Record<WaterKind, Knowledge>
   energy: number
   dna: DNA
   generation: number
@@ -95,6 +101,7 @@ export type GodPower =
   | 'spawn_prey'
   | 'spawn_predator'
   | 'spawn_food'
+  | 'spawn_spring'
   | 'smite'
   | 'teach'
 
@@ -122,6 +129,8 @@ export interface World {
   height: number
   /** Row-major terrain, addressed as tiles[y * width + x]. */
   tiles: Tile[]
+  /** Incremented after an edit to inland water on this terrain. */
+  hydrologyVersion?: number
   islands: Island[]
   humans: Human[]
   animals: Animal[]
@@ -143,4 +152,5 @@ export interface WorldStats {
   meanDNA: DNA | null
   /** Number of living humans with nonzero confidence about each kind. */
   knowledgeHolders: Record<KnowledgeKind, number>
+  waterHolders?: Record<WaterKind, number>
 }

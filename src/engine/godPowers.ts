@@ -1,5 +1,6 @@
 import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
+import { addSpring } from './hydrology'
 import { createFounder } from './mapGenerator'
 
 export type MapPower = Exclude<GodPower, 'teach'>
@@ -108,6 +109,12 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
   if (tile?.island !== 'main' || tile.biome === 'deep_water' || tile.biome === 'shallow_water') {
     return { ok: false, message: 'Touchez la terre ferme de l’île principale.' }
   }
+  if (command.power === 'spawn_spring') {
+    return addSpring(world, command.point)
+      ? { ok: true, message: 'Une source d’eau douce jaillit.' }
+      : { ok: false, message: 'Choisissez un terrain sans eau sur l’île principale.' }
+  }
+  if (tile.freshwater) return { ok: false, message: 'Touchez un terrain sec de l’île principale.' }
   if (command.power === 'spawn_human') {
     const serial = nextSerial(world.humans, 'human-', world.nextHumanId)
     const human = createFounder(`human-${serial}`, founderNames[(serial - 1) % founderNames.length], { x, y }, random)

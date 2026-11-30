@@ -1,8 +1,10 @@
-import { ChartNoAxesCombined, CircleHelp, FolderOpen, Pause, Sparkles, UsersRound } from 'lucide-react'
+import { ChartNoAxesCombined, CircleHelp, CloudRain, CloudSnow, FolderOpen, Pause, Sparkles, Sun, UsersRound } from 'lucide-react'
+import type { Climate } from '../engine/climate'
 import type { SimulationSpeed } from '../types/simulation'
 import './god-controls.css'
 
 interface TopBarProps {
+  climate: Climate
   speed: SimulationSpeed
   population: number
   showSignals: boolean
@@ -15,11 +17,21 @@ interface TopBarProps {
 }
 
 const speeds = [0, 1, 3, 10] as const satisfies readonly SimulationSpeed[]
+const seasons = { spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver' } as const
+const weather = {
+  clear: { name: 'Ciel clair', icon: Sun },
+  rain: { name: 'Pluie', icon: CloudRain },
+  snow: { name: 'Neige', icon: CloudSnow },
+} as const
+const degrees = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 export function TopBar({
-  speed, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, hasSaveError = false,
+  climate, speed, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, hasSaveError = false,
 }: TopBarProps) {
   const gameLabel = hasSaveError ? 'Gérer la partie — problème de sauvegarde' : 'Gérer la partie'
+  const { name: sky, icon: WeatherIcon } = weather[climate.weather]
+  const season = seasons[climate.season]
+  const temperature = degrees.format(climate.temperature || 0)
   return (
     <header className="atlas-header god-header">
       <div className="god-header__identity">
@@ -27,7 +39,13 @@ export function TopBar({
           <img src="/atlas.svg" alt="" width="44" height="44" />
           <div>
             <div className="wordmark">Human to God</div>
-            <div className="brand-subtitle">À l’aube de l’humanité</div>
+            <div className="god-climate" data-weather={climate.weather}
+              title={`${season} · ${sky} · ${temperature} °C`}>
+              <span>{season}</span>
+              <WeatherIcon size={14} aria-hidden="true" />
+              <span className="god-climate__sky">{sky}</span>
+              <span className="god-climate__temp">{temperature} °C</span>
+            </div>
           </div>
         </div>
         <span className="god-population" title="Population humaine">

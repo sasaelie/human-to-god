@@ -2,10 +2,12 @@ import {
   forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef,
 } from 'react'
 import type { IslandId, Position, World, WorldEvent } from '../types/simulation'
+import { climateAt, type Climate } from '../engine/climate'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
 import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
 import { drawKeyboardTarget, drawSelection, MapEffects } from '../renderer/mapEffects'
+import { drawWeather } from '../renderer/weatherIllustration'
 
 export type { MapHit } from '../renderer/entityIllustration'
 
@@ -58,7 +60,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
-  const controls = useRef<Omit<GameCanvasHandle, 'focusMap' | 'refreshEntities'> | null>(null)
+  const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
   const current = useRef({ layers, selectedId, showSignals, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
@@ -71,9 +73,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
 
   useImperativeHandle(ref, () => ({
     focusMap: () => canvasRef.current?.focus({ preventScroll: true }),
-    refreshEntities: () => {
-      if (current.current.layers.entities) invalidate.current?.()
-    },
+    refreshEntities: () => controls.current?.refreshEntities(),
     showEvent: (event) => controls.current?.showEvent(event),
     zoomIn: () => controls.current?.zoomIn(),
     zoomOut: () => controls.current?.zoomOut(),
@@ -92,6 +92,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let lastView: MapView | undefined
     let labelsVisible: boolean | undefined
     let resolutionQuery: MediaQueryList | undefined
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let lastWeather: Climate['weather'] | undefined
+    let drawnWaterVersion: number | undefined
 
     function redraw(now: number): void {
       frame = 0
@@ -105,6 +108,14 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       ctx.save()
       const { layers, selectedId, showSignals } = current.current
       renderer.draw(ctx, layers, view.scale)
+      drawnWaterVersion = world.hydrologyVersion ?? 0
+      lastWeather = climateAt(world.seed, world.elapsedSeconds).weather
+      if (lastWeather !== 'clear') {
+        ctx.save()
+        ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
+        drawWeather(ctx, view, lastWeather, world.seed, world.elapsedSeconds, motionPreference.matches)
+        ctx.restore()
+      }
       if (layers.entities && selectedId) {
         const human = world.humans.find(person => person.id === selectedId && person.health > 0)
         if (human) drawSelection(ctx, human, view.scale)
@@ -171,6 +182,14 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     }
 
     controls.current = {
+      refreshEntities() {
+        if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0)) {
+          schedule()
+          return
+        }
+        const { weather } = climateAt(world.seed, world.elapsedSeconds)
+        if (weather !== lastWeather || (weather !== 'clear' && !motionPreference.matches)) schedule()
+      },
       showEvent(event) {
         if (event.kind !== 'lightning' && !(current.current.showSignals && current.current.layers.entities)) return
         effects.add(event, performance.now())
@@ -188,10 +207,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       current.current.onTap?.(point, radius, hit)
     })
     window.addEventListener('resize', resize)
+    motionPreference.addEventListener('change', schedule)
     watchResolution()
     return () => {
       resolutionQuery?.removeEventListener('change', watchResolution)
       window.removeEventListener('resize', resize)
+      motionPreference.removeEventListener('change', schedule)
       unbind()
       observer.disconnect()
       window.cancelAnimationFrame(frame)

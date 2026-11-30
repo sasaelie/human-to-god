@@ -23,9 +23,17 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 | `prey` | Le lapin ou le cerf broute et fuit à l’approche d’une autre entité. Une chasse réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
 | `predator` | Le loup patrouille et chasse les proies et les humains à proximité. Sa morsure coûte 25 points de santé. |
 
+## Eaux intérieures et saisons
+
+À la création de l’archipel, le relief de l’île principale détermine les eaux intérieures. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Les anciennes parties reçoivent ces eaux à la reprise et conservent leurs habitants et leurs acquis.
+
+Le printemps, l’été, l’automne et l’hiver suivent l’horloge de l’île. Température et humidité déterminent le temps clair, la pluie ou la neige. Une année correspond à une année de vieillissement humain. La pause fige le climat. L’accélération et le rattrapage hors ligne suivent le même calendrier.
+
+La faune réagit à son environnement par espèce. Lapins et cerfs broutent et fuient les menaces proches. Les loups patrouillent, poursuivent une cible et mordent à portée. L’apprentissage individuel et la transmission culturelle concernent les humains.
+
 ## Physiologie et génétique
 
-Les jauges de faim, d’énergie, de santé et d’âge s’inscrivent sur une échelle de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge progresse continuellement jusqu’à la mort naturelle à l’âge limite.
+Les jauges de faim, de soif, d’énergie, de santé et d’âge s’inscrivent sur une échelle de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. La soif augmente avec le temps, plus vite par temps chaud. À son maximum, la déshydratation atteint la santé. Boire de l’eau douce étanche la soif, boire de l’eau de mer l’aggrave. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge progresse continuellement jusqu’à la mort naturelle à l’âge limite.
 
 | Trait d’ADN | Effet |
 | --- | --- |
@@ -41,10 +49,10 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 
 `LocalLearningBrain` implémente `AgentBrain`.
 
-- **Connaissances.** Pour chacun des types `berry_safe`, `berry_toxic`, `prey`, `predator` et `human`, `knowledge` contient une valeur entre −1 (très dangereux) et +1 (très bénéfique) et une confiance entre 0 et 1. Les deux valent 0 à la naissance.
+- **Connaissances.** Pour chacun des types `berry_safe`, `berry_toxic`, `prey`, `predator` et `human`, `knowledge` contient une valeur entre −1 (très dangereux) et +1 (très bénéfique) et une confiance entre 0 et 1. Les deux valent 0 à la naissance. Les deux savoirs sur l’eau, douce et salée, suivent la même règle dans `waterKnowledge`.
 - **Décision.** Le cerveau emploie une stratégie epsilon-greedy modulée par `curiosity` et `caution`. Une faible confiance favorise les essais. Un savoir établi guide l’exploitation des ressources bénéfiques ou l’évitement des dangers connus.
-- **Renforcement.** Après une interaction, la récompense tient compte des variations de santé et de faim. Une perte de santé pénalise l’expérience, une baisse de faim la valorise. L’expérience met à jour la valeur du type rencontré et augmente la confiance.
-- **Mémoire spatiale.** `spatialMemory` conserve au plus douze souvenirs, avec oubli progressif. Un souvenir comporte `kind` (`food` ou `danger`), `x`, `y`, `timestamp` et `strength`.
+- **Renforcement.** Après une interaction, la récompense tient compte des variations de santé, de faim ou, pour une boisson, de soif. Une perte de santé pénalise l’expérience, une baisse de faim la valorise. L’expérience met à jour la valeur du type rencontré et augmente la confiance.
+- **Mémoire spatiale.** `spatialMemory` conserve au plus douze souvenirs, avec oubli progressif. Un souvenir comporte `kind` (`food`, `water` ou `danger`), `x`, `y`, `timestamp` et `strength`.
 - **Culture.** Lors d’une rencontre à courte distance, un tirage lié à la sociabilité peut transférer une connaissance ou un souvenir spatial de l’individu le plus confiant vers l’autre. La confiance transmise subit une légère atténuation.
 - **Journal.** `logs` conserve les dix dernières découvertes et décisions en français. Le journal peut ainsi indiquer « A goûté une baie pourpre et perdu 30 points de santé » et « A appris de Kael que les loups sont dangereux ».
 
@@ -57,6 +65,7 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 | `spawn_prey` | Fait apparaître une proie. |
 | `spawn_predator` | Fait apparaître un prédateur. |
 | `spawn_food` | Fait pousser des baies comestibles. |
+| `spawn_spring` | Fait jaillir une source d’eau douce sur une case sèche de l’île principale, y compris en pause. |
 | `smite` | Élimine par la foudre l’entité ciblée, y compris une ressource. |
 | `teach` | Depuis l’inspecteur, révèle à l’humain sélectionné la valeur d’un type parmi `berry_safe`, `berry_toxic`, `prey` et `predator`, avec une confiance de 1. |
 

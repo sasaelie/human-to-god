@@ -1,7 +1,9 @@
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
+import { isWaterKind } from './waterKnowledge'
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
+const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
 const distance = (a: Readonly<Position>, b: Readonly<Position>) => Math.hypot(a.x - b.x, a.y - b.y)
 type MoveReason = Extract<AgentDecision, { type: 'move' }>['reason']
 
@@ -55,6 +57,8 @@ function flee(view: AgentPerception): AgentDecision | undefined {
     }
   }
   for (const entity of view.nearby) {
+    // A bad drink can be refused without leaving the shore.
+    if (isWaterKind(entity.kind)) continue
     const knowledge = view.knowledge[entity.kind]
     assess(entity, -knowledge.value * knowledge.confidence, entity.id)
   }
@@ -74,9 +78,10 @@ function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecis
 
 export class LocalLearningBrain implements AgentBrain {
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
-    // Use the observed changes alone. Hunger relief and health loss have opposite signs.
+    // Benefits and costs come from the individual's observed changes.
+    const thirstRelief = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
     const outcome = experience.action === 'rest' ? experience.deltaEnergy
-      : experience.deltaHealth / 30 - experience.deltaHunger / 60
+      : experience.deltaHealth / 30 - experience.deltaHunger / 60 + thirstRelief
     const reward = Math.max(-1, Math.min(1, outcome))
     const rate = 1 / (1 + 2 * previous.confidence)
     return {
@@ -91,6 +96,7 @@ export class LocalLearningBrain implements AgentBrain {
 
     const { curiosity, caution } = view.dna
     const appetite = clamp01((view.hunger - 8) / 72)
+    const thirst = clamp01(((view.thirst ?? 0) - 8) / 72)
     const epoch = Math.floor(view.time / 7)
     const possibilities: { target: PerceivedEntity; weight: number }[] = []
     let curiosityWeight = 0
@@ -98,22 +104,25 @@ export class LocalLearningBrain implements AgentBrain {
     let target: PerceivedEntity | undefined
     let ties = 0
     for (const entity of view.nearby) {
-      const { value, confidence } = view.knowledge[entity.kind]
+      const { kind } = entity
+      const water = isWaterKind(kind)
+      const { value, confidence } = water ? view.waterKnowledge?.[kind] ?? unknown : view.knowledge[kind]
+      const need = water ? thirst : appetite
       const evidence = value * confidence
-      if (evidence < -0.08 / (0.7 + caution)) continue
+      if (evidence < (water ? 0 : -0.08 / (0.7 + caution))) continue
       const proximity = entity.inReach ? 1 : 1 / (1 + distance(view, entity) * 0.10)
       // Temporarily lose interest in uneventful encounters, leaving time to travel elsewhere.
       const interested = epoch === 0 || preference(view.id + '/' + entity.id, epoch) > 0.3
       const novelty = interested ? (1 - confidence) ** 3 : 0
-      // An initially neutral trial (for example at satiety) can be revisited when hungry.
-      const retry = interested ? 0.05 * appetite * confidence * (1 - Math.abs(value)) : 0
+      // An initially neutral trial can be revisited when the relevant need increases.
+      const retry = interested ? 0.05 * need * confidence * (1 - Math.abs(value)) : 0
       const weight = (novelty + retry) * proximity
       if (weight > 0.02) {
         possibilities.push({ target: entity, weight })
         curiosityWeight += weight
       }
       const bonus = novelty * (0.22 + 0.30 * curiosity) * (1 - 0.4 * caution)
-      const score = (1.25 * Math.max(0, evidence) * appetite + bonus) * proximity
+      const score = (1.25 * Math.max(0, evidence) * need + bonus) * proximity
       if (score > bestScore) {
         bestScore = score
         target = entity
@@ -140,10 +149,11 @@ export class LocalLearningBrain implements AgentBrain {
 
     let recalled: Readonly<Position> | undefined
     for (const place of view.spatialMemory) {
-      if (place.kind !== 'food') continue
+      if (place.kind === 'danger') continue
       const range = distance(view, place)
       if (range < 2.5) continue
-      const score = 0.72 * place.strength * appetite / (1 + range * 0.045)
+      const need = place.kind === 'water' ? thirst : appetite
+      const score = 0.72 * place.strength * need / (1 + range * 0.045)
       if (score > bestScore) {
         bestScore = score
         recalled = place

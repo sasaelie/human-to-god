@@ -1,0 +1,214 @@
+import type { Position, Tile, WaterKind, World } from '../types/simulation'
+import { traversableFraction } from './terrainMovement'
+
+const offsets = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const
+const ocean = (tile: Tile) => tile.biome === 'shallow_water' || tile.biome === 'deep_water'
+const mainLand = (tile: Tile) => tile.island === 'main' && !ocean(tile)
+const walkable = (tile: Tile) => tile.biome !== 'deep_water' && tile.freshwater !== 'lake'
+
+function variation(index: number, seed: number): number {
+  let value = Math.imul(index ^ seed, 0x85ebca6b)
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35)
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296
+}
+
+function growLake(world: World, courses: number[][], canonical: (index: number) => number): void {
+  const { width, height, tiles, seed } = world
+  const occupied = new Set<number>()
+  for (const group of [world.humans, world.animals, world.resources]) {
+    for (const entity of group) occupied.add(Math.floor(entity.y) * width + Math.floor(entity.x))
+  }
+  // Widen a gently sloping reach of a stream. Prefer enough open ground on each bank.
+  let best = -Infinity
+  let centre = -1
+  let downstream = -1
+  for (const course of courses) {
+    for (let i = 3; i < course.length - 4; i++) {
+      const cell = course[i]
+      if (occupied.has(cell) || tiles[cell].freshwater === 'spring') continue
+      const slope = tiles[course[i - 1]].elevation - tiles[course[i + 1]].elevation
+      let crowding = 0
+      const x = cell % width, y = Math.floor(cell / width)
+      for (let ny = Math.max(0, y - 3); ny <= Math.min(height - 1, y + 3); ny++) {
+        for (let nx = Math.max(0, x - 3); nx <= Math.min(width - 1, x + 3); nx++) {
+          if (occupied.has(ny * width + nx)) crowding += Math.max(0, 16 - ((nx - x) ** 2 + (ny - y) ** 2))
+        }
+      }
+      const score = -Math.abs(i / course.length - 0.57) - slope * 4 - crowding * 0.06
+      if (score > best) { best = score; centre = cell; downstream = course[i + 1] }
+    }
+  }
+  if (centre < 0) return
+  const cx = centre % width, cy = Math.floor(centre / width)
+  const dx = downstream % width - cx, dy = Math.floor(downstream / width) - cy
+  const length = Math.hypot(dx, dy)
+  const ux = dx / length, uy = dy / length
+  const phase = variation(canonical(centre), seed ^ 0x19bf3e21) * Math.PI * 2
+  const waterline = tiles[centre].elevation + 0.052
+  const queue = [centre]
+  const visited = new Set(queue)
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i], x = cell % width, y = Math.floor(cell / width)
+    if (!mainLand(tiles[cell]) || occupied.has(cell) || tiles[cell].freshwater === 'spring' ||
+        tiles[cell].elevation > waterline) continue
+    const along = ((x - cx) * ux + (y - cy) * uy) / 4.7
+    const across = ((y - cy) * ux - (x - cx) * uy) * (width < height ? -1 : 1) / 2.8
+    if (Math.hypot(along, across) > 1 + 0.13 * Math.sin(3 * Math.atan2(across, along) + phase)) continue
+    tiles[cell] = { ...tiles[cell], freshwater: 'lake' }
+    // Four-way flooding avoids isolated pools beyond an occupied cell or a ridge.
+    for (let d = 0; d < offsets.length; d += 2) {
+      const nx = x + offsets[d][0], ny = y + offsets[d][1], next = ny * width + nx
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height || visited.has(next)) continue
+      visited.add(next)
+      queue.push(next)
+    }
+  }
+}
+
+/** Reconstruct the original watershed for legacy worlds without consuming simulation randomness. */
+export function initializeHydrology(world: World): void {
+  if (world.hydrologyVersion !== undefined) return
+  world.hydrologyVersion = 1
+  const { width, height, tiles, seed } = world
+  const land: number[] = []
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i].freshwater) return
+    if (mainLand(tiles[i])) land.push(i)
+  }
+  if (land.length < 64) return
+
+  // Canonical axes give a portrait world the identical transposed watershed.
+  const portrait = width < height
+  const canonical = (cell: number) => portrait ? (cell % width) * height + Math.floor(cell / width) : cell
+  land.sort((a, b) => tiles[a].elevation - tiles[b].elevation || canonical(a) - canonical(b))
+  const outlet = -1, closed = -2
+  const flow = new Int32Array(tiles.length).fill(closed)
+  const run = new Uint32Array(tiles.length)
+  // Only accept a downhill neighbour already proven to drain to the sea. This avoids
+  // both cycles and channels that disappear into a noise-induced local minimum.
+  for (const cell of land) {
+    const x = cell % width, y = Math.floor(cell / width)
+    let steepest = 0
+    for (const [a, b] of offsets) {
+      const nx = x + (portrait ? b : a), ny = y + (portrait ? a : b)
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue
+      const next = ny * width + nx
+      if (ocean(tiles[next])) { flow[cell] = outlet; run[cell] = 1; break }
+      if (flow[next] === closed) continue
+      const slope = (tiles[cell].elevation - tiles[next].elevation) * (a && b ? Math.SQRT1_2 : 1)
+      if (slope > steepest) {
+        steepest = slope
+        flow[cell] = next
+        run[cell] = 1 + run[next]
+      }
+    }
+  }
+
+  const courses: number[][] = []
+  for (let n = 0; n < 2; n++) {
+    let spring = -1, best = -Infinity
+    const first = courses[0]?.[0]
+    for (const cell of land) {
+      if (run[cell] < 9 || tiles[cell].freshwater) continue
+      const separation = first === undefined ? 0
+        : Math.hypot(cell % width - first % width, Math.floor(cell / width) - Math.floor(first / width))
+      if (first !== undefined && separation < 12) continue
+      const score = Math.min(60, run[cell]) + 13 * tiles[cell].elevation + Math.min(50, separation) * 0.65
+        + 7 * variation(canonical(cell), seed ^ 0xc41d70a1)
+      if (score > best) { best = score; spring = cell }
+    }
+    if (spring < 0) break
+    const course: number[] = []
+    for (let cell = spring; cell !== outlet; cell = flow[cell]) {
+      course.push(cell)
+      if (!tiles[cell].freshwater) tiles[cell] = { ...tiles[cell], freshwater: cell === spring ? 'spring' : 'river' }
+    }
+    courses.push(course)
+  }
+  growLake(world, courses, canonical)
+}
+
+export function addSpring(world: World, point: Position): boolean {
+  const x = Math.floor(point.x), y = Math.floor(point.y)
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= world.width || y >= world.height) return false
+  const index = y * world.width + x
+  if (!mainLand(world.tiles[index]) || world.tiles[index].freshwater) return false
+  const previous = world.hydrologyVersion
+  world.tiles[index] = { ...world.tiles[index], freshwater: 'spring' }
+  world.hydrologyVersion = (previous ?? 0) + 1
+  const cached = indexes.get(world)
+  if (cached && cached.version === previous && cached.tiles === world.tiles) {
+    cached.bins[binAt(cached.cols, x, y)].push({ kind: 'fresh_water', x: x + 0.5, y: y + 0.5 })
+    cached.version = world.hydrologyVersion
+  }
+  return true
+}
+
+export interface DrinkSite extends Position { kind: WaterKind }
+const span = 8
+const binAt = (cols: number, x: number, y: number) => Math.floor(y / span) * cols + Math.floor(x / span)
+interface WaterIndex {
+  tiles: Tile[]
+  version: number | undefined
+  cols: number
+  rows: number
+  bins: DrinkSite[][]
+}
+const indexes = new WeakMap<World, WaterIndex>()
+
+function indexFor(world: World): WaterIndex {
+  const known = indexes.get(world)
+  if (known && known.tiles === world.tiles && known.version === world.hydrologyVersion) return known
+  const { width, height, tiles } = world
+  const cols = Math.ceil(width / span), rows = Math.ceil(height / span)
+  const bins: DrinkSite[][] = Array.from({ length: cols * rows }, () => [])
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i], x = i % width, y = Math.floor(i / width)
+    if (!tile.freshwater && !ocean(tile)) continue
+    if (tile.biome === 'deep_water') {
+      const hasBank = (x > 0 && walkable(tiles[i - 1])) || (x + 1 < width && walkable(tiles[i + 1])) ||
+        (y > 0 && walkable(tiles[i - width])) || (y + 1 < height && walkable(tiles[i + width]))
+      if (!hasBank) continue
+    }
+    bins[binAt(cols, x, y)].push({ kind: tile.freshwater ? 'fresh_water' : 'salt_water', x: x + 0.5, y: y + 0.5 })
+  }
+  const index = { tiles, version: world.hydrologyVersion, cols, rows, bins }
+  indexes.set(world, index)
+  return index
+}
+
+/** Each result locates an actual water tile. Impassable water is observed from its near bank. */
+export function nearbyDrinkSites(world: World, position: Position, radius: number): DrinkSite[] {
+  if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
+      position.x < 0 || position.x >= world.width || position.y < 0 || position.y >= world.height) return []
+  const index = indexFor(world)
+  const minX = Math.max(0, Math.floor((position.x - radius) / span))
+  const maxX = Math.min(index.cols - 1, Math.floor((position.x + radius) / span))
+  const minY = Math.max(0, Math.floor((position.y - radius) / span))
+  const maxY = Math.min(index.rows - 1, Math.floor((position.y + radius) / span))
+  const nearest = { fresh_water: radius ** 2, salt_water: radius ** 2 }
+  let fresh: DrinkSite | undefined, salt: DrinkSite | undefined
+  for (let by = minY; by <= maxY; by++) {
+    for (let bx = minX; bx <= maxX; bx++) {
+      for (const site of index.bins[by * index.cols + bx]) {
+        const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy
+        if (squared > nearest[site.kind]) continue
+        let destination: Position = site
+        const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
+        if (!walkable(tile)) {
+          // Stop the visibility ray on land just before it first enters this water tile.
+          const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
+          destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
+        }
+        if (traversableFraction(world, position, destination, walkable) !== 1) continue
+        nearest[site.kind] = squared
+        if (site.kind === 'fresh_water') fresh = site
+        else salt = site
+      }
+    }
+  }
+  const sites: DrinkSite[] = []
+  if (fresh) sites.push({ ...fresh })
+  if (salt) sites.push({ ...salt })
+  return sites
+}

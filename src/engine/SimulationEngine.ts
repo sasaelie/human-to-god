@@ -1,6 +1,7 @@
 import type { DNA, KnowledgeKind, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
+import { waterKinds } from './brain/waterKnowledge'
 import { LocalLearningBrain } from './brain/LocalLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
@@ -96,10 +97,14 @@ export class SimulationEngine {
     const { humans, animals, resources, maxGeneration } = this.world
     const totals: DNA = { speed: 0, curiosity: 0, caution: 0, strength: 0, sociability: 0 }
     const knowledgeHolders = { berry_safe: 0, berry_toxic: 0, prey: 0, predator: 0, human: 0 }
+    const waterHolders = { fresh_water: 0, salt_water: 0 }
     let population = 0
     for (const human of humans) {
       if (human.health <= 0) continue
       population++
+      for (const kind of waterKinds) {
+        if ((human.waterKnowledge?.[kind].confidence ?? 0) > 0) waterHolders[kind]++
+      }
       for (const trait of traits) totals[trait] += human.dna[trait]
       for (const kind of knowledgeKinds) {
         if (human.knowledge[kind].confidence > 0) knowledgeHolders[kind]++
@@ -117,6 +122,7 @@ export class SimulationEngine {
       maxGeneration,
       meanDNA: population ? totals : null,
       knowledgeHolders,
+      waterHolders,
     }
   }
 }
