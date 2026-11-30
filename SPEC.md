@@ -85,7 +85,7 @@ Les badges sur la carte durent 1,5 seconde et peuvent être masqués. Une décou
 
 ## Architecture cible
 
-Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. La sauvegarde automatique a lieu toutes les 30 secondes, avec sauvegarde manuelle et remise à zéro.
+Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. La partie est enregistrée dans IndexedDB toutes les 30 secondes de temps réel au premier plan. Une écriture est aussi demandée lorsque la page est masquée. Le menu **Gérer la partie** permet de sauvegarder immédiatement ou de confirmer une nouvelle partie. La reprise restaure les êtres vivants, leurs savoirs et souvenirs, la carte, les ressources, le hasard et l’horloge, y compris la pause. Le temps passé avec le jeu fermé ne fait pas avancer la simulation.
 
 ```text
 SPEC.md
@@ -129,11 +129,11 @@ src/
 
 ## Faisabilité technique
 
-La séparation entre les données du monde, leur projection Canvas et l’interface React permet de faire avancer plusieurs ticks entre deux images. Cette propriété sera importante à ×10 sur mobile. Le terrain peut être dessiné une fois puis réutilisé pendant les déplacements de caméra. La fluidité de la simulation complète se mesurera sur appareil à l’étape 5.
+À ×10, le moteur avance par ticks fixes entre les images. Le rendu réutilise le terrain et les illustrations d’entités à la densité de pixels du zoom. Le banc Canvas logiciel en portrait (390 × 670, densité 3, caméra fixe, 60 humains, 33 animaux, 75 plants) mesure 7,31 ms de dessin par image en moyenne après optimisation, contre 34,18 ms auparavant. La mesure sur téléphone physique reste à effectuer.
 
 Pour éprouver la règle d’or, les tests de l’étape 3 pourront comparer le comportement du même humain avant et après une conséquence mesurée, avec les mêmes perceptions et des tirages contrôlés. Ils devront vérifier son choix d’action face au danger en plus des valeurs stockées dans sa mémoire.
 
-L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture afin de garder les trois îles lisibles sur téléphone. Une rotation ultérieure recadre le même monde. Pour reproduire la géographie et les positions initiales, utiliser par exemple `?seed=42091&layout=portrait` ou `?seed=42091&layout=landscape`.
+L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture afin de garder les trois îles lisibles sur téléphone. Une rotation ultérieure recadre le même monde. Pour reproduire la géographie et les positions initiales, utiliser par exemple `?seed=42091&layout=portrait` ou `?seed=42091&layout=landscape`. Chaque combinaison explicite de graine et d’orientation dispose de sa propre sauvegarde. Rouvrir le même lien reprend la partie. **Nouvelle partie** la ramène à ses conditions initiales si la graine et l’orientation sont fixées.
 
 ## Livraison par étapes
 

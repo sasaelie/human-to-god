@@ -1,4 +1,4 @@
-import type { Animal, Human, Position, World } from '../types/simulation'
+import type { Animal, Human, Position, Resource, World } from '../types/simulation'
 
 type Ink = CanvasRenderingContext2D
 const outlines = new Map<string, Path2D>()
@@ -167,34 +167,78 @@ export function pickIllustration(world: World, point: Position, scale: number): 
   return {}
 }
 
-export function drawEntities(ctx: Ink, world: World, scale: number): void {
-  const animalSize = animalUnit(scale)
-  const plantSize = plantUnit(scale)
-  ctx.save()
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  for (const plant of world.resources) {
+// Bounds include the full painted silhouette, stroke and cast shadow in drawing units.
+interface SpriteBox { left: number; top: number; width: number; height: number }
+const personBox: SpriteBox = { left: -8, top: -25, width: 16, height: 28 }
+const animalBox: SpriteBox = { left: -16, top: -25, width: 32, height: 29 }
+const plantBox: SpriteBox = { left: -9, top: -10, width: 18, height: 13 }
+const paintPlant = (ctx: Ink, plant: Resource) =>
+  shrub(ctx, plant.regrowthRemaining <= 0, plant.kind === 'berry_safe')
+
+/** Share an illustration between actors with the same appearance, independent of position and DNA. */
+export class EntityIllustrations {
+  private readonly sprites = new Map<string, HTMLCanvasElement>()
+  private density = 0
+
+  private stamp<T extends Position>(
+    ctx: Ink, entity: T, unit: number, box: SpriteBox, key: string, paint: (ink: Ink, entity: T) => void,
+  ): void {
+    let image = this.sprites.get(key)
+    if (!image && this.density <= 16) {
+      const sprite = document.createElement('canvas')
+      sprite.width = box.width * this.density
+      sprite.height = box.height * this.density
+      const ink = sprite.getContext('2d')
+      if (ink) {
+        ink.lineCap = 'round'
+        ink.lineJoin = 'round'
+        ink.setTransform(this.density, 0, 0, this.density, -box.left * this.density, -box.top * this.density)
+        paint(ink, entity)
+        this.sprites.set(key, sprite)
+        image = sprite
+      }
+    }
+    if (image) {
+      ctx.drawImage(image, entity.x + unit * box.left, entity.y + unit * box.top, box.width * unit, box.height * unit)
+    } else {
+      // Very large output scales are rare; keep their full vector detail without a large allocation.
+      ctx.save()
+      ctx.translate(entity.x, entity.y)
+      ctx.scale(unit, unit)
+      paint(ctx, entity)
+      ctx.restore()
+    }
+  }
+
+  draw(ctx: Ink, world: World, scale: number): void {
+    const animalSize = animalUnit(scale)
+    const plantSize = plantUnit(scale)
+    const largestUnit = Math.max(animalSize, plantSize, .14, .68 / scale)
+    const transform = ctx.getTransform()
+    const physicalSize = largestUnit * Math.max(transform.a, transform.d)
+    const density = Math.max(2, 2 ** Math.ceil(Math.log2(physicalSize)))
+    if (density !== this.density) {
+      this.sprites.clear()
+      this.density = density
+    }
     ctx.save()
-    ctx.translate(plant.x, plant.y)
-    ctx.scale(plantSize, plantSize)
-    shrub(ctx, plant.regrowthRemaining <= 0, plant.kind === 'berry_safe')
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    for (const plant of world.resources) {
+      const key = plant.regrowthRemaining > 0 ? 'empty-shrub' : plant.kind
+      this.stamp(ctx, plant, plantSize, plantBox, key, paintPlant)
+    }
+    for (const individual of world.animals) {
+      const facesLeft = individual.motion && Math.cos(individual.motion.heading) < 0
+      const key = facesLeft ? individual.species + '-left' : individual.species
+      this.stamp(ctx, individual, animalSize, animalBox, key, animal)
+    }
+    for (const human of world.humans) {
+      if (human.health <= 0) continue
+      const variant = human.id.charCodeAt(human.id.length - 1) % people.length
+      const key = 'person-' + variant + (variant === 1 && human.age >= 18 ? '-beard' : '')
+      this.stamp(ctx, human, humanUnit(human, scale), personBox, key, person)
+    }
     ctx.restore()
   }
-  for (const individual of world.animals) {
-    ctx.save()
-    ctx.translate(individual.x, individual.y)
-    ctx.scale(animalSize, animalSize)
-    animal(ctx, individual)
-    ctx.restore()
-  }
-  for (const human of world.humans) {
-    if (human.health <= 0) continue
-    const unit = humanUnit(human, scale)
-    ctx.save()
-    ctx.translate(human.x, human.y)
-    ctx.scale(unit, unit)
-    person(ctx, human)
-    ctx.restore()
-  }
-  ctx.restore()
 }

@@ -1,0 +1,190 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { TICK_SECONDS } from '../engine/constants'
+import type { SimulationClock, Tile, World } from '../types/simulation'
+import { isValidWorld } from './validateWorld'
+
+export interface WorldSnapshot {
+  world: World
+  clock: SimulationClock
+}
+
+export interface StoredWorld extends WorldSnapshot {
+  savedAt: number
+}
+
+export class SaveConflictError extends Error {
+  constructor() {
+    super('Une autre partie est déjà enregistrée. Rechargez-la avant de sauvegarder.')
+    this.name = 'SaveConflictError'
+  }
+}
+
+export class InvalidSaveError extends Error {
+  constructor(message = 'Les données de cette sauvegarde sont incomplètes ou endommagées.') {
+    super(message)
+    this.name = 'InvalidSaveError'
+  }
+}
+
+interface WorldDatabase extends DBSchema {
+  world: { key: 'revision' | 'terrain' | 'state'; value: unknown }
+}
+
+type Terrain = Pick<World, 'seed' | 'width' | 'height' | 'islands' | 'tiles'>
+type Dynamics = Omit<World, keyof Terrain>
+const empty = Symbol('empty slot')
+const damaged = Symbol('invalid revision')
+type Revision = string | typeof empty | typeof damaged
+
+function revisionOf(raw: unknown): Revision {
+  if (raw === undefined) return empty
+  return typeof raw === 'string' && /^[0-9a-f]{32}$/.test(raw) ? raw : damaged
+}
+
+// A repair or database recreation must never reuse the revision remembered by an old tab.
+function freshRevision(): string {
+  const words = crypto.getRandomValues(new Uint32Array(4))
+  return Array.from(words, word => word.toString(16).padStart(8, '0')).join('')
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function validClock(value: unknown): value is SimulationClock {
+  return record(value) && (value.speed === 0 || value.speed === 1 || value.speed === 3 || value.speed === 10) &&
+    typeof value.remainder === 'number' && Number.isFinite(value.remainder) &&
+    value.remainder >= 0 && value.remainder < TICK_SECONDS
+}
+
+function restore(state: unknown, terrain: unknown): StoredWorld {
+  if (!record(state) || !record(terrain)) throw new InvalidSaveError()
+  if (state.version !== 1) throw new InvalidSaveError('Cette version de sauvegarde est inconnue.')
+  if (!record(state.simulation) || !validClock(state.clock) || typeof state.savedAt !== 'number' ||
+      !Number.isSafeInteger(state.savedAt) || state.savedAt < 0 || !Number.isFinite(new Date(state.savedAt).getTime())) {
+    throw new InvalidSaveError()
+  }
+  const { seed, width, height, islands, tiles } = terrain
+  const world = { ...state.simulation, seed, width, height, islands, tiles }
+  if (!isValidWorld(world)) throw new InvalidSaveError()
+  return { world, clock: state.clock, savedAt: state.savedAt }
+}
+
+/**
+ * One session follows one running world. IndexedDB serializes transactions between tabs;
+ * the revision comparison prevents a stale tab from writing over a more recent save.
+ */
+export class WorldStorage {
+  private connection?: Promise<IDBPDatabase<WorldDatabase>>
+  private pending: Promise<void> = Promise.resolve()
+  private revision?: Revision
+  private unreadable = false
+  private activeTiles?: Tile[]
+  private readonly terrainCache = new WeakMap<Tile[], Terrain>()
+
+  constructor(private readonly databaseName = 'human-to-god') {}
+
+  private database(): Promise<IDBPDatabase<WorldDatabase>> {
+    if (!this.connection) {
+      const opening = openDB<WorldDatabase>(this.databaseName, 1, {
+        upgrade(db) { db.createObjectStore('world') },
+        blocking: (_current, _requested, event) => {
+          (event.target as IDBDatabase).close()
+          this.connection = undefined
+        },
+        terminated: () => { this.connection = undefined },
+      })
+      this.connection = opening
+      void opening.catch(() => { if (this.connection === opening) this.connection = undefined })
+    }
+    return this.connection
+  }
+
+  private inOrder<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.pending.then(operation)
+    this.pending = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  load(): Promise<StoredWorld | null> {
+    return this.inOrder(async () => {
+      const db = await this.database()
+      const tx = db.transaction('world')
+      const [revision, state, terrain] = await Promise.all([
+        tx.store.get('revision'), tx.store.get('state'), tx.store.get('terrain'), tx.done,
+      ])
+      this.revision = revisionOf(revision)
+      this.activeTiles = undefined
+      this.unreadable = false
+      if (this.revision === empty && state === undefined && terrain === undefined) return null
+      this.unreadable = true
+      if (this.revision === empty || this.revision === damaged) throw new InvalidSaveError()
+      const snapshot = restore(state, terrain)
+      const { seed, width, height, tiles, islands } = snapshot.world
+      this.terrainCache.set(tiles, { seed, width, height, tiles, islands })
+      this.activeTiles = tiles
+      this.unreadable = false
+      return snapshot
+    })
+  }
+
+  save(snapshot: WorldSnapshot): Promise<number> {
+    return this.write(snapshot, false)
+  }
+
+  /** Atomically replace the saved terrain and residents, including after a corrupt load. */
+  reset(snapshot: WorldSnapshot): Promise<number> {
+    return this.write(snapshot, true)
+  }
+
+  private async write(snapshot: WorldSnapshot, replace: boolean): Promise<number> {
+    const { seed, width, height, tiles, islands, ...dynamic } = snapshot.world
+    const cached = replace ? undefined : this.terrainCache.get(tiles)
+    // Capture at the time of the request, before an earlier transaction or another tick runs.
+    // The simulation never mutates terrain; only a new map needs another immutable copy.
+    const terrain = cached ?? structuredClone({ seed, width, height, tiles, islands })
+    const simulation: Dynamics = structuredClone(dynamic)
+    const clock = { ...snapshot.clock }
+    if (!validClock(clock) || !isValidWorld({ ...terrain, ...simulation }, cached?.tiles)) throw new InvalidSaveError()
+
+    return this.inOrder(async () => {
+      if (this.revision === undefined) throw new Error('Chargez la sauvegarde avant de la modifier.')
+      if (this.unreadable && !replace) throw new InvalidSaveError()
+      if (!replace && this.activeTiles && this.activeTiles !== tiles) throw new SaveConflictError()
+
+      const db = await this.database()
+      const next = freshRevision()
+      const tx = db.transaction('world', 'readwrite')
+      const savedAt = Date.now()
+      try {
+        const actual = revisionOf(await tx.store.get('revision'))
+        if (actual !== this.revision) throw new SaveConflictError()
+        await tx.store.put({ version: 1, savedAt, simulation, clock }, 'state')
+        if (replace || !this.activeTiles) await tx.store.put(terrain, 'terrain')
+        await tx.store.put(next, 'revision')
+        await tx.done
+      } catch (error) {
+        // A synchronous cloning failure can occur after writes were already queued.
+        try { tx.abort() } catch { /* the browser may already have aborted the transaction */ }
+        await tx.done.catch(() => undefined)
+        throw error
+      }
+      this.revision = next
+      this.activeTiles = tiles
+      this.terrainCache.set(tiles, terrain)
+      this.unreadable = false
+      return savedAt
+    })
+  }
+
+  /** Finish enqueued requests before releasing the browser connection. */
+  close(): Promise<void> {
+    return this.inOrder(async () => {
+      const db = await this.connection
+      db?.close()
+      this.connection = undefined
+      this.revision = undefined
+      this.activeTiles = undefined
+    })
+  }
+}

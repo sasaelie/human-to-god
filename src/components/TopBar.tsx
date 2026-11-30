@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, CircleHelp, Pause, Sparkles, UsersRound } from 'lucide-react'
+import { ChartNoAxesCombined, CircleHelp, FolderOpen, Pause, Sparkles, UsersRound } from 'lucide-react'
 import type { SimulationSpeed } from '../types/simulation'
 import './god-controls.css'
 
@@ -10,13 +10,16 @@ interface TopBarProps {
   onToggleSignals: () => void
   onStats: () => void
   onHelp: () => void
+  onGame: () => void
+  hasSaveError?: boolean
 }
 
 const speeds = [0, 1, 3, 10] as const satisfies readonly SimulationSpeed[]
 
 export function TopBar({
-  speed, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp,
+  speed, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, hasSaveError = false,
 }: TopBarProps) {
+  const gameLabel = hasSaveError ? 'Gérer la partie — problème de sauvegarde' : 'Gérer la partie'
   return (
     <header className="atlas-header god-header">
       <div className="god-header__identity">
@@ -39,6 +42,14 @@ export function TopBar({
           <span className="mode-dot" />
           Mode Dieu
         </span>
+        <button
+          type="button" id="game-menu-trigger" className="god-game-button"
+          aria-label={gameLabel} title={gameLabel} aria-haspopup="dialog" onClick={onGame}
+        >
+          <FolderOpen aria-hidden="true" size={18} />
+          <span className="god-game-label">Partie</span>
+          {hasSaveError && <i className="god-save-alert" aria-hidden="true" />}
+        </button>
         <button
           type="button" id="navigation-help-trigger" className="god-help-button"
           aria-label="Guide de navigation" title="Guide de navigation"

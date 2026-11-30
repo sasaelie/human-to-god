@@ -17,10 +17,15 @@ const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall'])
 
 type LocalEntity = Human | Animal | Resource
 
-function observe(world: World, human: Human, target: LocalEntity): PerceivedEntity | undefined {
+interface Observation { distance: number; percept: PerceivedEntity }
+
+function observe(world: World, human: Human, target: LocalEntity): Observation | undefined {
   if (target.id === human.id || ('health' in target && target.health <= 0) ||
       ('regrowthRemaining' in target && target.regrowthRemaining > 0)) return
-  const distance = Math.hypot(target.x - human.x, target.y - human.y)
+  const dx = target.x - human.x
+  const dy = target.y - human.y
+  if (Math.abs(dx) > SIGHT_RADIUS || Math.abs(dy) > SIGHT_RADIUS) return
+  const distance = Math.hypot(dx, dy)
   if (distance > SIGHT_RADIUS || traversableFraction(world, human, target) < 1) return
   let inReach: boolean
   if (target.kind === 'prey' || target.kind === 'predator') {
@@ -32,7 +37,7 @@ function observe(world: World, human: Human, target: LocalEntity): PerceivedEnti
   } else {
     inReach = distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
   }
-  return { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach }
+  return { distance, percept: { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach } }
 }
 
 function walkable(world: World, human: Human, direction: Position): boolean {
@@ -42,14 +47,14 @@ function walkable(world: World, human: Human, direction: Position): boolean {
 
 /** Only sensory data and the observer's own memories cross the brain boundary. */
 export function perceive(world: World, human: Human): AgentPerception {
-  const nearby: PerceivedEntity[] = []
+  const observations: Observation[] = []
   for (const group of [world.resources, world.animals, world.humans]) {
     for (const entity of group) {
-      const percept = observe(world, human, entity)
-      if (percept) nearby.push(percept)
+      const match = observe(world, human, entity)
+      if (match) observations.push(match)
     }
   }
-  nearby.sort((a, b) => Math.hypot(a.x - human.x, a.y - human.y) - Math.hypot(b.x - human.x, b.y - human.y))
+  observations.sort((a, b) => a.distance - b.distance)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     hunger: human.hunger, energy: human.energy, health: human.health,
@@ -62,7 +67,7 @@ export function perceive(world: World, human: Human): AgentPerception {
       prey: { ...human.knowledge.prey }, predator: { ...human.knowledge.predator }, human: { ...human.knowledge.human },
     },
     spatialMemory: human.spatialMemory.map(memory => ({ ...memory })),
-    nearby,
+    nearby: observations.map(match => match.percept),
     walkableDirections: directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction })),
   }
 }
@@ -109,7 +114,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, mustRea
   const target = world.resources.find(entity => entity.id === targetId) ??
     world.animals.find(entity => entity.id === targetId) ?? world.humans.find(entity => entity.id === targetId)
   if (!target) return
-  const percept = observe(world, human, target)
+  const percept = observe(world, human, target)?.percept
   return percept && (!mustReach || percept.inReach) ? target : undefined
 }
 

@@ -110,6 +110,12 @@ export type WorldEventSink = (event: WorldEvent) => void
 
 export type SimulationSpeed = 0 | 1 | 3 | 10
 
+export interface SimulationClock {
+  speed: SimulationSpeed
+  /** Simulated seconds accumulated towards the next fixed tick. */
+  remainder: number
+}
+
 export interface World {
   seed: number
   width: number

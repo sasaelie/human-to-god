@@ -138,3 +138,110 @@
   .god-dock { width: min(22rem, calc(100% - 32px)); bottom: 8px; padding: 3px; }
   .god-dock__tool { min-height: 44px; gap: 1px; font-size: .66rem; }
 }
+
+.god-header .god-game-button { position: relative; order: 4; }
+.god-header .god-help-button { order: 5; }
+.god-save-alert {
+  position: absolute;
+  top: 7px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffac90;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.game-menu {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(26rem, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  color: #edf0e3;
+  background-color: #14272ef5;
+}
+.game-menu::backdrop { background: #061218a1; backdrop-filter: blur(4px); }
+.game-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.game-menu-head > svg { width: 22px; flex: none; color: var(--brass); }
+.game-menu-head h2 { margin: 0; font: 600 clamp(1.7rem, 5vw, 2.05rem)/1.1 var(--display); }
+.game-menu-head button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  border-radius: 7px;
+  color: #c3d1c9;
+}
+.game-menu-head button:hover:enabled { background: #c4d5cf13; }
+.game-menu-body { padding: 18px 22px; font-size: .89rem; line-height: 1.5; }
+.game-menu-body p { margin: 0 0 15px; }
+.game-menu-period, .game-menu-error { display: flex; gap: 10px; align-items: flex-start; }
+.game-menu-period { color: #c0cdc5; }
+.game-menu-period svg, .game-menu-error svg { flex: none; margin-top: 2px; }
+.game-menu-period svg { color: #d1ba90; }
+.game-menu-date { margin: 0 0 17px; padding: 12px 14px; background: #0c1b2296; border: 1px solid var(--line); border-radius: 8px; }
+.game-menu-date dt { font-size: .78rem; color: #a9beb5; }
+.game-menu-date dd { margin: 4px 0 0; font: .85rem/1.5 var(--mono); color: #f0eddd; }
+.game-menu-progress { color: #a9dceb; }
+.game-menu-error { color: #ffc8b5; overflow-wrap: anywhere; }
+.game-menu-body button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: #dde5dd;
+  font-weight: 500;
+  touch-action: manipulation;
+}
+.game-menu-body button:hover:enabled { background: #c4d5cf13; }
+.game-menu-body .game-menu-save { background: #ddbb7f; border-color: #e4c58c; color: #1b2c2d; }
+.game-menu-body .game-menu-save:hover:enabled { background: #ebcc94; color: #1b2c2d; }
+.game-menu-body .game-menu-new { margin-top: 9px; }
+.game-menu-choices { display: grid; grid-template-columns: auto 1fr; gap: 9px; }
+.game-menu-body .game-menu-replace { color: #ffcab9; border-color: #a9736299; background: #a74f3324; }
+.game-menu-body .game-menu-replace:hover:enabled { color: #ffe0cc; background: #a74f3340; }
+
+@media (max-width: 1100px) {
+  .god-header .god-game-label { display: none; }
+  .atlas-header.god-header { gap: 8px; }
+}
+@media (max-width: 739px) and (orientation: portrait), (max-width: 539px) {
+  .atlas-header.god-header { gap: 2px; }
+}
+@media (max-width: 430px) {
+  .god-header .mode { display: none; }
+  .god-header__identity { gap: 4px; }
+}
+@media (max-width: 359px) {
+  .god-header .brand { gap: 6px; }
+  .god-header .brand img { width: 29px; height: 29px; }
+  .god-header .wordmark { font-size: 23px; white-space: nowrap; }
+  .game-menu-head { gap: 8px; padding-inline: 13px 8px; }
+  .game-menu-body { padding: 14px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
+  .atlas-header.god-header { gap: 2px; padding-inline: max(7px, env(safe-area-inset-left)) max(7px, env(safe-area-inset-right)); }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) and (max-width: 639px) {
+  .god-header .brand img { width: 27px; height: 27px; }
+  .god-header .brand { gap: 6px; }
+  .god-header .brand-subtitle { display: none; }
+  .god-header .wordmark { font-size: 21px; white-space: nowrap; }
+}

@@ -1,4 +1,4 @@
-import type { DNA, KnowledgeKind, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
+import type { DNA, KnowledgeKind, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
 import { LocalLearningBrain } from './brain/LocalLearningBrain'
@@ -36,8 +36,20 @@ export class SimulationEngine {
     return result
   }
 
-  constructor(readonly world: World, private readonly brain: AgentBrain = new LocalLearningBrain()) {
+  constructor(
+    readonly world: World,
+    private readonly brain: AgentBrain = new LocalLearningBrain(),
+    clock?: SimulationClock,
+  ) {
     this.random = new SeededRandom(world.randomState)
+    if (clock) {
+      this.multiplier = clock.speed
+      this.remainder = clock.remainder
+    }
+  }
+
+  get clock(): SimulationClock {
+    return { speed: this.multiplier, remainder: this.remainder }
   }
 
   get speed(): SimulationSpeed {

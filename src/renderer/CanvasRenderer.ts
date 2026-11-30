@@ -1,6 +1,6 @@
 import type { World } from '../types/simulation'
 import type { MapBounds } from './camera'
-import { drawEntities } from './entityIllustration'
+import { EntityIllustrations } from './entityIllustration'
 import { createLandscapeSymbols } from './landscapeSymbols'
 import { terrainContour } from './terrainContours'
 import { createTerrainIllustration } from './terrainIllustration'
@@ -51,6 +51,7 @@ function ocean(ctx: Ink, bounds: MapBounds, world: World): void {
 }
 
 export class CanvasRenderer {
+  private readonly entities = new EntityIllustrations()
   private readonly coast: Path2D
   private readonly depths: { path: Path2D; color: string }[]
   private readonly paintTerrain: (ctx: Ink) => void
@@ -146,6 +147,6 @@ export class CanvasRenderer {
     ctx.resetTransform()
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
-    if (layers.entities) drawEntities(ctx, this.world, scale)
+    if (layers.entities) this.entities.draw(ctx, this.world, scale)
   }
 }

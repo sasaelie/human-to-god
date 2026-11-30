@@ -22,6 +22,7 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 button, a, label { -webkit-tap-highlight-color: transparent; }
 button { transition: background .16s ease, color .16s ease; }
 button:hover:enabled { color: #fbe8c2; }
+.atlas-loading { height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 12px; color: #e9dfc8; background: #102228; }
 .atlas-shell { height: 100vh; height: 100dvh; width: 100vw; background: var(--ink); }
 .atlas-header { flex: none; height: calc(77px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(28px,env(safe-area-inset-right)) 0 max(28px,env(safe-area-inset-left)); background: #102228; border-bottom: 1px solid #394645; z-index: 2; }
 .brand, .mode, .map-summary, .eyebrow, .counts, .counts > span, .seed { display: flex; align-items: center; }

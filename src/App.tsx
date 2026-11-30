@@ -10,28 +10,12 @@ import { MapLegend } from './components/MapLegend'
 import { NavigationGuide } from './components/NavigationGuide'
 import { TopBar } from './components/TopBar'
 import type { MapPower, TeachingKind } from './engine/godPowers'
-import { generateWorld } from './engine/mapGenerator'
-import { SimulationEngine } from './engine/SimulationEngine'
+import { GameMenu } from './components/GameMenu'
+import { useWorldSession } from './hooks/useWorldSession'
+import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
 import type { Human, Position, SimulationSpeed, World, WorldStats } from './types/simulation'
-
-function initialWorld() {
-  const query = new URLSearchParams(window.location.search)
-  const requested = query.get('seed')
-  const seed =
-    requested && /^\d{1,10}$/.test(requested) && Number(requested) <= 0xffffffff
-      ? Number(requested)
-      : Math.floor(Math.random() * 1000000)
-  const preset = query.get('layout')
-  const layout =
-    preset === 'portrait' || preset === 'landscape'
-      ? preset
-      : window.matchMedia('(orientation: portrait)').matches
-        ? 'portrait'
-        : 'landscape'
-  return generateWorld(seed, layout)
-}
 
 function entityCounts(world: World) {
   return {
@@ -44,8 +28,13 @@ function entityCounts(world: World) {
 type Observation = { kind: 'person'; human: Human } | { kind: 'stats'; stats: WorldStats }
 type ObservationTarget = { kind: 'person'; id: string } | { kind: 'stats' }
 
-function App() {
-  const [simulation] = useState(() => new SimulationEngine(initialWorld()))
+interface GameProps {
+  simulation: SimulationEngine
+  restored: boolean
+  game: ReturnType<typeof useWorldSession>
+}
+
+function Game({ simulation, restored, game }: GameProps) {
   const { world } = simulation
   const [counts, setCounts] = useState(() => entityCounts(world))
   const [view, setView] = useState<MapView>()
@@ -53,7 +42,8 @@ function App() {
   const [power, setPower] = useState<MapPower>('inspect')
   const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
   const [showSignals, setShowSignals] = useState(true)
-  const [showWelcome, setShowWelcome] = useState(true)
+  const [showWelcome, setShowWelcome] = useState(!restored)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<{ text: string } | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [observation, setObservation] = useState<Observation | null>(null)
@@ -204,6 +194,8 @@ function App() {
         onToggleSignals={() => setShowSignals((previous) => !previous)}
         onStats={openStats}
         onHelp={() => setHelpOpen(true)}
+        onGame={() => setMenuOpen(true)}
+        hasSaveError={game.status === 'error'}
       />
       <main className="map-stage">
         <GameCanvas
@@ -283,7 +275,37 @@ function App() {
         <IslandStatsModal stats={observation.stats} onClose={closeObservation} />
       )}
       {helpOpen && <NavigationGuide onClose={() => setHelpOpen(false)} />}
+      {menuOpen && (
+        <GameMenu
+          status={game.status}
+          lastSavedAt={game.lastSavedAt}
+          error={game.error}
+          confirmRestore={game.confirmRestore}
+          onSave={game.onSave}
+          onRetry={game.onRetry}
+          onReset={game.onReset}
+          onClose={() => setMenuOpen(false)}
+        />
+      )}
     </div>
   )
 }
-export default App
+export default function App() {
+  const game = useWorldSession()
+  if (!game.session) {
+    return (
+      <main className="atlas-loading" role="status">
+        <img src="/atlas.svg" alt="" width="48" height="48" />
+        <p>Ouverture de l’archipel…</p>
+      </main>
+    )
+  }
+  return (
+    <Game
+      key={game.session.id}
+      simulation={game.session.engine}
+      restored={game.session.restored}
+      game={game}
+    />
+  )
+}

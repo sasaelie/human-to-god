@@ -1,0 +1,195 @@
+import 'fake-indexeddb/auto'
+import { strict as assert } from 'node:assert'
+import { test, type TestContext } from 'node:test'
+import { IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
+import { deleteDB, openDB } from 'idb'
+import { TICK_SECONDS } from '../src/engine/constants'
+import { generateWorld } from '../src/engine/mapGenerator'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
+
+function database(t: TestContext, suffix = '') {
+  const name = 'human-to-god-test-' + t.name + suffix
+  const sessions: WorldStorage[] = []
+  t.after(async () => {
+    await Promise.all(sessions.map(session => session.close()))
+    await deleteDB(name)
+  })
+  return {
+    name,
+    open() {
+      const session = new WorldStorage(name)
+      sessions.push(session)
+      return session
+    },
+  }
+}
+
+test('recharger restitue exactement le monde, les savoirs, le hasard et la fraction de tick', async t => {
+  const db = database(t)
+  const writer = db.open()
+  assert.equal(await writer.load(), null)
+  const world = generateWorld(42091, 'portrait')
+  const live = new SimulationEngine(world)
+  const human = world.humans[0]
+  assert.ok(live.usePower({ power: 'teach', humanId: human.id, kind: 'predator' }).ok)
+  assert.ok(live.usePower({ power: 'spawn_food', point: human, radius: 1 }).ok)
+  live.setSpeed(3)
+  live.advance(0.41)
+  assert.ok(live.clock.remainder > 0 && live.clock.remainder < TICK_SECONDS)
+  const atSave = structuredClone({ world, clock: live.clock })
+  const saving = writer.save({ world, clock: live.clock })
+  // The UI need not pause while the IndexedDB transaction is completing.
+  live.advance(0.031)
+  const savedAt = await saving
+  const read = await db.open().load()
+  assert.ok(read)
+  assert.equal(read.savedAt, savedAt)
+  assert.deepEqual(read.clock, atSave.clock)
+  assert.deepEqual(read.world, atSave.world)
+  const replay = new SimulationEngine(read.world, undefined, read.clock)
+  replay.advance(0.031)
+  for (const dt of [0.007, 0.16, 1 / 60, 2.1]) {
+    assert.equal(replay.advance(dt), live.advance(dt))
+    assert.deepEqual(replay.clock, live.clock)
+  }
+  assert.deepEqual(replay.world, world)
+})
+
+test('une partie en pause retrouve son horloge et les interventions effectuées en pause', async t => {
+  const db = database(t)
+  const session = db.open()
+  await session.load()
+  const world = generateWorld(21)
+  const live = new SimulationEngine(world)
+  live.advance(TICK_SECONDS * 0.75)
+  live.setSpeed(0)
+  assert.ok(live.usePower({ power: 'spawn_human', point: world.humans[0], radius: 1 }).ok)
+  await session.save({ world, clock: live.clock })
+  const restored = await db.open().load()
+  assert.ok(restored)
+  const replay = new SimulationEngine(restored.world, undefined, restored.clock)
+  assert.equal(replay.speed, 0)
+  assert.equal(replay.advance(60), 0)
+  assert.equal(replay.getStats().population, 4)
+  replay.setSpeed(1)
+  assert.equal(replay.advance(TICK_SECONDS * 0.25), 1)
+})
+
+test('une ancienne fenêtre ne peut écraser une sauvegarde plus récente ni annuler un reset', async t => {
+  const db = database(t)
+  const active = db.open(), stale = db.open()
+  await active.load()
+  await stale.load()
+  const first = new SimulationEngine(generateWorld(17))
+  const replacement = new SimulationEngine(generateWorld(18, 'portrait'))
+  await active.save({ world: first.world, clock: first.clock })
+  await assert.rejects(stale.save({ world: first.world, clock: first.clock }), SaveConflictError)
+  const current = await stale.load()
+  assert.ok(current)
+  await active.reset({ world: replacement.world, clock: replacement.clock })
+  await assert.rejects(stale.save(current), SaveConflictError)
+  const final = await db.open().load()
+  assert.ok(final)
+  assert.deepEqual(final.world, replacement.world)
+  assert.deepEqual(final.clock, replacement.clock)
+})
+
+test('dans un même onglet, un autosave concurrent ou périmé ne ressuscite jamais le monde précédent', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const old = new SimulationEngine(generateWorld(801))
+  const fresh = new SimulationEngine(generateWorld(801))
+  old.advance(4.01)
+  const oldSnapshot = { world: old.world, clock: old.clock }
+  const freshSnapshot = { world: fresh.world, clock: fresh.clock }
+  const pendingSave = store.save(oldSnapshot)
+  const pendingReset = store.reset(freshSnapshot)
+  await Promise.all([pendingSave, pendingReset])
+  await assert.rejects(store.save(oldSnapshot))
+  const read = await db.open().load()
+  assert.ok(read)
+  assert.deepEqual(read.world, fresh.world)
+  assert.deepEqual(read.clock, fresh.clock)
+})
+
+test('une défaillance transactionnelle pendant le reset conserve le dernier monde jouable', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const original = new SimulationEngine(generateWorld(51))
+  original.advance(1.23)
+  const snap = { world: original.world, clock: original.clock }
+  await store.save(snap)
+  const changed = new SimulationEngine(generateWorld(72, 'portrait'))
+  const put = FakeObjectStore.prototype.put
+  // Abort a real transaction while replacing its dynamic state and terrain.
+  const failingWrite = t.mock.method(FakeObjectStore.prototype, 'put', function (
+    this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+  ) {
+    if (this.name === 'world' && key === 'terrain') this.transaction.abort()
+    return put.call(this, value, key)
+  })
+  try {
+    await assert.rejects(store.reset({ world: changed.world, clock: changed.clock }))
+  } finally {
+    failingWrite.mock.restore()
+  }
+  const read = await db.open().load()
+  assert.ok(read)
+  assert.deepEqual(read.world, original.world)
+  assert.deepEqual(read.clock, original.clock)
+  assert.ok(original.advance(1) > 0)
+  await store.save({ world: original.world, clock: original.clock })
+})
+
+test('un enregistrement incomplet est signalé et ne peut être remplacé que par un reset explicite', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const original = new SimulationEngine(generateWorld(71))
+  await writer.save({ world: original.world, clock: original.clock })
+  const raw = await openDB(db.name, 1)
+  try {
+    await raw.delete('world', 'terrain')
+  } finally {
+    raw.close()
+  }
+  const session = db.open()
+  await assert.rejects(session.load(), InvalidSaveError)
+  const fresh = new SimulationEngine(generateWorld(91))
+  const snapshot = { world: fresh.world, clock: fresh.clock }
+  await assert.rejects(session.save(snapshot))
+  await session.reset(snapshot)
+  const repaired = await db.open().load()
+  assert.ok(repaired)
+  assert.deepEqual(repaired.world, fresh.world)
+})
+
+test('la réparation d’une révision manquante ou illisible ne réautorise aucun ancien onglet', async t => {
+  for (const damage of ['missing', 'malformed'] as const) {
+    const db = database(t, '-' + damage)
+    const oldTab = db.open()
+    await oldTab.load()
+    const old = new SimulationEngine(generateWorld(701))
+    const stale = { world: old.world, clock: old.clock }
+    await oldTab.save(stale)
+
+    const raw = await openDB(db.name, 1)
+    try {
+      if (damage === 'missing') await raw.delete('world', 'revision')
+      else await raw.put('world', { incompatible: true }, 'revision')
+    } finally {
+      raw.close()
+    }
+    const repair = db.open()
+    await assert.rejects(repair.load(), InvalidSaveError)
+    const fresh = new SimulationEngine(generateWorld(702, 'portrait'))
+    await repair.reset({ world: fresh.world, clock: fresh.clock })
+    await assert.rejects(oldTab.save(stale), SaveConflictError)
+    const restored = await db.open().load()
+    assert.ok(restored)
+    assert.deepEqual(restored.world, fresh.world)
+  }
+})

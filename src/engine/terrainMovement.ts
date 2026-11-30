@@ -6,11 +6,6 @@ const walkable = (tile: Tile) => tile.biome !== 'deep_water'
 export function traversableFraction(
   world: World, from: Position, to: Position, canEnter: (tile: Tile) => boolean = walkable,
 ): number {
-  const dx = to.x - from.x
-  const dy = to.y - from.y
-  const length = Math.hypot(dx, dy)
-  if (!Number.isFinite(length)) return 0
-
   const open = (col: number, row: number) =>
     col >= 0 && row >= 0 && col < world.width && row < world.height &&
     canEnter(world.tiles[row * world.width + col])
@@ -22,6 +17,11 @@ export function traversableFraction(
   const endRow = Math.floor(to.y)
   if (col === endCol && row === endRow) return 1
 
+  // Most 50 ms movement steps stay inside one tile; only crossings require segment lengths.
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const length = Math.hypot(dx, dy)
+  if (!Number.isFinite(length)) return 0
   const stepX = Math.sign(dx)
   const stepY = Math.sign(dy)
   // Distances along the segment to successive vertical and horizontal grid lines.
