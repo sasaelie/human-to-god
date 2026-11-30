@@ -113,3 +113,57 @@ export function HomeScreen({
     </main>
   )
 }
+
+/** Express real absence time independently of simulation speed or replay CPU time. */
+export function formatAbsence(seconds: number): string {
+  const rounded = Math.max(0, Math.ceil(seconds))
+  const days = Math.floor(rounded / 86400)
+  const hours = Math.floor(rounded / 3600) % 24
+  const minutes = Math.floor(rounded / 60) % 60
+  const remainder = rounded % 60
+  const parts = []
+  if (days) parts.push(`${days} j`)
+  if (hours) parts.push(`${hours} h`)
+  if (minutes) parts.push(`${minutes} min`)
+  if (remainder || !parts.length) parts.push(`${remainder} s`)
+  return parts.join(' ')
+}
+
+interface CatchUpProps {
+  totalSeconds: number
+  remainingSeconds: number
+  onHome(): void
+}
+
+export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome }: CatchUpProps) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const durationId = useId()
+  const remaining = Math.max(0, Math.min(remainingSeconds, totalSeconds))
+  const percent = totalSeconds > 0 ? Math.floor(100 * (totalSeconds - remaining) / totalSeconds) : 100
+
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+  }, [])
+
+  return (
+    <main className="catch-up-screen">
+      <section className="catch-up-panel glass" aria-labelledby="catch-up-title">
+        <img src="/atlas.svg" width="43" height="43" alt="" />
+        <h1 id="catch-up-title" ref={heading} tabIndex={-1}>Reprise de l’archipel</h1>
+        <p>L’île simule ce qui s’est passé pendant votre absence.</p>
+        <div className="catch-up-meter">
+          <label htmlFor="catch-up-progress">Temps d’absence simulé</label>
+          <span aria-hidden="true">{percent} %</span>
+          <progress
+            id="catch-up-progress" max={100} value={percent}
+            aria-describedby={durationId}
+          />
+        </div>
+        <p id={durationId}>Temps d’absence à simuler <b>{formatAbsence(remaining)}</b></p>
+        <button type="button" className="home-action home-secondary" onClick={onHome}>
+          Retour à l’accueil
+        </button>
+      </section>
+    </main>
+  )
+}

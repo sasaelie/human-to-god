@@ -193,3 +193,73 @@ test('la réparation d’une révision manquante ou illisible ne réautorise auc
     assert.deepEqual(restored.world, fresh.world)
   }
 })
+
+test('sans date de progression explicite, la sauvegarde conserve l’heure de capture', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const live = new SimulationEngine(generateWorld(456))
+  const capturedAt = Date.UTC(2026, 1, 3, 12)
+  let now = capturedAt
+  t.mock.method(Date, 'now', () => now)
+  const pending = writer.save({ world: live.world, clock: live.clock })
+  now += 3_000
+  const savedAt = await pending
+  const loaded = await db.open().load()
+  assert.ok(loaded)
+  assert.equal(loaded.simulatedThrough, capturedAt)
+  assert.equal(loaded.savedAt, savedAt)
+  assert.equal(savedAt, now)
+})
+
+test('une sauvegarde en cours de rattrapage conserve le temps restant sans rejouer le temps traité', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const live = new SimulationEngine(generateWorld(521))
+  const uninterrupted = new SimulationEngine(structuredClone(live.world))
+  live.setSpeed(3)
+  uninterrupted.setSpeed(3)
+  const leftAt = Date.UTC(2026, 2, 10, 12)
+  const deadline = leftAt + 12_000
+  const checkpoint = leftAt + 4_000
+  t.mock.method(Date, 'now', () => deadline)
+  live.advance((checkpoint - leftAt) / 1000)
+  await writer.save({ world: live.world, clock: live.clock, simulatedThrough: checkpoint })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  assert.equal(saved.savedAt, deadline)
+  assert.equal(saved.simulatedThrough, checkpoint)
+  const resumed = new SimulationEngine(saved.world, undefined, saved.clock)
+  resumed.advance((deadline - saved.simulatedThrough) / 1000)
+  uninterrupted.advance((deadline - leftAt) / 1000)
+  assert.deepEqual(resumed.world, uninterrupted.world)
+  assert.deepEqual(resumed.clock, uninterrupted.clock)
+})
+
+test('une ancienne partie reprend à savedAt et une date de progression invalide est signalée', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const live = new SimulationEngine(generateWorld(672))
+  const snapshot = { world: live.world, clock: live.clock }
+  const savedAt = await writer.save({ ...snapshot, simulatedThrough: 0 })
+  await assert.rejects(writer.save({ ...snapshot, simulatedThrough: -1 }), InvalidSaveError)
+  await assert.rejects(writer.reset({ ...snapshot, simulatedThrough: Number.MAX_SAFE_INTEGER }), InvalidSaveError)
+  assert.equal((await db.open().load())?.simulatedThrough, 0)
+
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object')
+    Reflect.deleteProperty(state, 'simulatedThrough')
+    await raw.put('world', state, 'state')
+    const legacy = await db.open().load()
+    assert.ok(legacy)
+    assert.equal(legacy.simulatedThrough, savedAt)
+    await raw.put('world', { ...state, simulatedThrough: null }, 'state')
+    await assert.rejects(db.open().load(), InvalidSaveError)
+  } finally {
+    raw.close()
+  }
+})

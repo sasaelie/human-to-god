@@ -6,9 +6,12 @@ import { isValidWorld } from './validateWorld'
 export interface WorldSnapshot {
   world: World
   clock: SimulationClock
+  /** Wall-clock time represented by this world, including any offline time already processed. */
+  simulatedThrough?: number
 }
 
 export interface StoredWorld extends WorldSnapshot {
+  simulatedThrough: number
   savedAt: number
 }
 
@@ -57,17 +60,23 @@ function validClock(value: unknown): value is SimulationClock {
     value.remainder >= 0 && value.remainder < TICK_SECONDS
 }
 
+function validTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 &&
+    Number.isFinite(new Date(value).getTime())
+}
+
 function restore(state: unknown, terrain: unknown): StoredWorld {
   if (!record(state) || !record(terrain)) throw new InvalidSaveError()
   if (state.version !== 1) throw new InvalidSaveError('Cette version de sauvegarde est inconnue.')
-  if (!record(state.simulation) || !validClock(state.clock) || typeof state.savedAt !== 'number' ||
-      !Number.isSafeInteger(state.savedAt) || state.savedAt < 0 || !Number.isFinite(new Date(state.savedAt).getTime())) {
+  const simulatedThrough = Object.hasOwn(state, 'simulatedThrough') ? state.simulatedThrough : state.savedAt
+  if (!record(state.simulation) || !validClock(state.clock) || !validTimestamp(state.savedAt) ||
+      !validTimestamp(simulatedThrough)) {
     throw new InvalidSaveError()
   }
   const { seed, width, height, islands, tiles } = terrain
   const world = { ...state.simulation, seed, width, height, islands, tiles }
   if (!isValidWorld(world)) throw new InvalidSaveError()
-  return { world, clock: state.clock, savedAt: state.savedAt }
+  return { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
 }
 
 /**
@@ -138,6 +147,8 @@ export class WorldStorage {
   }
 
   private async write(snapshot: WorldSnapshot, replace: boolean): Promise<number> {
+    const simulatedThrough = snapshot.simulatedThrough === undefined ? Date.now() : snapshot.simulatedThrough
+    if (!validTimestamp(simulatedThrough)) throw new InvalidSaveError('Date de progression invalide.')
     const { seed, width, height, tiles, islands, ...dynamic } = snapshot.world
     const cached = replace ? undefined : this.terrainCache.get(tiles)
     // Capture at the time of the request, before an earlier transaction or another tick runs.
@@ -159,7 +170,7 @@ export class WorldStorage {
       try {
         const actual = revisionOf(await tx.store.get('revision'))
         if (actual !== this.revision) throw new SaveConflictError()
-        await tx.store.put({ version: 1, savedAt, simulation, clock }, 'state')
+        await tx.store.put({ version: 1, savedAt, simulatedThrough, simulation, clock }, 'state')
         if (replace || !this.activeTiles) await tx.store.put(terrain, 'terrain')
         await tx.store.put(next, 'revision')
         await tx.done

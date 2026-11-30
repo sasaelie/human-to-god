@@ -11,7 +11,7 @@ import { NavigationGuide } from './components/NavigationGuide'
 import { TopBar } from './components/TopBar'
 import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
-import { HomeScreen } from './components/HomeScreen'
+import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
@@ -37,6 +37,10 @@ interface GameProps {
 
 function Game({ simulation, restored, game }: GameProps) {
   const { world } = simulation
+  const { catchUp, returnSummary, onFrame } = game
+  const catchingUp = catchUp !== null
+  const [dismissedSummary, setDismissedSummary] = useState<typeof returnSummary>(null)
+  const summary = !catchingUp && returnSummary !== dismissedSummary ? returnSummary : null
   const [counts, setCounts] = useState(() => entityCounts(world))
   const [view, setView] = useState<MapView>()
   const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
@@ -89,7 +93,16 @@ function Game({ simulation, restored, game }: GameProps) {
     )
   }, [])
 
-  useEffect(() => simulation.subscribeEvents((event) => canvas.current?.showEvent(event)), [simulation])
+  useEffect(() => {
+    if (catchingUp) return
+    return simulation.subscribeEvents((event) => canvas.current?.showEvent(event))
+  }, [simulation, catchingUp])
+
+  useEffect(() => {
+    if (!summary) return
+    const timer = window.setTimeout(() => setDismissedSummary(summary), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [summary])
 
   useEffect(() => {
     if (!notice) return
@@ -98,55 +111,24 @@ function Game({ simulation, restored, game }: GameProps) {
   }, [notice])
 
   useEffect(() => {
-    let frame: number | undefined
-    let previousTime: number | undefined
+    if (catchingUp) return
     let lastHUD = -Infinity
-    function animate(time: number) {
-      if (previousTime !== undefined) {
-        const realSeconds = Math.min((time - previousTime) / 1000, 0.25)
-        if (simulation.advance(realSeconds) > 0) {
-          canvas.current?.refreshEntities()
-          if (time - lastHUD >= 200) {
-            refreshCounts()
-            refreshObservation()
-            lastHUD = time
-          }
-        }
-      }
-      previousTime = time
-      frame = window.requestAnimationFrame(animate)
+    function refreshFrame() {
+      canvas.current?.refreshEntities()
+      const time = performance.now()
+      if (time - lastHUD < 200) return
+      lastHUD = time
+      refreshCounts()
+      refreshObservation()
+      setSpeed(simulation.speed)
     }
-    function resume() {
-      if (!document.hidden && frame === undefined) frame = window.requestAnimationFrame(animate)
-    }
-    function suspend() {
-      if (frame !== undefined) window.cancelAnimationFrame(frame)
-      frame = undefined
-      previousTime = undefined
-    }
-    const events = new AbortController()
-    const options = { signal: events.signal }
-    document.addEventListener(
-      'visibilitychange',
-      () => (document.hidden ? suspend() : resume()),
-      options,
-    )
-    window.addEventListener('pagehide', suspend, options)
-    window.addEventListener('pageshow', resume, options)
-    window.addEventListener('blur', suspend, options)
-    window.addEventListener('focus', resume, options)
-    resume()
-    return () => {
-      events.abort()
-      suspend()
-    }
-  }, [simulation, refreshCounts, refreshObservation])
+    refreshFrame()
+    return onFrame(refreshFrame)
+  }, [simulation, onFrame, catchingUp, refreshCounts, refreshObservation])
 
   function changeSpeed(next: SimulationSpeed) {
-    simulation.setSpeed(next)
-    setSpeed(next)
-    refreshCounts()
-    refreshObservation()
+    game.onSpeedChange(next)
+    setSpeed(simulation.speed)
   }
 
   function mapTap(point: Position, radius: number, hit: MapHit) {
@@ -156,7 +138,7 @@ function Game({ simulation, restored, game }: GameProps) {
       return
     }
     const targetId = power === 'inspect' ? hit.humanId : power === 'smite' ? hit.entityId : undefined
-    const result = simulation.usePower({ power, point, radius, targetId })
+    const result = game.onPower({ power, point, radius, targetId })
     if (power === 'inspect' && result.ok && result.humanId) {
       target.current = { kind: 'person', id: result.humanId }
       setNotice(null)
@@ -170,7 +152,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function teach(kind: TeachingKind) {
     if (target.current?.kind !== 'person') return
-    const result = simulation.usePower({ power: 'teach', humanId: target.current.id, kind })
+    const result = game.onPower({ power: 'teach', humanId: target.current.id, kind })
     setNotice({ text: result.message })
     refreshObservation()
     canvas.current?.refreshEntities()
@@ -181,12 +163,32 @@ function Game({ simulation, restored, game }: GameProps) {
     refreshObservation()
   }
 
+  if (catchUp) return <CatchUpScreen {...catchUp} onHome={game.onHome} />
+
+  function dismissReturnSummary() {
+    if (summary) setDismissedSummary(summary)
+  }
+
   const selectedId = observation?.kind === 'person' ? observation.human.id : undefined
-  const message =
-    notice?.text ??
+  let returnMessage = ''
+  if (summary) {
+    const { seconds, populationBefore, populationAfter } = summary
+    const people = populationAfter > 1 ? 'humains' : 'humain'
+    const outcome = populationBefore === populationAfter
+      ? `l’île compte toujours ${populationAfter} ${people}.`
+      : `la population est passée de ${populationBefore} à ${populationAfter} ${people}.`
+    returnMessage = `Après ${formatAbsence(seconds)} d’absence, ${outcome}`
+  }
+  const message = notice?.text || returnMessage ||
     (showWelcome ? 'Mode Dieu actif — touchez un humain pour observer son apprentissage' : '')
   return (
-    <div className="atlas-shell flex flex-col" onClickCapture={() => setShowWelcome(false)}>
+    <div
+      className="atlas-shell flex flex-col"
+      onClickCapture={() => { setShowWelcome(false); dismissReturnSummary() }}
+      onPointerDownCapture={dismissReturnSummary}
+      onKeyDownCapture={dismissReturnSummary}
+      onWheelCapture={dismissReturnSummary}
+    >
       <TopBar
         speed={speed}
         population={counts.humans}

@@ -145,3 +145,26 @@
   .home-storage { margin-top: 8px; }
   .home-chart { width: 72vw; right: -5vw; }
 }
+
+.catch-up-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 40%, #29494a, #11282e 75%);
+}
+.catch-up-panel { width: min(100%, 26rem); margin: auto 0; padding: clamp(18px, 4vw, 31px); border-radius: 16px; }
+.catch-up-panel h1 { margin: 11px 0 6px; font: 600 clamp(1.8rem, 7vw, 2.4rem)/1.1 var(--display); color: #f3ebd6; }
+.catch-up-panel h1:focus { outline: none; }
+.catch-up-panel p { margin: 0; color: #c4d2cb; font-size: .9rem; line-height: 1.5; }
+.catch-up-meter { display: grid; grid-template-columns: 1fr auto; gap: 7px; align-items: center; margin: 21px 0 6px; }
+.catch-up-meter label { color: #e7e6d8; font-size: .83rem; }
+.catch-up-meter span, .catch-up-panel p b { font: .81rem/1.5 var(--mono); color: #e4c68e; }
+.catch-up-panel p b { margin-left: 4px; white-space: nowrap; }
+.catch-up-meter progress { grid-column: 1 / -1; display: block; width: 100%; height: 8px; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: #34464c; color: #daba7f; }
+.catch-up-meter progress::-webkit-progress-bar { background: #34464c; }
+.catch-up-meter progress::-webkit-progress-value { background: #daba7f; }
+.catch-up-meter progress::-moz-progress-bar { background: #daba7f; }
+.catch-up-panel .home-action { margin-top: 19px; }

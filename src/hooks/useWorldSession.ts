@@ -1,15 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { generateWorld } from '../engine/mapGenerator'
 import { SimulationEngine } from '../engine/SimulationEngine'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../storage/worldStorage'
 
+import type { GodCommand, GodResult } from '../engine/godPowers'
+import type { SimulationSpeed } from '../types/simulation'
+import { WorldPlayback, type CatchUpProgress, type ReturnSummary } from './worldPlayback'
+
 interface Session {
+  playback: WorldPlayback
   engine: SimulationEngine
   restored: boolean
   id: number
 }
 
 interface SaveState {
+  catchUp: CatchUpProgress | null
+  returnSummary: ReturnSummary | null
   screen: 'home' | 'game'
   played: boolean
   hasUnreadableSave: boolean
@@ -21,6 +28,8 @@ interface SaveState {
 }
 
 const initial: SaveState = {
+  catchUp: null,
+  returnSummary: null,
   screen: 'home',
   played: false,
   hasUnreadableSave: false,
@@ -55,7 +64,16 @@ function storageMessage(error: unknown, operation: 'read' | 'save' | 'reset') {
 
 export function useWorldSession() {
   const [state, setState] = useState<SaveState>(initial)
+  const frameListeners = useRef(new Set<() => void>())
+  const onFrame = useCallback((listener: () => void) => {
+    frameListeners.current.add(listener)
+    return () => {
+      frameListeners.current.delete(listener)
+    }
+  }, [])
   const actions = useRef<{
+    speed(next: SimulationSpeed): void
+    power(command: GodCommand): GodResult
     save(): void
     retry(): void
     reset(): void
@@ -73,24 +91,29 @@ export function useWorldSession() {
     let disposed = false
     let sequence = 0
     let busy = false
-    let queuedSave = false
+    let latestWrite = 0
+    let pageHidden = false
+    let suspended = false
     let storageUnavailable = false
     let timer: number | undefined
 
     function update(patch: Partial<SaveState>) {
-      const previousScreen = current.screen
-      current = { ...current, ...patch }
       if (disposed) return
-      if (previousScreen !== current.screen) {
-        if (current.screen === 'game') {
+      const before = current.screen === 'game' ? current.session : null
+      current = { ...current, ...patch }
+      const after = current.screen === 'game' ? current.session : null
+      if (before !== after) current = { ...current, catchUp: null, returnSummary: null }
+      setState(current)
+      if (before !== after) {
+        before?.playback.stop()
+        window.clearInterval(timer)
+        if (after) {
           timer = window.setInterval(() => {
-            if (!document.hidden) autosave()
+            if (!document.hidden && !pageHidden) autosave()
           }, 30_000)
-        } else {
-          window.clearInterval(timer)
+          if (!document.hidden && !pageHidden) after.playback.start()
         }
       }
-      setState(current)
     }
 
     function newEngine() {
@@ -101,8 +124,20 @@ export function useWorldSession() {
       )
     }
 
-    function session(engine: SimulationEngine, restored: boolean): Session {
-      return { engine, restored, id: ++sequence }
+    function session(engine: SimulationEngine, restored: boolean, through: number): Session {
+      const playback = new WorldPlayback(engine, through, {
+        frame() {
+          for (const listener of frameListeners.current) listener()
+        },
+        progress(catchUp) {
+          update({ catchUp, returnSummary: null })
+        },
+        caughtUp(summary) {
+          update({ catchUp: null, returnSummary: summary.seconds >= 60 ? summary : null })
+          if (summary.seconds >= 5) void save()
+        },
+      })
+      return { engine, playback, restored, id: ++sequence }
     }
 
     function fail(error: unknown, operation: 'read' | 'save' | 'reset') {
@@ -119,24 +154,25 @@ export function useWorldSession() {
 
     async function save() {
       if (disposed || !current.session || current.confirmRestore) return
-      if (busy) {
-        if (current.status === 'saving') queuedSave = true
-        return
-      }
+      if (busy && current.status !== 'saving') return
+      // Take the snapshot now, even when an earlier autosave is still committing.
+      // A pause followed immediately by pagehide must enqueue the newer state.
+      const write = ++latestWrite
+      const { engine, playback } = current.session
       busy = true
       update({ status: 'saving', error: null })
-      const { engine } = current.session
       try {
-        const savedAt = await storage.save({ world: engine.world, clock: engine.clock })
-        update({ status: 'idle', lastSavedAt: savedAt })
+        const savedAt = await storage.save({
+          world: engine.world,
+          clock: engine.clock,
+          simulatedThrough: playback.timeline.simulatedThrough,
+        })
+        if (write === latestWrite) update({ status: 'idle', lastSavedAt: savedAt })
+        else update({ lastSavedAt: savedAt })
       } catch (error) {
-        fail(error, 'save')
+        if (write === latestWrite) fail(error, 'save')
       } finally {
-        busy = false
-        if (queuedSave) {
-          queuedSave = false
-          if (current.status === 'idle') void save()
-        }
+        if (write === latestWrite) busy = false
       }
     }
 
@@ -153,7 +189,11 @@ export function useWorldSession() {
         // keep that game. Opening the title screen itself never creates or writes one.
         const keepLocal = !stored && reason === 'retry' && current.played
         const nextSession = stored
-          ? session(new SimulationEngine(stored.world, undefined, stored.clock), true)
+          ? session(
+              new SimulationEngine(stored.world, undefined, stored.clock),
+              true,
+              stored.simulatedThrough,
+            )
           : keepLocal
             ? current.session
             : null
@@ -184,17 +224,23 @@ export function useWorldSession() {
       if (disposed || busy) return
       const replacing = Boolean(current.session) || current.hasUnreadableSave
       const engine = newEngine()
+      const through = Date.now()
       if (storageUnavailable) {
-        update({ session: session(engine, false), screen: 'game', played: true, lastSavedAt: null })
+        update({
+          session: session(engine, false, through),
+          screen: 'game',
+          played: true,
+          lastSavedAt: null,
+        })
         return
       }
       busy = true
       update({ status: 'resetting', error: null })
       try {
-        const snapshot = { world: engine.world, clock: engine.clock }
+        const snapshot = { world: engine.world, clock: engine.clock, simulatedThrough: through }
         const savedAt = replacing ? await storage.reset(snapshot) : await storage.save(snapshot)
         update({
-          session: session(engine, false),
+          session: session(engine, false, through),
           screen: 'game',
           played: true,
           status: 'idle',
@@ -206,7 +252,7 @@ export function useWorldSession() {
         // If the first write is denied or the disk is full, a fresh game remains playable.
         // An existing or conflicting save is kept until an explicit replacement succeeds.
         if (!replacing && !(error instanceof SaveConflictError || error instanceof InvalidSaveError)) {
-          update({ session: session(engine, false), screen: 'game', played: true })
+          update({ session: session(engine, false, through), screen: 'game', played: true })
           fail(error, 'save')
         } else {
           fail(error, 'reset')
@@ -228,7 +274,7 @@ export function useWorldSession() {
     }
 
     function home() {
-      if (busy || current.screen !== 'game') return
+      if ((busy && current.status !== 'saving') || current.screen !== 'game') return
       update({ screen: 'home' })
       if (!current.confirmRestore) void save()
     }
@@ -237,7 +283,24 @@ export function useWorldSession() {
       if (current.screen === 'game') void save()
     }
 
+    function settleInput(): Session | null {
+      if (current.screen !== 'game' || !current.session || (busy && current.status !== 'saving'))
+        return null
+      return current.session.playback.settleForInput() ? current.session : null
+    }
+
     actions.current = {
+      speed(next) {
+        const active = settleInput()
+        if (!active || active.engine.speed === next) return
+        active.engine.setSpeed(next)
+        active.playback.start()
+        void save()
+      },
+      power(command) {
+        const active = settleInput()
+        return active ? active.engine.usePower(command) : { ok: false, message: 'L’île se met à jour.' }
+      },
       save,
       reset,
       resume,
@@ -245,30 +308,52 @@ export function useWorldSession() {
       retry: () => (current.confirmRestore || !current.session ? void read('retry') : void save()),
     }
     void read('open')
-    const onHidden = () => {
-      if (document.hidden) autosave()
+    const suspend = () => {
+      if (suspended) return
+      suspended = true
+      if (current.screen !== 'game') return
+      current.session?.playback.stop()
+      autosave()
     }
-    const onFocus = () => {
-      // A second tab can create the first save while this title screen is in the background.
-      if (current.screen === 'home' && !current.session && current.status === 'idle') void read('open')
+    const wake = () => {
+      if (pageHidden || document.hidden) return
+      suspended = false
+      if (current.screen === 'game') current.session?.playback.start()
+      else if (current.screen === 'home' && !current.session && current.status === 'idle')
+        void read('open')
     }
-    const onPageHide = autosave
-    document.addEventListener('visibilitychange', onHidden)
+    const onVisibility = () => (document.hidden ? suspend() : wake())
+    const onPageHide = () => {
+      pageHidden = true
+      suspend()
+    }
+    const onPageShow = () => {
+      pageHidden = false
+      wake()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', onPageHide)
-    window.addEventListener('focus', onFocus)
+    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('focus', wake)
     return () => {
       disposed = true
       actions.current = null
+      current.session?.playback.stop()
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onHidden)
+      document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', onPageHide)
-      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('focus', wake)
       storage.close()
     }
   }, [])
 
   return {
     ...state,
+    onFrame,
+    onSpeedChange: (speed: SimulationSpeed) => actions.current?.speed(speed),
+    onPower: (command: GodCommand): GodResult =>
+      actions.current?.power(command) ?? { ok: false, message: 'L’île se met à jour.' },
     onSave: () => actions.current?.save(),
     onRetry: () => actions.current?.retry(),
     onReset: () => actions.current?.reset(),

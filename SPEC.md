@@ -62,6 +62,12 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 
 La barre supérieure propose pause (×0), ×1, ×3 et ×10. Elle indique la population et donne accès au réglage des micro-icônes et aux statistiques de l’île.
 
+### Temps écoulé en l’absence du joueur
+
+Après la création d’une partie, le temps passé sur l’accueil, en arrière-plan ou avec l’application fermée compte pour l’île. Sur **Continuer**, ou lorsque l’application redevient visible, elle rejoue les ticks manquants à la dernière vitesse choisie. Deux heures d’absence à ×3 représentent six heures simulées. **Pause** conserve le monde et la fraction de tick jusqu’à ce que le joueur relance le temps.
+
+Les anciennes sauvegardes prennent leur dernière date d’écriture comme point de départ. Le moteur utilise les mêmes lois, le même hasard et les mêmes décisions qu’en jeu. Une longue absence est traitée sur plusieurs images. Revenir à l’accueil pendant le rattrapage enregistre le point atteint, pour que **Continuer** puisse reprendre le calcul. À partir d’une minute d’absence, un bilan indique comment la population a changé.
+
 ## Interface Atlas
 
 L’écran de jeu occupe `100dvh` sur `100vw`. Le Canvas utilise `touch-action: none` et la page ne défile pas. L’interface privilégie le portrait mobile et l’usage à une main, avec un dock flottant en bas. Elle s’adapte aussi au paysage et au bureau. Le glissement à un doigt ou à la souris déplace la caméra. Le pincement à deux doigts ou la molette règle le zoom.
@@ -85,7 +91,7 @@ Les badges sur la carte durent 1,5 seconde et peuvent être masqués. Une décou
 
 ## Architecture cible
 
-Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. L’accueil propose **Nouvelle partie** et **Continuer**. La première visite crée un monde uniquement lorsque le joueur choisit de commencer. Une partie existante attend sur l’accueil sans faire avancer le temps. Pendant le jeu, la partie est enregistrée dans IndexedDB toutes les 30 secondes de temps réel au premier plan. Une écriture est aussi demandée lorsque la page est masquée. Le menu **Gérer la partie** permet de sauvegarder immédiatement, de revenir à l’accueil en enregistrant la progression ou de confirmer une nouvelle partie. Les sauvegardes manuelles et automatiques actualisent le même emplacement local. La reprise restaure les êtres vivants, leurs savoirs et souvenirs, la carte, les ressources, le hasard et l’horloge, y compris la pause. Le temps passé avec le jeu fermé ne fait pas avancer la simulation.
+Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. L’accueil propose **Nouvelle partie** et **Continuer**. La première visite crée un monde uniquement lorsque le joueur choisit de commencer. Pendant le jeu, la partie est enregistrée dans IndexedDB toutes les 30 secondes de temps réel au premier plan. Une écriture est aussi demandée lorsque la page est masquée. Le menu **Gérer la partie** permet de sauvegarder immédiatement, de revenir à l’accueil en enregistrant la progression ou de confirmer une nouvelle partie. Les sauvegardes manuelles et automatiques actualisent le même emplacement local. La reprise restaure les êtres vivants, leurs savoirs et souvenirs, la carte, les ressources, le hasard et l’horloge, y compris la pause. L’instant déjà simulé est enregistré séparément de la date d’écriture.
 
 ```text
 SPEC.md
