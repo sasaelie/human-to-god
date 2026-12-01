@@ -57,6 +57,8 @@ export interface Human extends Entity {
   health: number
   hunger: number
   thirst?: number
+  /** Moisture on the body from 0 (dry) to 100 (soaked); missing in older worlds. */
+  wetness?: number
   waterKnowledge?: Record<WaterKind, Knowledge>
   energy: number
   dna: DNA

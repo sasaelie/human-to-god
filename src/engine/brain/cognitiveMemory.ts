@@ -26,6 +26,7 @@ const techniques = [
   { field: 'craftKnowledge', topic: 'la vannerie' },
   { field: 'guardKnowledge', topic: 'la protection d’écorce' },
   { field: 'hideKnowledge', topic: 'la préparation des peaux' },
+  { field: 'restKnowledge', topic: 'la récupération par le sommeil' },
 ] as const
 
 const places: Record<SpatialMemory['kind'], string> = {

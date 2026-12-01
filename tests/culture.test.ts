@@ -4,6 +4,7 @@ import { decayMemories, logHuman, remember, transmitCulture } from '../src/engin
 import { generateWorld } from '../src/engine/mapGenerator'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { TICK_SECONDS } from '../src/engine/constants'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
 import type { SpatialMemory } from '../src/types/simulation'
 
 function encounter() {
@@ -77,6 +78,18 @@ test('un témoignage atténué préserve le savoir personnel plus sûr', () => {
   const personal = { ...learner.knowledge.berry_safe }
   transmitCulture(world, () => 0)
   assert.deepEqual(learner.knowledge.berry_safe, personal)
+})
+
+test('un humain peut raconter à un autre ce qu’il a appris du repos', () => {
+  const { world, teacher, learner } = encounter()
+  const result = new SimulationEngine(world).usePower({ power: 'teach', humanId: teacher.id, kind: 'rest' })
+  assert.ok(result.ok)
+  assert.equal(learner.restKnowledge, undefined)
+  const energyBefore = learner.energy
+  transmitCulture(world, () => 0)
+  assert.deepEqual(learner.restKnowledge, { value: 1, confidence: 0.9 })
+  assert.equal(learner.energy, energyBefore)
+  assert.ok(learner.logs.some(line => line.includes(teacher.name) && line.includes('sommeil')))
 })
 
 test('un lieu partagé garde ses coordonnées avec une force atténuée et indépendante', () => {

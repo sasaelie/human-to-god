@@ -3,11 +3,12 @@ import {
   type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
-  Activity, Check, Cherry, ChevronLeft, Droplet, Eye, Feather, Fingerprint,
+  Activity, Check, Cherry, ChevronLeft, Droplet, Droplets, Eye, Feather, Fingerprint,
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
-  Shield, ShoppingBasket, Sparkles, Sprout, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
+  Shield, ShoppingBasket, Sparkles, Sprout, TreeDeciduous, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
-import type { GodResult, TeachingKind } from '../engine/godPowers'
+import type { GodResult } from '../engine/godPowers'
+import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { FamilyPanel } from './FamilyPanel'
@@ -25,31 +26,46 @@ const traits = [
   { key: 'sociability', name: 'Sociabilité', icon: MessageCircle },
 ] as const satisfies readonly { key: keyof DNA; name: string; icon: LucideIcon }[]
 
+const lessonGroups = ['Alimentation et faune', 'Eau et repos', 'Techniques'] as const
+const teachingAppearance = {
+  berry_safe: { group: 'Alimentation et faune', icon: Cherry, colour: '#f3b951' },
+  berry_toxic: { group: 'Alimentation et faune', icon: Cherry, colour: '#c59be5' },
+  prey: { group: 'Alimentation et faune', icon: Rabbit, colour: '#d8d5c3' },
+  predator: { group: 'Alimentation et faune', icon: PawPrint, colour: '#ea9e88' },
+  fresh_water: { group: 'Eau et repos', icon: Droplet, colour: '#8bdfcd' },
+  salt_water: { group: 'Eau et repos', icon: Waves, colour: '#91b5d3' },
+  rest: { group: 'Eau et repos', icon: Moon, colour: '#abc5cf' },
+  basket: { group: 'Techniques', icon: ShoppingBasket, colour: '#d4b87b' },
+  barkGuard: { group: 'Techniques', icon: Shield, colour: '#c6bd92' },
+  hide: { group: 'Techniques', icon: PawPrint, colour: '#c6ad90' },
+} satisfies Record<TeachingKind, { group: typeof lessonGroups[number]; icon: LucideIcon; colour: string }>
+
+const groupedLessons = lessonGroups.map(name => ({
+  name,
+  kinds: teachingKinds.filter(kind => teachingAppearance[kind].group === name),
+}))
+
+function describeTopic(kind: TeachingKind) {
+  return { name: teachingCatalog[kind].name, ...teachingAppearance[kind] }
+}
+
 export const knowledgeTopics = {
-  berry_safe: { name: 'Baies ambrées', icon: Cherry, colour: '#f3b951' },
-  berry_toxic: { name: 'Baies pourpres', icon: Cherry, colour: '#c59be5' },
-  prey: { name: 'Proies', icon: Rabbit, colour: '#d8d5c3' },
-  predator: { name: 'Loups', icon: PawPrint, colour: '#ea9e88' },
+  berry_safe: describeTopic('berry_safe'),
+  berry_toxic: describeTopic('berry_toxic'),
+  prey: describeTopic('prey'),
+  predator: describeTopic('predator'),
   human: { name: 'Humains', icon: UsersRound, colour: '#f2dfac' },
 } satisfies Record<KnowledgeKind, { name: string; icon: LucideIcon; colour: string }>
 export const topicKeys = Object.keys(knowledgeTopics) as KnowledgeKind[]
 export const waterTopics = [
-  { key: 'fresh_water', name: 'Eau douce', icon: Droplet, colour: '#8bdfcd' },
-  { key: 'salt_water', name: 'Eau salée', icon: Waves, colour: '#91b5d3' },
+  { key: 'fresh_water', ...describeTopic('fresh_water') },
+  { key: 'salt_water', ...describeTopic('salt_water') },
 ] as const
-const neutral = { value: 0, confidence: 0 }
 const memoryTopics = {
   food: { name: 'Nourriture', icon: Sprout, colour: '#a8c99b' },
   danger: { name: 'Danger', icon: Shield, colour: '#e9a08d' },
   water: { name: 'Point d’eau', icon: Droplet, colour: '#8bdfcd' },
 } satisfies Record<SpatialMemory['kind'], { name: string; icon: LucideIcon; colour: string }>
-
-const revelations = [
-  { kind: 'berry_safe', lesson: 'Ces baies sont comestibles.' },
-  { kind: 'berry_toxic', lesson: 'Ces baies sont toxiques.' },
-  { kind: 'prey', lesson: 'La chasse peut nourrir.' },
-  { kind: 'predator', lesson: 'Les loups sont dangereux.' },
-] as const satisfies readonly { kind: TeachingKind; lesson: string }[]
 
 interface DialogProps {
   variant: 'inspector' | 'stats' | 'island-journal' | 'weather'
@@ -168,12 +184,8 @@ function KnowledgePanel({ human }: { human: Human }) {
         <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
         <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
         <tbody>
-          {topicKeys.map(key => <KnowledgeRow key={key} {...knowledgeTopics[key]} entry={human.knowledge[key]} />)}
-          {waterTopics.map(({ key, ...topic }) => <KnowledgeRow key={key} {...topic} entry={human.waterKnowledge?.[key] ?? neutral} />)}
-          <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? neutral} />
-          <KnowledgeRow name="Vannerie" icon={ShoppingBasket} colour="#d4b87b" entry={human.craftKnowledge ?? neutral} />
-          <KnowledgeRow name="Travail de l’écorce" icon={Shield} colour="#c6bd92" entry={human.guardKnowledge ?? neutral} />
-          <KnowledgeRow name="Usage des peaux" icon={PawPrint} colour="#c6ad90" entry={human.hideKnowledge ?? neutral} />
+          {teachingKinds.map(kind => <KnowledgeRow key={kind} {...describeTopic(kind)} entry={readTeachingKnowledge(human, kind)} />)}
+          <KnowledgeRow {...knowledgeTopics.human} entry={human.knowledge.human} />
         </tbody>
       </table>
       <dl className="obs-equipment" aria-label="Croyance">
@@ -229,13 +241,14 @@ type InspectorTab = (typeof tabs)[number]
 
 interface InspectorProps {
   human: Human
+  canopyCover: number
   family: FamilyDetails
   onInspect(id: string): void
   onClose(): void
   onTeach(kind: TeachingKind): Pick<GodResult, 'ok' | 'message'>
 }
 
-function InspectorContent({ human, family, onInspect, onClose, onTeach }: InspectorProps) {
+function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTeach }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
   const [teaching, setTeaching] = useState(false)
@@ -283,27 +296,35 @@ function InspectorContent({ human, family, onInspect, onClose, onTeach }: Inspec
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <Vitals human={human} />
       {teaching ? (
         <>
           <div className="obs-scroll obs-teach-scroll">
             <fieldset className="obs-lessons">
               <legend>Transmettre un savoir</legend>
               <p>La confiance dans ce savoir passera à 100 %.</p>
-              <div className="obs-choices">
-                {revelations.map(({ kind, lesson }, index) => {
-                  const { name, icon: Icon, colour } = knowledgeTopics[kind]
-                  return (
-                    <label key={kind} className={`obs-choice${selected === kind ? ' is-selected' : ''}`}>
-                      <input type="radio" ref={index === 0 ? firstChoice : undefined} name={`${id}-revelation`}
-                        checked={selected === kind} onChange={() => setSelected(kind)} />
-                      <Icon aria-hidden="true" color={colour} size={18} />
-                      <span><strong>{name}</strong><small>{lesson}</small></span>
-                      <span className="obs-radio" aria-hidden="true">{selected === kind && <Check size={12} />}</span>
-                    </label>
-                  )
-                })}
-              </div>
+              {groupedLessons.map(({ name: group, kinds }) => <section key={group} className="obs-lesson-group">
+                <h3>{group}</h3>
+                <div className="obs-choices">
+                  {kinds.map(kind => {
+                    const { name, lesson } = teachingCatalog[kind]
+                    const { icon: Icon, colour } = teachingAppearance[kind]
+                    const choiceId = `${id}-lesson-${kind}`
+                    return (
+                      <label key={kind} className={`obs-choice${selected === kind ? ' is-selected' : ''}`}>
+                        <input type="radio" ref={kind === teachingKinds[0] ? firstChoice : undefined} name={`${id}-revelation`}
+                          aria-labelledby={choiceId} aria-describedby={`${choiceId}-description ${choiceId}-confidence`}
+                          checked={selected === kind} onChange={() => setSelected(kind)} />
+                        <Icon aria-hidden="true" color={colour} size={18} />
+                        <span><strong id={choiceId}>{name}</strong>
+                          <small id={`${choiceId}-description`}>{lesson.charAt(0).toLocaleUpperCase('fr-FR') + lesson.slice(1)}.</small>
+                          <small className="obs-choice-confidence" id={`${choiceId}-confidence`}>Confiance actuelle {percent(readTeachingKnowledge(human, kind).confidence)}</small>
+                        </span>
+                        <span className="obs-radio" aria-hidden="true">{selected === kind && <Check size={12} />}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </section>)}
             </fieldset>
           </div>
           {notice && <p className="obs-notice px-5 pt-1" role="alert">{notice}</p>}
@@ -321,6 +342,11 @@ function InspectorContent({ human, family, onInspect, onClose, onTeach }: Inspec
         </>
       ) : (
         <>
+          <Vitals human={human} />
+          <dl className="obs-exposure" aria-label="Exposition à la météo">
+            <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
+            <div><dt><TreeDeciduous aria-hidden="true" size={14} />Couvert des arbres</dt><dd>{percent(canopyCover)}</dd></div>
+          </dl>
           <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
             {tabs.map((tab, index) => (
               <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}

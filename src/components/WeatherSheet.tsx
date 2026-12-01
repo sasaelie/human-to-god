@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { Check, CloudRain, CloudSun, Droplets, Sun } from 'lucide-react'
+import { Check, CloudRain, CloudSun, Droplets, Sun, Wind } from 'lucide-react'
 import type { Climate } from '../engine/climate'
 import type { WeatherControl } from '../types/simulation'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
@@ -36,9 +36,9 @@ export function WeatherSheet({ climate, moisture, mode, onChange, onClose }: Wea
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <dl className="island-weather-moisture">
-        <dt><Droplets size={16} aria-hidden="true" />Humidité du sol</dt>
-        <dd>{Math.round(moisture * 100)} %</dd>
+      <dl className="island-weather-readings">
+        <div><dt><Wind size={16} aria-hidden="true" />Vent</dt><dd>{Math.round(climate.windKph)} km/h</dd></div>
+        <div><dt><Droplets size={16} aria-hidden="true" />Humidité du sol</dt><dd>{Math.round(moisture * 100)} %</dd></div>
       </dl>
       <div className="obs-scroll island-weather-choices" role="group" aria-label="Régler les précipitations">
         {choices.map(({ mode: value, title: label, text, icon: Icon }) => (

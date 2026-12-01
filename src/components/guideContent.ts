@@ -1,5 +1,5 @@
 import {
-  BookOpenText, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Flame, Focus,
+  BookOpenText, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Droplets, Eye, Feather, Fingerprint, Flame, Focus,
   FolderOpen, GitFork, Hand, Heart, Hexagon, House, Keyboard, Layers3, Map, MapPin, MessageCircle, Pause, PawPrint, Sprout, Trees,
   Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
@@ -39,7 +39,7 @@ const powerTips = {
 
 const biomeTips = {
   'Eau profonde': 'L’océan profond sépare les trois îles et empêche toute traversée à pied. La navigation en bateau est prévue en V2.',
-  'Eau peu profonde': 'Les humains peuvent avancer dans cette frange d’eau près du rivage.',
+  'Eau peu profonde': 'Les humains peuvent avancer dans cette frange d’eau près du rivage. La traverser mouille leur corps, même par ciel clair.',
   Plage: 'Le sable clair dessine le bord de chaque île.',
   Prairie: 'Les zones d’herbe dégagées laissent bien voir les déplacements.',
   Forêt: 'Les groupes d’arbres signalent les zones boisées.',
@@ -60,7 +60,7 @@ const entityTips = {
 const waterTips = {
   'Source d’eau douce': `L’eau jaillit en un point. Une gorgée d’eau douce réduit la soif de ${HYDRATION.freshRelief} points, dans la limite de la jauge.`,
   'Lac d’eau douce': 'La rive du lac donne accès à l’eau douce. Un humain peut se souvenir de ce lieu après y avoir bu.',
-  'Rivière d’eau douce': 'Les humains peuvent traverser ce cours d’eau peu profond et boire sur ses rives.',
+  'Rivière d’eau douce': 'Un humain peut boire depuis la berge. S’il entre dans la rivière pour la traverser, son corps se mouille.',
   'Mer salée': `Boire de l’eau de mer augmente la soif de ${HYDRATION.saltLoad} points et peut blesser un humain déjà déshydraté.`,
 } satisfies Record<typeof mapWaters[number]['title'], string>
 
@@ -77,7 +77,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Agir depuis une fiche',
         items: [{
           label: 'Enseigner', icon: Sparkles, color: '#fbbf49',
-          text: 'Dans la fiche d’un humain, choisissez Enseigner, un sujet, puis Transmettre. La carte se centre sur lui et un halo doré marque la révélation. Sa confiance dans ce savoir atteint 100 %. La première révélation lui donne une conviction de 80 % en la présence divine.',
+          text: 'Dans la fiche d’un humain, choisissez Enseigner, un sujet, puis Transmettre. Les dix sujets couvrent les baies ambrées, les baies pourpres, les proies, les loups, l’eau douce, l’eau salée, le repos, la vannerie, le travail de l’écorce et l’usage des peaux. La confiance atteint 100 % et un halo doré apparaît autour de l’humain. Il peut ensuite mettre son savoir en pratique et le partager.',
         }],
       },
     ],
@@ -120,12 +120,14 @@ export const guideSections: readonly GuideSection[] = [
         items: [
           { label: 'Santé', icon: Heart, color: '#9dcc9b', text: 'Le cœur indique les points de vie. Une morsure ou des baies toxiques les font baisser. À zéro, l’humain meurt.' },
           { label: 'Faim', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la faim. Elle augmente avec le temps. À 100, l’humain commence à perdre de la santé.' },
-          { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Chaque humain découvre en buvant les effets de l’eau douce et de l’eau salée.' },
+          { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Un humain peut découvrir en buvant les effets de l’eau douce et de l’eau salée.' },
+          { label: 'Humidité corporelle', icon: Droplets, color: '#8bdfcd', text: 'Cette valeur indique à quel point l’humain est mouillé. La pluie, la neige et la traversée d’un haut-fond ou d’une rivière la font monter. La neige mouille plus lentement que la pluie. Sur terre, par temps sec, la chaleur et le vent accélèrent le séchage.' },
+          { label: 'Couvert des arbres', icon: Trees, text: 'Près du tronc d’un arbre adulte vivant, le feuillage atténue les précipitations et le vent. Le pourcentage de couvert diminue vers le bord du feuillage. Par temps frais, le sommeil rend moins d’énergie. Le vent et un corps mouillé accentuent cet effet.' },
           { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
           { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'En forêt, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
           { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge une entité bénéfique ou dangereuse. La confiance indique à quel point il se fie à ce jugement.' },
-          { label: 'Croyance en la présence divine', icon: Sparkles, text: 'La fiche distingue une révélation vécue d’un récit reçu. Un humain peut transmettre sa croyance lors d’une rencontre. Le destinataire reçoit 70 % de la conviction du témoin.' },
+          { label: 'Croyance en la présence divine', icon: Sparkles, text: 'Une première révélation donne une conviction de 80 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
           { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite des traits de ses parents avec de petites mutations et commence avec une mémoire vierge.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
@@ -162,7 +164,7 @@ export const guideSections: readonly GuideSection[] = [
         items: [
           { label: 'Pause, ×1, ×3 et ×10', icon: Pause, text: 'Accélérez pour observer plusieurs générations. En pause, le temps s’arrête et les pouvoirs divins restent disponibles.' },
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
-          { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le pourcentage indique l’humidité moyenne du sol, qui sèche progressivement par temps clair.' },
+          { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le panneau affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique sa propre humidité corporelle.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
           { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 événements les plus récents, datés selon le temps simulé. Filtrez les actions humaines, divines ou naturelles. Inspectez un humain vivant depuis une entrée qui le concerne.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent dans tout l’archipel.' },

@@ -52,7 +52,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
   if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
-  if (!optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
+  if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
 

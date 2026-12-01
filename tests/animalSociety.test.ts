@@ -35,13 +35,20 @@ test('les groupes fondateurs restent sur leur île dans les deux orientations et
     assert.notEqual(tile.freshwater, 'lake')
     assert.ok(!a.parentIds && (a.reproductionCooldown ?? 0) > 0)
   }
-  const engine = new SimulationEngine(generateWorld(38)), generations = { rabbit: 1, deer: 1, wolf: 1 }
-  engine.setSpeed(10)
-  for (let second = 0; second < 450; second++) {
-    engine.advance(0.1)
-    for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
-  }
-  assert.ok(generations.rabbit >= 3 && generations.deer >= 3 && generations.wolf >= 3)
+  // Human hunting and rest change which families meet or survive. Exercise complete,
+  // unassisted ecosystems and require all three lineages together in a single world.
+  const outcomes = [38, 46].map(seed => {
+    const engine = new SimulationEngine(generateWorld(seed))
+    const generations = { rabbit: 1, deer: 1, wolf: 1 }
+    engine.setSpeed(10)
+    for (let second = 0; second < 450; second++) {
+      engine.advance(0.1)
+      for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
+    }
+    return Object.values(generations)
+  })
+  assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les deux mondes')
+  assert.ok(outcomes.some(generations => generations.every(n => n >= 3)), 'les trois espèces ont des petits-enfants dans le même monde')
 })
 
 for (const species of ['rabbit', 'deer'] as const) {

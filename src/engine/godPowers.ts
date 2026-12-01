@@ -1,4 +1,4 @@
-import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
+import type { Animal, GodPower, Human, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
 import { nextSerial } from './entityIds'
 import { archiveDeath, individualLabel, remainsLabel } from './family'
@@ -7,9 +7,10 @@ import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
 import { leaveRemains } from './remains'
+import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
-export type TeachingKind = Exclude<KnowledgeKind, 'human'>
+export type { TeachingKind } from './teaching'
 type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string; terrainOnly?: boolean }
 export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind } |
   { power: 'weather'; mode: WeatherControl }
@@ -17,12 +18,6 @@ export type GodResult = { ok: boolean; message: string; humanId?: string; animal
 
 type Entity = Human | Animal | Resource
 const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
-const lessons = {
-  berry_safe: { value: 1, text: 'les baies ambre sont comestibles' },
-  berry_toxic: { value: -1, text: 'les baies pourpres sont toxiques' },
-  prey: { value: 1, text: 'les proies peuvent nourrir les humains' },
-  predator: { value: -1, text: 'les loups sont dangereux' },
-} as const satisfies Record<TeachingKind, { value: number; text: string }>
 
 const positionOf = ({ x, y }: Position): Position => ({ x, y })
 
@@ -98,17 +93,17 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
   if (command.power === 'teach') {
     const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
     if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
-    if (!Object.hasOwn(lessons, command.kind)) return { ok: false, message: 'Ce savoir ne peut pas être révélé.' }
-    const lesson = lessons[command.kind]
-    human.knowledge[command.kind] = { value: lesson.value, confidence: 1 }
+    if (!Object.hasOwn(teachingCatalog, command.kind)) return { ok: false, message: 'Ce savoir ne peut pas être révélé.' }
+    const { lesson } = teachingCatalog[command.kind]
+    revealKnowledge(human, command.kind)
     human.nextDecisionAt = world.elapsedSeconds
     if (human.belief?.source !== 'revelation') {
       human.belief = { confidence: Math.max(0.8, human.belief?.confidence ?? 0), source: 'revelation' }
       logHuman(human, 'A ressenti une présence divine lors de la révélation.')
     }
-    logHuman(human, `A appris par révélation que ${lesson.text}.`)
+    logHuman(human, `A appris par révélation que ${lesson}.`)
     return {
-      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson.text} (confiance 100 %).`,
+      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson} (confiance 100 %).`,
       event: { kind: 'teaching', from: positionOf(human), humanId: human.id },
     }
   }

@@ -31,6 +31,10 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 
 Le printemps, l’été, l’automne et l’hiver suivent l’horloge de l’île. Température et humidité déterminent le temps clair, la pluie ou la neige. Une année correspond à une année de vieillissement humain. La pause fige le climat. L’accélération et le rattrapage hors ligne suivent le même calendrier.
 
+Le panneau météo affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique son **humidité corporelle** de 0 à 100 % et le **couvert des arbres** à sa position. La pluie mouille progressivement le corps, la neige le mouille plus lentement. Traverser une rivière ou un haut-fond mouille aussi un humain par ciel dégagé. Boire depuis une berge sèche ou marcher sur la case d’une source permet de rester hors de l’eau.
+
+Sur terre et par temps sec, la chaleur et le vent accélèrent le séchage. Le feuillage d’un arbre adulte vivant atténue localement les précipitations et le vent. Cette protection est plus forte près du tronc et diminue vers le bord du feuillage. Une jeune pousse, du bois mort ou un arbre aux racines inondées offrent un couvert nul. Par temps frais, le sommeil rend moins d’énergie. Le vent et l’humidité corporelle accentuent cet effet. Le cerveau apprend du gain d’énergie réellement observé à l’issue du repos.
+
 La faune réagit à son environnement par espèce. Lapins et cerfs broutent et fuient les menaces proches. Lorsqu’un individu repère un humain ou un loup, il peut alerter ses congénères à portée qui fuient le lieu signalé. Les loups patrouillent, poursuivent une cible et mordent à portée. Un loup peut appeler les loups proches vers la dernière position d’une cible qu’il a vue. Ces signaux temporaires circulent au sein d’une espèce, sur une même terre accessible. L’apprentissage individuel et la transmission culturelle concernent les humains.
 
 Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils sont proches et au calme, avec assez de réserves et d’habitat sur leur île. Les herbivores reconstituent leurs réserves en broutant et les loups en capturant des proies. La reproduction tient compte du lien de parenté, du délai depuis la dernière naissance et, pour les loups, du nombre de proies. Les jeunes loups suivent leurs parents avant de chasser.
@@ -85,7 +89,9 @@ Sur l’île principale comme sur chacun des deux îlots, les cinq pouvoirs de p
 | `spawn_spring` | Fait jaillir une source d’eau douce à l’endroit touché, y compris en pause. |
 | `smite` | Frappe le lieu touché, jusque sur les îlots ou en mer. Sur une silhouette visible, la foudre atteint l’entité. Sur un arbre, elle atteint le terrain à son pied. |
 | `weather` | Le joueur peut imposer des précipitations, les arrêter, ou rendre la main au cycle naturel. Par temps froid, les précipitations se changent en neige. |
-| `teach` | Depuis l’inspecteur, révèle à l’humain sélectionné la valeur d’un type parmi `berry_safe`, `berry_toxic`, `prey` et `predator`, avec une confiance de 1. |
+| `teach` | Depuis l’inspecteur, révèle l’un des dix savoirs à l’humain sélectionné et porte sa confiance dans ce savoir à 1. |
+
+Les dix enseignements disponibles sont les baies ambrées (`berry_safe`), les baies pourpres (`berry_toxic`), les proies (`prey`), les loups (`predator`), l’eau douce (`fresh_water`), l’eau salée (`salt_water`), le repos (`rest`), la vannerie (`basket`), le travail de l’écorce (`barkGuard`) et l’usage des peaux (`hide`). Chacun de ces savoirs peut ensuite être transmis lors d’une rencontre entre humains, avec la même atténuation de confiance que les découvertes personnelles. Par exemple, la leçon de vannerie lui apprend l’utilité d’un panier, qu’il doit encore fabriquer.
 
 La barre supérieure propose pause (×0), ×1, ×3 et ×10. Elle indique la population et donne accès au réglage des micro-icônes et aux statistiques de l’île.
 

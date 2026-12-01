@@ -33,10 +33,11 @@
 .obs-equipment dt { font-weight: 500; font-size: .83rem; }
 .obs-equipment dd { color: var(--obs-muted); font-size: .79rem; }
 .obs-equipment dt svg { color: #d4b87b; }
-.island-weather-moisture { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 20px; margin: 0; color: var(--obs-muted); border-bottom: 1px solid var(--obs-edge); }
-.island-weather-moisture dt { display: flex; align-items: center; gap: 6px; font-size: .82rem; }
-.island-weather-moisture dt svg { color: #92cdce; }
-.island-weather-moisture dd { font: .81rem/1.3 var(--mono); color: #dbe8db; }
+.island-weather-readings { display: grid; flex: none; gap: 6px; padding: 10px 20px; margin: 0; color: var(--obs-muted); border-bottom: 1px solid var(--obs-edge); }
+.island-weather-readings > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.island-weather-readings dt { display: flex; align-items: center; gap: 6px; font-size: .82rem; }
+.island-weather-readings dt svg { color: #92cdce; }
+.island-weather-readings dd { font: .81rem/1.3 var(--mono); color: #dbe8db; }
 .island-weather-choices { padding: 15px 19px 18px; display: grid; gap: 7px; }
 .island-weather-choices button {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
@@ -80,7 +81,12 @@
 .obs-close { flex: none; margin: -4px -7px 0 0; align-self: flex-start; width: 42px; height: 42px; display: grid; place-items: center; background: transparent; color: #d8e1d9; border: 1px solid transparent; border-radius: 50%; }
 .obs-close:hover, .obs-back:hover { background: #c7ddcf12; }
 .obs-dialog :focus-visible { outline: 2px solid #e9c485; outline-offset: -2px; }
-.obs-vitals { margin: 0 21px 10px; padding: 11px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--obs-edge); }
+.obs-vitals { margin: 0 21px; padding: 11px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--obs-edge); }
+.obs-exposure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; padding: 7px 0; margin: 0 21px 4px; }
+.obs-exposure div, .obs-exposure dt { display: flex; align-items: center; gap: 4px; }
+.obs-exposure dt { color: var(--obs-muted); font-size: .72rem; }
+.obs-exposure dt svg { color: var(--obs-cyan); }
+.obs-exposure dd { font: .72rem/1.4 var(--mono); }
 .obs-vitals > div { min-width: 0; padding-inline: 8px; border-left: 1px solid var(--obs-edge); }
 .obs-vitals > div:first-child { padding-left: 0; border-left: 0; }
 .obs-vitals > div:last-child { padding-right: 0; }
@@ -146,12 +152,16 @@
 .obs-lessons { margin: 0; padding: 0; border: 0; min-width: 0; }
 .obs-lessons legend, .obs-stats-columns h3 { font: 600 1.38rem/1.15 var(--display); color: #f5edda; }
 .obs-lessons p { margin: 3px 0 12px; color: var(--obs-muted); font-size: .76rem; }
+.obs-lesson-group + .obs-lesson-group { margin-top: 15px; }
+.obs-lesson-group h3 { margin: 0 0 6px; color: var(--obs-cyan); font-weight: 600; font-size: .81rem; }
 .obs-choices { display: grid; gap: 5px; }
 .obs-choice { position: relative; display: flex; gap: 11px; align-items: center; padding: 8px 12px; cursor: pointer; border: 1px solid var(--obs-edge); border-radius: 7px; background: #d4ddc906; }
 .obs-choice > span:nth-last-child(2) { flex: 1; }
 .obs-choice strong, .obs-choice small { display: block; }
 .obs-choice strong { font-size: .80rem; font-weight: 500; }
 .obs-choice small { color: var(--obs-muted); font-size: .73rem; }
+.obs-choice .obs-choice-confidence { margin-top: 3px; color: #a0c9cd; font-size: .70rem; }
+.obs-choice > svg, .obs-radio { flex: none; }
 .obs-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .obs-choice:has(input:focus-visible) { outline: 2px solid #e9c485; outline-offset: -2px; }
 .obs-choice.is-selected { background: #dbb56c12; border-color: #d7b776; }
@@ -193,7 +203,7 @@
   .obs-head { padding: 12px 16px; gap: 10px; }
   .obs-inspector .obs-actions { padding: 9px max(16px, env(safe-area-inset-right)) max(11px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .obs-head h2 { font-size: 2rem; }
-  .obs-vitals { margin-inline: 16px; }
+  .obs-vitals, .obs-exposure { margin-inline: 16px; }
   .obs-vitals > div { padding-inline: 5px; }
   .obs-vitals dt { gap: 3px; }
   .obs-tabs { margin-inline: 16px; }

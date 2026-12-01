@@ -8,6 +8,8 @@ import { TICK_SECONDS } from '../src/engine/constants'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
+import { WorldTimeline } from '../src/engine/worldTimeline'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
 
@@ -57,6 +59,69 @@ test('recharger restitue exactement le monde, les savoirs, le hasard et la fract
     assert.deepEqual(replay.clock, live.clock)
   }
   assert.deepEqual(replay.world, world)
+})
+
+test('les leçons et l’humidité se conservent et la pluie agit aussi pendant une absence', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const live = new SimulationEngine(generateWorld(97))
+  const student = live.world.humans[0]
+  live.setSpeed(0)
+  for (const kind of teachingKinds) {
+    assert.ok(live.usePower({ power: 'teach', humanId: student.id, kind }).ok)
+  }
+  assert.ok(live.usePower({ power: 'weather', mode: 'wet' }).ok)
+  student.wetness = 17.5
+  const start = Date.UTC(2026, 11, 1)
+  await writer.save({ world: live.world, clock: live.clock, simulatedThrough: start })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  const timeline = new WorldTimeline(replay, saved.simulatedThrough)
+  timeline.advanceToward(start + 60_000)
+  const learner = replay.world.humans[0]
+  assert.equal(learner.wetness, 17.5)
+  for (const kind of teachingKinds) {
+    assert.equal(readTeachingKnowledge(learner, kind).confidence, 1)
+  }
+  assert.deepEqual(replay.world, live.world)
+
+  live.setSpeed(3)
+  replay.setSpeed(3)
+  const target = timeline.simulatedThrough + 2_500
+  live.advance(2.5)
+  while (timeline.remaining(target) > 0) timeline.advanceToward(target)
+  assert.ok((learner.wetness ?? 0) > 17.5)
+  assert.deepEqual(replay.world, live.world)
+})
+
+test('une ancienne partie reprend à sec et une humidité hors limites est refusée', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(99)
+  for (const human of world.humans) delete human.wetness
+  const first = world.humans[0]
+  const clock = { speed: 1, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  const baseline = structuredClone(world)
+  for (const human of baseline.humans) human.wetness = 0
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  const control = new SimulationEngine(baseline, undefined, clock)
+  for (const engine of [replay, control]) {
+    assert.ok(engine.usePower({ power: 'weather', mode: 'wet' }).ok)
+    engine.advance(1)
+  }
+  assert.deepEqual(replay.world, control.world)
+  for (const wetness of [0, 100]) {
+    assert.ok(isValidWorld({ ...world, humans: [{ ...first, wetness }] }, world.tiles))
+  }
+  for (const wetness of [-1, 100.1, NaN, Infinity, null, '23']) {
+    assert.equal(isValidWorld({ ...world, humans: [{ ...first, wetness }] }, world.tiles), false)
+  }
 })
 
 test('une partie en pause retrouve son horloge et les interventions effectuées en pause', async t => {

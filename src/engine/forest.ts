@@ -134,6 +134,9 @@ function alive(world: World, tree: ForestTree): boolean {
   const cell = rootCell(world, tree)
   return !!world.tiles[cell]?.island && !world.tiles[cell].freshwater && !isBurned(world, cell)
 }
+export function hasMatureCrown(world: World, tree: ForestTree): boolean {
+  return (tree.bornAt === null || world.elapsedSeconds >= tree.bornAt + maturity) && alive(world, tree)
+}
 function treeLabel(tree: ForestTree): string {
   const serial = tree.id.slice(tree.id.lastIndexOf('-') + 1)
   return `${speciesNames[tree.species]} ${tree.parentIds ? 'issu de semis ' : ''}n°${serial}`

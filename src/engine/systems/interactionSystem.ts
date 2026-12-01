@@ -323,6 +323,6 @@ export function learnFromRest(world: World, human: Human, brain: AgentBrain, emi
     emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
   }
   if (previous.confidence === 0 && deltaEnergy > 0 && human.restKnowledge.value > 0 && human.restKnowledge.confidence > 0) {
-    logHuman(human, 'A découvert que le sommeil lui rend de l’énergie.', world)
+    logHuman(human, `A découvert que le sommeil lui rend de l’énergie (+${amount(deltaEnergy)} lors de ce repos).`, world)
   }
 }

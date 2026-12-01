@@ -6,7 +6,9 @@ import { TICK_SECONDS } from '../src/engine/constants'
 import type { MapPower } from '../src/engine/godPowers'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
+import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
 import type { Position, World, WorldEvent } from '../src/types/simulation'
 
 const seed = 42091
@@ -128,6 +130,58 @@ test('une révélation modifie le seul humain ciblé et émet un événement à 
   assert.equal(events.length, 4)
   assert.equal(at(engine, 'inspect', pupil).humanId, undefined)
   assert.equal(engine.usePower({ power: 'teach', humanId: pupil.id, kind: 'prey' }).ok, false)
+})
+
+test('les six leçons sur l’eau, le repos et les techniques changent le savoir ciblé, même en pause', () => {
+  const world = clearing(), pupil = world.humans[0]
+  delete pupil.waterKnowledge // An older world may have no water table yet.
+  const engine = new SimulationEngine(world, still)
+  engine.setSpeed(0)
+  const events: WorldEvent[] = []
+  engine.subscribeEvents(event => events.push(event))
+  const before = structuredClone(pupil)
+  const newKinds = ['fresh_water', 'salt_water', 'rest', 'basket', 'barkGuard', 'hide'] as const
+  for (const kind of newKinds) {
+    assert.deepEqual(readTeachingKnowledge(pupil, kind), { value: 0, confidence: 0 })
+    const result = engine.usePower({ power: 'teach', humanId: pupil.id, kind })
+    assert.ok(result.ok)
+    assert.equal(result.message, world.journal?.at(-1)?.message)
+    assert.equal(world.journal?.at(-1)?.category, 'divine')
+    assert.match(pupil.logs.at(-1) ?? '', /A appris par révélation/)
+  }
+  const view = perceive(world, pupil)
+  const benefit = { value: 1, confidence: 1 }
+  assert.deepEqual(view.waterKnowledge, { fresh_water: benefit, salt_water: { value: -1, confidence: 1 } })
+  for (const entry of [view.restKnowledge, view.craftKnowledge, view.guardKnowledge, view.hideKnowledge]) {
+    assert.deepEqual(entry, benefit)
+  }
+  assert.equal(teachingKinds.length, 10)
+  assert.equal(events.length, newKinds.length)
+  assert.ok(events.every(event => event.kind === 'teaching' && event.humanId === pupil.id))
+  assert.deepEqual(pupil.knowledge, before.knowledge)
+  assert.deepEqual([pupil.health, pupil.thirst, pupil.energy, pupil.activity],
+    [before.health, before.thirst, before.energy, before.activity])
+  assert.deepEqual([pupil.basket, pupil.barkGuard, pupil.hide], [undefined, undefined, undefined])
+  assert.equal(engine.advance(10), 0)
+})
+
+test('la vannerie enseignée modifie un essai réel et un échec peut encore nuancer ce savoir', () => {
+  const world = clearing(), pupil = world.humans[0]
+  const engine = new SimulationEngine(world), brain = new LocalLearningBrain()
+  const cell = Math.floor(pupil.y) * world.width + Math.floor(pupil.x)
+  const weave = (roll: number) => applyDecision(world, pupil, { type: 'weave' }, brain, () => roll)
+  assert.ok(engine.usePower({ power: 'teach', humanId: pupil.id, kind: 'basket' }).ok)
+  const originalEnergy = pupil.energy
+  weave(0)
+  assert.equal(pupil.basket, undefined, 'la leçon ne remplace pas les fibres')
+  assert.equal(pupil.energy, originalEnergy)
+  world.tiles[cell].biome = 'forest'
+  weave(0.99)
+  assert.equal(pupil.basket, undefined)
+  assert.ok(pupil.craftKnowledge && pupil.craftKnowledge.value < 1, 'l’échec modifie la valeur apprise')
+  assert.ok(pupil.energy < originalEnergy)
+  weave(0.5)
+  assert.deepEqual(pupil.basket, {}, 'la technique permet de tresser le panier à un tirage qui échoue pour un novice')
 })
 
 test('la foudre retire réellement une proie, un loup et une plante épuisée', () => {

@@ -1,7 +1,8 @@
 import type { Human, Tile, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
-import { climateOf, type Climate } from '../climate'
+import { climateOf, type WeatherConditions } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { updateBodyExposure } from '../exposure'
 import { recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
@@ -18,7 +19,7 @@ export function emptyKnowledge(): Human['knowledge'] {
   }
 }
 
-function advanceVitals(human: Human, seconds: number, thirstRate: number): void {
+function advanceVitals(human: Human, seconds: number, thirstRate: number, restEfficiency: number): void {
   const thirst = human.thirst ?? HYDRATION.initialThirst
   const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
   const dehydrationTime = Math.max(0, seconds - timeToDehydration)
@@ -30,7 +31,7 @@ function advanceVitals(human: Human, seconds: number, thirstRate: number): void 
     - dehydrationTime * HYDRATION.dehydrationDamagePerSecond)
 
   if (human.activity === 'sleeping') {
-    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond)
+    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * restEfficiency)
   } else if (human.activity === 'acting') {
     human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond)
   }
@@ -74,10 +75,10 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
-export function updatePhysiology(world: World, seconds: number, random: () => number, climate?: Climate): void {
+export function updatePhysiology(world: World, seconds: number, random: () => number, climate?: WeatherConditions): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
-  const { temperature } = climate ?? climateOf(world)
-  const heat = Math.max(0, temperature - HYDRATION.heatThreshold)
+  const weather = climate ?? climateOf(world)
+  const heat = Math.max(0, weather.temperature - HYDRATION.heatThreshold)
   const thirstRate = HYDRATION.thirstPerSecond * (1 + heat * HYDRATION.heatRatePerDegree)
   let survivors = 0
   const potentialParents: Human[] = []
@@ -86,7 +87,8 @@ export function updatePhysiology(world: World, seconds: number, random: () => nu
     if (human.health > 0 && human.activity === 'acting' && human.moveDirection) {
       moveHuman(world, human, human.moveDirection, seconds)
     }
-    advanceVitals(human, seconds, thirstRate)
+    const restEfficiency = updateBodyExposure(world, human, weather, seconds)
+    advanceVitals(human, seconds, thirstRate, restEfficiency)
     if (human.health <= 0) {
       let cause = ''
       if (wasAlive) {

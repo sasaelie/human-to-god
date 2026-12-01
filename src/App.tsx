@@ -18,6 +18,7 @@ import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import { climateOf } from './engine/climate'
+import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
 import { inspectTree } from './engine/forest'
 import type { SimulationEngine } from './engine/SimulationEngine'
@@ -33,7 +34,7 @@ function entityCounts(world: World) {
   }
 }
 
-type Observation = { kind: 'person'; human: Human; family: FamilyDetails } |
+type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number } |
   { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
 type ObservationTarget = { kind: 'person' | 'nature'; id: string } | { kind: 'stats' }
 
@@ -93,7 +94,10 @@ function Game({ simulation, restored, game }: GameProps) {
     if (watching.kind === 'person') {
       const human = world.humans.find(candidate => candidate.id === watching.id && candidate.health > 0)
       if (human) {
-        setObservation({ kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)) })
+        setObservation({
+          kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
+          canopyCover: canopyCoverAt(world, human.x, human.y),
+        })
       } else {
         closeObservation()
         const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
@@ -171,7 +175,7 @@ function Game({ simulation, restored, game }: GameProps) {
       setSpeed(simulation.speed)
       const next = climateOf(world)
       setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
-        previous.temperature === next.temperature ? previous : next)
+        previous.temperature === next.temperature && previous.windKph === next.windKph ? previous : next)
     }
     refreshFrame()
     return onFrame(refreshFrame)
@@ -365,6 +369,7 @@ function Game({ simulation, restored, game }: GameProps) {
         <InspectorSheet
           key={observation.human.id}
           human={observation.human}
+          canopyCover={observation.canopyCover}
           family={observation.family}
           onInspect={inspectIndividual}
           onClose={closeObservation}
