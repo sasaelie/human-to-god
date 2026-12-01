@@ -1,3 +1,5 @@
+import { frightLevel } from '../engine/apparitionExperience'
+import type { GuideResponse } from '../types/apparitionMemory'
 import {
   useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type ReactNode,
@@ -250,6 +252,11 @@ function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
   return Object.hasOwn(gestureLabels, kind)
 }
 
+const responseLabels = {
+  noticed: 'A remarqué le signe.', followed: 'A choisi de vérifier le lieu.', declined: 'A préféré poursuivre son activité.',
+  helped: 'A éprouvé un effet favorable sur place.', hurt: 'A éprouvé un effet défavorable sur place.', neutral: 'A essayé sans ressentir de changement.',
+} satisfies Record<GuideResponse,string>
+
 function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
   const { short, medium, long } = neuralMemoryCounts(memory, at)
@@ -275,6 +282,19 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      {human.apparitionMemory && <section>
+        <h3>Rencontres avec les apparitions</h3>
+        {human.apparitionMemory.fright && <p className="obs-memory-example"><strong>Silhouette inquiétante aperçue</strong>
+          Frayeur actuelle · {percent(frightLevel(human, at))}. Lieu mémorisé en x {coordinate.format(human.apparitionMemory.fright.x)}, y {coordinate.format(human.apparitionMemory.fright.y)}.
+        </p>}
+        {human.apparitionMemory.guide && <p className="obs-memory-example"><strong>Signe de l’ange</strong>
+          Lieu indiqué en x {coordinate.format(human.apparitionMemory.guide.x)}, y {coordinate.format(human.apparitionMemory.guide.y)}.
+          {' '}{responseLabels[human.apparitionMemory.guide.response]}
+        </p>}
+        {human.apparitionMemory.guideTrust && <p className="obs-memory-example"><strong>Expériences des signes</strong>
+          Valeur {decimal.format(human.apparitionMemory.guideTrust.value)} · confiance {percent(human.apparitionMemory.guideTrust.confidence)}.
+        </p>}
+      </section>}
       {(human.cooperation?.sighting || human.cooperation?.warning) && <section>
         <h3>Rencontres avec les loups</h3>
         {([['sighting', SIGHTING_SECONDS], ['warning', WARNING_SECONDS]] as const).map(([kind, duration]) => {

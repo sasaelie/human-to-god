@@ -1,6 +1,8 @@
+import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
 import { applyCollectiveDecision, collectivePerception } from '../collective'
 import { RALLY_SECONDS, recent } from '../brain/collectiveChoice'
 import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSink } from '../../types/simulation'
+import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { NeuralContext } from '../../types/neural'
 import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, GuardInterception, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
@@ -27,7 +29,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -39,7 +41,7 @@ function drinkSiteId(site: DrinkSite): string {
 interface Observation { distance: number; order: number; percept: PerceivedEntity }
 
 function observe(world: World, human: Human, target: LocalEntity, order = 0, index?: PerceptionIndex): Observation | undefined {
-  if (target.id === human.id || ('health' in target && target.health <= 0) ||
+  if (target.id === human.id || ('health' in target && (target.health ?? 100) <= 0) ||
       ('regrowthRemaining' in target && target.regrowthRemaining > 0)) return
   const dx = target.x - human.x
   const dy = target.y - human.y
@@ -80,7 +82,8 @@ export function senseContext(world: World, human: Human, temperature = climateOf
 }
 
 /** Only sensory data and the observer's own memories cross the brain boundary. */
-export function perceive(world: World, human: Human, context = senseContext(world, human), index?: PerceptionIndex): AgentPerception {
+export function perceive(world: World, human: Human, context = senseContext(world, human), index?: PerceptionIndex,
+  apparitions: ApparitionMemory | null | undefined = apparitionPerception(world, human)): AgentPerception {
   const observations: Observation[] = []
   const localShrubs: Resource[] = []
   const visit = (entity: LocalEntity, order: number) => {
@@ -121,6 +124,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     waterKnowledge: { fresh_water: { ...waterKnowledge.fresh_water }, salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health,
     cooperation: collectivePerception(human),
+    ...(apparitions && { apparitions }),
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
@@ -167,6 +171,7 @@ function learn(world: World, human: Human, experience: EntityExperience | WaterE
   const previous = readKnowledge(human, kind)
   const next = reinforced(world, human, brain, previous, experience, context)
   writeKnowledge(human, kind, next)
+  if (human.apparitionMemory?.guide?.response === 'followed') assessGuidance(world, human, experience, brain)
   const discovery = previous.confidence === 0 && next.confidence > 0
   if (discovery) {
     emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
@@ -231,12 +236,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, mustRea
   if (typeof targetId !== 'string') return
   if (targetId.startsWith('water:')) {
     const radius = mustReach ? HYDRATION.drinkRadius : SIGHT_RADIUS
-    return nearbyDrinkSites(world, human, radius).find(site => {
-      if (drinkSiteId(site) !== targetId || Math.hypot(site.x - human.x, site.y - human.y) > radius) return false
-      const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
-      return site.kind === 'fresh_water' ? Boolean(tile.freshwater) :
-        !tile.freshwater && (tile.biome === 'shallow_water' || tile.biome === 'deep_water')
-    })
+    return nearbyDrinkSites(world, human, radius).find(site => drinkSiteId(site) === targetId)
   }
   const target = world.resources.find(entity => entity.id === targetId) ??
     world.animals.find(entity => entity.id === targetId) ?? world.humans.find(entity => entity.id === targetId)
@@ -258,6 +258,11 @@ export function applyDecision(
   human.activity = 'idle'
   delete human.moveDirection
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
+  if (decision?.type === 'followHint') {
+    if (!wasSleeping) followGuide(world, human, decision.sourceId, decision.direction)
+    return
+  }
+  if (!wasSleeping && human.apparitionMemory?.guide?.response === 'noticed') declineGuide(world, human)
   if (decision?.type === 'rally' || decision?.type === 'warnPeer') {
     applyCollectiveDecision(world, human, decision, emit)
     return
@@ -284,6 +289,7 @@ export function applyDecision(
     human.activity = 'acting'
     human.moveDirection = step
     if (decision.reason === 'avoid') logHuman(human, target ? `Évite ${nouns[target.kind]}.` : 'S’éloigne d’un danger mémorisé.')
+    if (decision.reason === 'startled') logHuman(human, 'S’éloigne de l’endroit qui lui a fait peur.')
     if (decision.reason === 'regroup' && target?.kind === 'human') logHuman(human, `Se replie vers ${target.name}.`)
     if (decision.reason === 'recall') logHuman(human, 'Retourne vers un lieu mémorisé.')
     if (human.logs.length === 0) logHuman(human, 'Explore les environs.')

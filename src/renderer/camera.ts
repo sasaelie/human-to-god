@@ -108,21 +108,50 @@ export class Camera {
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 const midpoint = (a: Position, b: Position): Position => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
+export type LightningMode = 'hold' | 'half' | 'full'
+export interface LightningPress { point: Position; startedAt: number; mode: LightningMode }
+
+export function lightningCharge(press: LightningPress, now: number): number {
+  if (press.mode === 'full') return 1
+  if (press.mode === 'half') return .5
+  return clamp((now - press.startedAt - 200) / 1300, 0, 1)
+}
+
 export function bindCamera(
   canvas: HTMLCanvasElement,
   camera: Camera,
   invalidate: () => void,
-  onTap: (point: Position, radius: number, scale: number) => void,
-): () => void {
+  onTap: (point: Position, radius: number, scale: number, charge?: number) => void,
+  lightning?: { mode(): LightningMode | undefined; preview(press?: LightningPress): void },
+) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const pointers = new Map<number, Position>()
   let tapOrigin: Position | undefined
   let pendingTap: { point: Position; touch: boolean } | undefined
 
-  function act(point: Position, touch: boolean): void {
+  let press: LightningPress | undefined
+  let keyHeld = false
+
+  function cancel() {
+    tapOrigin = undefined
+    pendingTap = undefined
+    keyHeld = false
+    if (press) lightning?.preview()
+    press = undefined
+  }
+
+  function begin(point: Position): boolean {
+    const mode = lightning?.mode()
+    if (!mode) return false
+    press = { point, mode, startedAt: performance.now() }
+    lightning?.preview(press)
+    return true
+  }
+
+  function act(point: Position, touch: boolean, charge?: number): void {
     const { scale } = camera.view
-    onTap(camera.toWorld(point), (touch ? 20 : 12) / scale, scale)
+    onTap(camera.toWorld(point), (touch ? 20 : 12) / scale, scale, charge)
   }
 
   function markKeyboardTarget(visible: boolean): void {
@@ -132,7 +161,13 @@ export function bindCamera(
   }
 
   canvas.addEventListener('focus', () => markKeyboardTarget(canvas.matches(':focus-visible')), options)
-  canvas.addEventListener('blur', () => markKeyboardTarget(false), options)
+  canvas.addEventListener('blur', () => { cancel(); markKeyboardTarget(false) }, options)
+  window.addEventListener('blur', cancel, options)
+  window.addEventListener('keydown', event => { if (event.key === 'Escape') cancel() }, options)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancel() }, options)
+  // A second finger can land on the HUD without sending a pointer event to the canvas.
+  window.addEventListener('pointerdown', event => { if (event.target !== canvas || press) cancel() }, { ...options, capture: true })
+  canvas.addEventListener('contextmenu', event => { if (lightning?.mode()) event.preventDefault() }, options)
 
   function position(event: MouseEvent): Position {
     const rect = canvas.getBoundingClientRect()
@@ -145,6 +180,7 @@ export function bindCamera(
     markKeyboardTarget(false)
     const point = position(event)
     tapOrigin = pointers.size === 0 ? point : undefined
+    if (tapOrigin) begin(point)
     pointers.set(event.pointerId, point)
     canvas.setPointerCapture(event.pointerId)
     canvas.dataset.dragging = 'true'
@@ -156,7 +192,7 @@ export function bindCamera(
     const point = position(event)
     const start = tapOrigin ?? previous
     if (tapOrigin && distance(point, tapOrigin) <= 6) return
-    tapOrigin = undefined
+    cancel()
     const before = [...pointers.values()]
     pointers.set(event.pointerId, point)
     if (pointers.size === 1) {
@@ -175,8 +211,18 @@ export function bindCamera(
   function release(event: PointerEvent): void {
     if (!pointers.delete(event.pointerId)) return
     if (event.type === 'pointerup' && tapOrigin && distance(position(event), tapOrigin) <= 6) {
-      pendingTap = { point: position(event), touch: event.pointerType === 'touch' }
+      const touch = event.pointerType === 'touch'
+      if (press) {
+        const { point } = press
+        const charge = lightningCharge(press, performance.now())
+        cancel()
+        // Long presses on touch screens do not always generate a click.
+        act(point, touch, charge)
+      } else {
+        pendingTap = { point: position(event), touch }
+      }
     }
+    if (press) cancel()
     tapOrigin = undefined
     if (!pointers.size) delete canvas.dataset.dragging
   }
@@ -192,8 +238,7 @@ export function bindCamera(
 
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault()
-    tapOrigin = undefined
-    pendingTap = undefined
+    cancel()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1
     const delta = clamp(event.deltaY * unit, -240, 240)
     camera.zoomBy(Math.exp(-delta * 0.0025), position(event))
@@ -202,14 +247,26 @@ export function bindCamera(
 
   canvas.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (pointers.size && (event.key === ' ' || event.key === 'Enter')) {
+      cancel()
+      event.preventDefault()
+      return
+    }
     const origin = { x: 0, y: 0 }
     const step = event.shiftKey ? 4 : 52
+    if (event.key !== ' ') cancel()
     switch (event.key) {
+      case 'Escape': return
       case 'Enter':
       case ' ': {
         if (!event.repeat) {
           const { width, height } = camera.view
-          act({ x: width / 2, y: height / 2 }, false)
+          const center = { x: width / 2, y: height / 2 }
+          if (event.key === ' ' && begin(center)) keyHeld = true
+          else {
+            const mode = lightning?.mode()
+            act(center, false, mode && lightningCharge({ point: center, mode, startedAt: 0 }, 0))
+          }
         }
         break
       }
@@ -227,7 +284,17 @@ export function bindCamera(
     markKeyboardTarget(true)
   }, options)
 
-  return () => {
+  canvas.addEventListener('keyup', event => {
+    if (event.key !== ' ' || !keyHeld || !press) return
+    const { point } = press
+    const charge = lightningCharge(press, performance.now())
+    cancel()
+    event.preventDefault()
+    act(point, false, charge)
+  }, options)
+
+  function unbind() {
+    cancel()
     controller.abort()
     for (const id of pointers.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
@@ -235,4 +302,5 @@ export function bindCamera(
     delete canvas.dataset.dragging
     delete canvas.dataset.keyboardTarget
   }
+  return Object.assign(unbind, { cancel })
 }

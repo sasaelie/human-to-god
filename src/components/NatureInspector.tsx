@@ -30,6 +30,7 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
   return <>
     <section className="natural-details"><h3>Habitat et alimentation</h3>
       <dl><div><dt>Habitat</dt><dd>{fauna[animal.species].habitat}</dd></div>
+        <div><dt>Santé</dt><dd>{number.format(animal.health ?? 100)} / 100</dd></div>
         {animal.kind === 'predator' && <div><dt>Faim</dt><dd>{Math.floor(predatorHunger(animal))} / 100</dd></div>}
         {grazing && <>
           <div><dt>Fourrage sur cette case</dt><dd>{grazing.available > 0 && grazing.available < .0005 ? '< 0,1 %' : foragePercent.format(grazing.available)}</dd></div>

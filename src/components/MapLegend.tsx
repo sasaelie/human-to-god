@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { MaterialKind } from '../types/materials'
 import { paintBrinePool, paintMaterial } from '../renderer/materialIllustration'
+import { paintApparition } from '../renderer/apparitionIllustration'
 import { paintTreeSwatch } from '../renderer/landscapeSymbols'
 import { paintAnimalSwatch } from '../renderer/entityIllustration'
 import { treeSpeciesNames } from '../engine/forest'
@@ -16,7 +17,7 @@ import {
   CircleDot,
   CircleHelp,
   Droplets,
-  Flame, Gem, GitBranch, Mountain, Wheat,
+  Feather, Flame, Gem, Ghost, GitBranch, Mountain, Orbit, Wheat, Zap,
   Hexagon,
   Link2,
   PersonStanding,
@@ -42,6 +43,8 @@ export const mapBiomes = [
 ] as const
 
 export const mapEntities = [
+  { title: 'Ange', color: '#f6e8bc', icon: Feather },
+  { title: 'Apparition inquiétante', color: '#b3a5cc', icon: Ghost },
   { title: 'Humain', color: '#fef3c7', icon: PersonStanding },
   { title: 'Proie', color: '#d6d3d1', icon: Rabbit },
   { title: 'Prédateur', color: '#eb8d7d', icon: PawPrint },
@@ -91,6 +94,19 @@ function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] })
   return <canvas aria-hidden="true" ref={ref} width={52} height={40} style={{width:26,height:20}} />
 }
 
+function ApparitionSwatch({ angel }: { angel: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, 64, 48)
+    ctx.setTransform(1.7, 0, 0, 1.7, 32, 43)
+    paintApparition(ctx, angel ? 'angel' : 'dread')
+  }, [angel])
+  return <canvas aria-hidden="true" ref={ref} width={64} height={48} style={{width:32,height:24}} />
+}
+
 function SpeciesSwatch({ species }: { species: AnimalSpecies | TreeSpecies }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
@@ -118,6 +134,9 @@ interface SignalKey {
 }
 
 export const mapSignals: readonly SignalKey[] = [
+  { label: 'Foudre', icon: Zap, color: '#ffdb84', text: 'L’éclair marque le point frappé. La jauge avant l’impact donne le pourcentage de charge.' },
+  { label: 'Astéroïde et cratère', icon: Orbit, color: '#e5b383', text: 'Une traînée indique la chute. Une dépression reste sur la terre après l’impact.' },
+  { label: 'Tsunami', icon: Waves, color: '#a4f0e2', text: 'Les anneaux marquent la naissance de la vague. Sa crête claire suit les cases atteintes en avançant depuis la mer.' },
   { label: 'Signaux de la carte', icon: Sparkles, color: '#79d3f4', text: 'Touchez Signaux dans la barre du haut pour afficher ou masquer les micro-icônes de découverte, de transmission et de blessure.' },
   { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan marque une découverte par expérience.' },
   { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un lien bleu suit un témoignage humain, un appel entre animaux ou le transport de pollen entre deux arbres.' },
@@ -168,7 +187,8 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
             {animalSpecies.map(species => <li key={species}><SpeciesSwatch species={species} />{fauna[species].label}</li>)}
             {treeSpeciesKinds.map(species => <li key={species}><SpeciesSwatch species={species} />{treeSpeciesNames[species]}</li>)}
             {mapEntities.filter(entry => entry.title !== 'Proie' && entry.title !== 'Prédateur').map(({ title, color, icon: Icon }) =>
-              <li key={title}><Icon size={15} style={{color}} aria-hidden="true" />{title}</li>)}
+              <li key={title}>{title === 'Ange' || title === 'Apparition inquiétante' ? <ApparitionSwatch angel={title === 'Ange'} /> :
+                <Icon size={15} style={{color}} aria-hidden="true" />}{title}</li>)}
           </ul> : <ul className="legend-rows">
             {tab === 'terrain'
               ? mapBiomes.map(([title, color]) => (

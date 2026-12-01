@@ -1,3 +1,4 @@
+import { isFlooded } from './disasterTerrain'
 import type { Human, World } from '../types/simulation'
 import type { WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
@@ -63,8 +64,9 @@ export function coverAt(world: World, x: number, y: number): number {
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): number {
   const cover = coverAt(world, human.x, human.y)
   const wind = (climate.windKph ?? 0) * (1 - cover)
-  const tile = world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x)]
-  const wading = tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
+  const cell = Math.floor(human.y) * world.width + Math.floor(human.x)
+  const tile = world.tiles[cell]
+  const wading = isFlooded(world, cell) || tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
     tile?.freshwater === 'river' || tile?.freshwater === 'lake'
   let change: number // Percentage points of body wetness per simulated second.
   if (wading) change = 18

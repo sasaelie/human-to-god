@@ -1,3 +1,4 @@
+import type { ApparitionMemory } from './apparitionMemory'
 import type { Cooperation } from './cooperation'
 import type { NeuralContext, NeuralMemory } from './neural'
 import type { BrinePool } from './chemistry'
@@ -90,6 +91,7 @@ interface Entity extends Position {
 }
 
 export interface Human extends Entity {
+  apparitionMemory?: ApparitionMemory
   kind: 'human'
   name: string
   age: number
@@ -141,6 +143,8 @@ export interface AnimalMotion {
 }
 
 export type Animal = Entity & {
+  /** An untouched animal has full health. */
+  health?: number
   motion?: AnimalMotion
   /** Years. Founders without recorded ages start at their species' age of maturity. */
   age?: number
@@ -190,12 +194,17 @@ export type GodPower =
   | 'spawn_tree'
   | 'spawn_spring'
   | 'smite'
+  | 'asteroid'
+  | 'tsunami'
+  | 'spawn_dread'
+  | 'spawn_angel'
   | 'teach'
   | 'weather'
 
 /** Snapshot of a physical or cultural event; renderers decide how long to display it. */
 export interface WorldEvent {
-  kind: 'discovery' | 'transmission' | 'danger' | 'teaching' | 'lightning'
+  kind: 'discovery' | 'transmission' | 'danger' | 'teaching' | 'lightning' | 'impact' | 'tsunami'
+  charge?: number
   from: Position
   to?: Position
   humanId?: string
@@ -275,7 +284,28 @@ export interface ForagePatch {
   at: number
 }
 
+export interface DivineApparition extends Position {
+  id: string
+  kind: 'dread' | 'angel'
+  appearedAt: number
+  expiresAt: number
+  destination?: Position
+}
+
+export interface FallingAsteroid extends Position { charge: number; startedAt: number }
+export interface ImpactCrater extends Position { radius: number; depth: number }
+export interface TsunamiWave extends FallingAsteroid {
+  step: number
+  front: number[]
+  visited: number[]
+}
+
 export interface World {
+  apparitions?: DivineApparition[]
+  nextApparitionId?: number
+  fallingAsteroids?: FallingAsteroid[]
+  craters?: ImpactCrater[]
+  tsunamis?: TsunamiWave[]
   foragePatches?: ForagePatch[]
   brinePools?: BrinePool[]
   /** Mass of volatile matter released by heated wood, in kilograms. */

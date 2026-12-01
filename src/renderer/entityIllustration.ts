@@ -206,6 +206,7 @@ const plantUnit = (scale: number) => Math.max(.105, .54 / scale)
 const remainsUnit = (scale: number) => Math.max(.15, .74 / scale)
 
 export interface MapHit {
+  apparitionId?: string
   humanId?: string
   entityId?: string
   animalId?: string

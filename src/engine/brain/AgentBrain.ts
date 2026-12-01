@@ -1,3 +1,4 @@
+import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { Cooperation } from '../../types/cooperation'
 import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 import type { NeuralContext, NeuralMemory } from '../../types/neural'
@@ -41,6 +42,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly craftKnowledge?: Readonly<Knowledge>
   readonly restKnowledge: Readonly<Knowledge>
   readonly cooperation?: Readonly<Cooperation>
+  /** Detached local experience. Fright strength is already attenuated by elapsed time. */
+  readonly apparitions?: Readonly<ApparitionMemory>
   readonly isSleeping?: boolean
   readonly heading?: Readonly<Position>
   readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
@@ -65,9 +68,10 @@ export type AgentDecision =
   | CollectiveDecision
   | ToolDecision
   | { type: 'manipulate'; action: MaterialAction }
+  | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup'; targetId?: string }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled'; targetId?: string }
   | { type: 'interact'; targetId: string }
 
 export interface EntityExperience {

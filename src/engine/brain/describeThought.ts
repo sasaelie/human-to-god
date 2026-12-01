@@ -26,8 +26,10 @@ const materialThoughts: Record<MaterialAction['gesture'], string> = {
 /** A player-facing interpretation of the actual intent. It teaches the agent nothing. */
 export function describeThought(view: AgentPerception, decision: AgentDecision): string {
   switch (decision?.type) {
+    case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate': return materialThoughts[decision.action.gesture]
     case 'move': {
+      if (decision.reason === 'startled') return 'Cet endroit me fait encore peur. Je vais prendre mes distances.'
       if (decision.reason === 'regroup') return 'Je me rapproche d’une personne en qui j’ai confiance en m’éloignant du danger.'
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
       if (decision.reason === 'explore') return 'Je vais voir ce qu’il y a par là.'

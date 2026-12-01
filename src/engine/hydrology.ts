@@ -1,3 +1,4 @@
+import { isFlooded } from './disasterTerrain'
 import type { Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
 
@@ -192,22 +193,35 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
   const maxY = Math.min(index.rows - 1, Math.floor((position.y + radius) / span))
   const nearest = { fresh_water: radius ** 2, salt_water: radius ** 2 }
   let fresh: DrinkSite | undefined, salt: DrinkSite | undefined
+  const consider = (site: DrinkSite) => {
+    const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy
+    if (squared > nearest[site.kind]) return
+    let destination: Position = site
+    const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
+    if (!walkable(tile)) {
+      // Stop the visibility ray on land just before it first enters this water tile.
+      const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
+      destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
+    }
+    if (traversableFraction(world, position, destination, walkable) !== 1) return
+    nearest[site.kind] = squared
+    if (site.kind === 'fresh_water') fresh = site
+    else salt = site
+  }
   for (let by = minY; by <= maxY; by++) {
     for (let bx = minX; bx <= maxX; bx++) {
       for (const site of index.bins[by * index.cols + bx]) {
-        const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy
-        if (squared > nearest[site.kind]) continue
-        let destination: Position = site
-        const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
-        if (!walkable(tile)) {
-          // Stop the visibility ray on land just before it first enters this water tile.
-          const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
-          destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
-        }
-        if (traversableFraction(world, position, destination, walkable) !== 1) continue
-        nearest[site.kind] = squared
-        if (site.kind === 'fresh_water') fresh = site
-        else salt = site
+        if (site.kind === 'fresh_water' && isFlooded(world, Math.floor(site.y) * world.width + Math.floor(site.x))) continue
+        consider(site)
+      }
+    }
+  }
+  // Saline inundation temporarily masks springs and makes flooded low ground a water site.
+  if (world.tsunamis?.length) {
+    for (let y = Math.max(0, Math.floor(position.y - radius)); y <= Math.min(world.height - 1, Math.floor(position.y + radius)); y++) {
+      for (let x = Math.max(0, Math.floor(position.x - radius)); x <= Math.min(world.width - 1, Math.floor(position.x + radius)); x++) {
+        const cell = y * world.width + x
+        if (!ocean(world.tiles[cell]) && isFlooded(world, cell)) consider({ kind: 'salt_water', x: x + 0.5, y: y + 0.5 })
       }
     }
   }

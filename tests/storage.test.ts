@@ -12,6 +12,8 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
 import { WorldTimeline } from '../src/engine/worldTimeline'
+import { apparitionPerception } from '../src/engine/apparitionExperience'
+import { placeApparition } from '../src/engine/divinePresence'
 import { graze } from '../src/engine/animalSociety'
 import { availableForage } from '../src/engine/forage'
 import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/engine/forest'
@@ -38,6 +40,141 @@ function database(t: TestContext, suffix = '') {
     },
   }
 }
+
+test('la reprise rejoue une seule fois les impacts et les cases inondées après une interruption', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(376)
+  const live = new SimulationEngine(world)
+  const center = world.tiles.findIndex((tile, cell) => tile.biome === 'shallow_water' &&
+    world.tiles[cell + 1]?.biome === 'sand' && cell % world.width < world.width - 1)
+  assert.ok(center >= 0)
+  const coast = { x: center % world.width + 0.5, y: Math.floor(center / world.width) + 0.5 }
+  const land = { x: world.humans[0].x, y: world.humans[0].y }
+  assert.ok(live.usePower({ power: 'asteroid', point: land, radius: 1, charge: 0.75 }).ok)
+  assert.ok(live.usePower({ power: 'tsunami', point: coast, radius: 1, charge: 1 }).ok)
+  live.advance(0.39)
+  assert.equal(world.fallingAsteroids?.length, 1)
+  assert.ok(world.tsunamis?.[0] && world.tsunamis[0].step > 0 && world.tsunamis[0].visited.length > 1)
+  const animal = world.animals[0]
+  animal.health = 42.5
+  live.setSpeed(0)
+  await store.save({ world, clock: live.clock })
+  const reader = db.open()
+  const saved = await reader.load()
+  assert.ok(saved)
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  assert.equal(replay.advance(30_000), 0)
+  assert.deepEqual(replay.world, world)
+  for (const engine of [live, replay]) {
+    engine.setSpeed(1)
+    engine.advance(1.37)
+    assert.equal(engine.world.fallingAsteroids?.length ?? 0, 0)
+    assert.equal(engine.world.craters?.length, 1)
+  }
+  assert.deepEqual(replay.world, world)
+  assert.deepEqual(replay.clock, live.clock)
+  await reader.save({ world: replay.world, clock: replay.clock })
+  const afterImpact = await db.open().load()
+  assert.ok(afterImpact)
+  const resumeAgain = new SimulationEngine(afterImpact.world, undefined, afterImpact.clock)
+  for (const engine of [live, resumeAgain]) engine.advance(12)
+  assert.equal(resumeAgain.world.tsunamis?.length ?? 0, 0)
+  assert.deepEqual(resumeAgain.world, world)
+})
+
+test('une apparition et ses témoins reprennent avant puis après son expiration sans recréer de visite', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(377)
+  const human = world.humans[0]
+  const origin = { x: human.x, y: human.y }
+  const guide = placeApparition(world, 'angel', origin, { x: human.x + 0.2, y: human.y })
+  const fright = placeApparition(world, 'dread', origin)
+  assert.ok(guide.ok && fright.ok)
+  const observed = apparitionPerception(world, human, true)
+  assert.equal(observed?.guide?.sourceId, guide.apparitionId)
+  assert.equal(observed?.fright?.sourceId, fright.apparitionId)
+  // Start one tick before expiry, retaining the observations made at the start of the visit.
+  const expiresAt = world.apparitions?.[0].expiresAt
+  assert.ok(expiresAt)
+  world.elapsedSeconds = expiresAt - TICK_SECONDS
+  const live = new SimulationEngine(world, undefined, { speed: 0, resumeSpeed: 3, remainder: 0 })
+  await store.save({ world, clock: live.clock })
+  const reader = db.open()
+  const saved = await reader.load()
+  assert.ok(saved)
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  assert.deepEqual(replay.world, world)
+  assert.equal(replay.advance(40_000), 0)
+  for (const engine of [live, replay]) {
+    engine.setSpeed(1)
+    engine.advance(2 * TICK_SECONDS)
+  }
+  assert.deepEqual(replay.world, world)
+  assert.equal(replay.world.apparitions?.length ?? 0, 0)
+  await reader.save({ world: replay.world, clock: replay.clock })
+  const again = await db.open().load()
+  assert.ok(again)
+  assert.deepEqual(again.world, world)
+  const witness = again.world.humans.find(candidate => candidate.id === human.id)
+  assert.equal(witness?.apparitionMemory?.guide?.sourceId, guide.apparitionId)
+  assert.equal(witness?.apparitionMemory?.fright?.sourceId, fright.apparitionId)
+  const apparition = placeApparition(again.world, 'dread', origin)
+  assert.ok(apparition.ok && apparition.apparitionId !== guide.apparitionId && apparition.apparitionId !== fright.apparitionId)
+})
+
+test('les anciennes îles sans catastrophe se chargent et une vague corrompue est refusée à la lecture', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(378)
+  const clock = { speed: 0, remainder: 0 } as const
+  await store.save({ world, clock })
+  const previous = await db.open().load()
+  assert.ok(previous)
+  assert.deepEqual(previous.world, world)
+  for (const field of ['tsunamis', 'fallingAsteroids', 'craters', 'apparitions', 'nextApparitionId']) {
+    assert.ok(!Object.hasOwn(previous.world, field))
+  }
+  world.elapsedSeconds = 1
+  const point = { x: 0.5, y: 0.5 }
+  assert.equal(world.tiles[0].biome, 'deep_water')
+  const wave = { ...point, charge: 0.75, startedAt: 0, step: 1, visited: [0, 1], front: [1] }
+  const mark = { ...point, radius: 2, depth: 0.12 }
+  const visitor = { ...point, id: 'apparition-2', kind: 'angel', appearedAt: 0, expiresAt: 250, destination: point }
+  const memory = { ...point, sourceId: visitor.id, at: 0, response: 'noticed' }
+  const valid = (fields: Record<string, unknown>) => isValidWorld({ ...world, ...fields }, world.tiles)
+  assert.ok(valid({ tsunamis: [wave], craters: [mark], apparitions: [visitor], nextApparitionId: 3 }))
+  const inlandCell = world.tiles.findIndex(tile => tile.biome === 'grass')
+  const inland = { x: inlandCell % world.width + 0.5, y: Math.floor(inlandCell / world.width) + 0.5 }
+  for (const change of [
+    { fallingAsteroids: [{ ...wave, charge: Infinity }] }, { fallingAsteroids: [{ ...wave, startedAt: 2 }] },
+    { tsunamis: [{ ...wave, visited: [1] }] }, { tsunamis: [{ ...wave, front: [2] }] },
+    { tsunamis: [{ ...wave, visited: [0, 10], front: [10] }] }, { tsunamis: [{ ...wave, startedAt: 1 }] },
+    { tsunamis: [{ ...wave, visited: [0, 1, 1] }] }, { tsunamis: [{ ...wave, front: [1, 1] }] },
+    { tsunamis: [{ ...wave, front: [] }] }, { tsunamis: [{ ...wave, visited: [0, world.tiles.length] }] },
+    { tsunamis: [{ ...wave, step: 41 }] }, { tsunamis: [{ ...wave, ...inland, visited: [inlandCell], front: [inlandCell] }] },
+    { craters: [mark, mark] }, { craters: [{ ...mark, depth: 0.5 }] }, { craters: [{ ...mark, x: 0.25 }] },
+    { apparitions: [visitor, visitor] }, { apparitions: [{ ...visitor, kind: 'dread' }] },
+    { apparitions: [{ ...visitor, appearedAt: 2, expiresAt: 252 }] }, { apparitions: [{ ...visitor, expiresAt: 249 }] },
+    { apparitions: [visitor], nextApparitionId: 2 }, { apparitions: [{ ...visitor, destination: { x: world.width, y: 0 } }] },
+    { humans: [{ ...world.humans[0], apparitionMemory: { guide: { ...memory, x: -1 } } }] },
+    { humans: [{ ...world.humans[0], apparitionMemory: { guide: { ...memory, response: 'invented' } } }] },
+    { humans: [{ ...world.humans[0], apparitionMemory: { fright: { ...memory, strength: 1.5 } } }] },
+    { animals: [{ ...world.animals[0], health: 0 }] }, { animals: [{ ...world.animals[0], health: 100.1 }] },
+  ]) assert.equal(valid(change), false)
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state)
+    assert.ok(state.simulation && typeof state.simulation === 'object')
+    await raw.put('world', { ...state, simulation: { ...state.simulation, tsunamis: [{ ...wave, front: [3] }] } }, 'state')
+  } finally { raw.close() }
+  await assert.rejects(db.open().load(), InvalidSaveError)
+})
 
 test('recharger restitue exactement le monde, les savoirs, le hasard et la fraction de tick', async t => {
   const db = database(t)

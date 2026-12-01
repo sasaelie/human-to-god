@@ -1,12 +1,20 @@
-import { Droplets, PawPrint, Rabbit, ScanEye, Sprout, Trees, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
+import { ChevronUp, Feather, Ghost, Orbit, Waves, Droplets, PawPrint, Rabbit, ScanEye, Sprout, Trees, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 import { fauna } from '../engine/fauna'
 import { treeSizeNames, treeSpeciesNames } from '../engine/forest'
 import { preySpecies as prey, predatorSpecies as predators, treeSpeciesKinds as trees, treeSizes as sizes,
   type BerryKind, type PredatorSpecies, type PreySpecies, type TreeSize, type TreeSpecies } from '../types/simulation'
+import type { LightningMode } from '../renderer/camera'
+
+const phenomena = ['smite', 'asteroid', 'tsunami'] as const
+const presences = ['spawn_human', 'spawn_dread', 'spawn_angel'] as const
+const chargeNames = { hold: 'Appui prolongé', half: '50 % · au toucher', full: '100 % · au toucher' } satisfies Record<LightningMode,string>
 const berries = { berry_safe: 'Baies ambre', berry_toxic: 'Baies pourpres' } satisfies Record<BerryKind, string>
 
 export interface SpawnChoices {
+  phenomenon: typeof phenomena[number]
+  presence: typeof presences[number]
+  lightning: LightningMode
   prey: PreySpecies
   predator: PredatorSpecies
   tree: TreeSpecies
@@ -15,12 +23,15 @@ export interface SpawnChoices {
   flora: 'spawn_food' | 'spawn_tree'
 }
 export const initialChoices: SpawnChoices = {
+  phenomenon: 'smite', presence: 'spawn_human', lightning: 'hold',
   prey: 'rabbit', predator: 'wolf', tree: 'oak', treeSize: 'adult', berry: 'berry_safe', flora: 'spawn_food',
 }
 
 interface GodDockProps {
   active: MapPower
   choices: SpawnChoices
+  placingAngel: boolean
+  onCancelAngel(): void
   onChange(choices: SpawnChoices, power: MapPower): void
   onSelect(power: MapPower): void
 }
@@ -40,12 +51,21 @@ export const mapPowerTools: readonly Tool[] = [
   { power: 'spawn_food', icon: Sprout, label: 'Flore', description: 'Flore · placer un arbre ou un buisson' },
   { power: 'spawn_tree', icon: Trees, label: 'Arbre', description: 'Planter un arbre' },
   { power: 'spawn_spring', icon: Droplets, label: 'Source', description: 'Faire jaillir une source d’eau douce' },
+  { power: 'spawn_dread', icon: Ghost, label: 'Apparition inquiétante', description: 'Placer une apparition inquiétante' },
+  { power: 'spawn_angel', icon: Feather, label: 'Ange', description: 'Placer un ange et désigner un lieu' },
+  { power: 'asteroid', icon: Orbit, label: 'Astéroïde', description: 'Faire tomber un astéroïde' },
+  { power: 'tsunami', icon: Waves, label: 'Tsunami', description: 'Déclencher un tsunami en mer' },
   { power: 'smite', icon: Zap, label: 'Foudre', description: 'Foudre divine' },
 ]
 
-export function GodDock({ active, choices, onSelect, onChange }: GodDockProps) {
+const mainTools = mapPowerTools.filter(tool => !(tool.power === 'spawn_tree' ||
+  tool.power === 'spawn_dread' || tool.power === 'spawn_angel' || tool.power === 'asteroid' || tool.power === 'tsunami'))
+
+export function GodDock({ active, choices, onSelect, onChange, placingAngel, onCancelAngel }: GodDockProps) {
   const flora = active === 'spawn_tree' || active === 'spawn_food'
   const animal = active === 'spawn_prey' || active === 'spawn_predator'
+  const phenomenon = phenomena.find(item => item === active)
+  const presence = presences.find(item => item === active)
   function changeSpecies(value: string) {
     if (active === 'spawn_prey') {
       const species = prey.find(item => item === value)
@@ -63,17 +83,51 @@ export function GodDock({ active, choices, onSelect, onChange }: GodDockProps) {
     active === 'spawn_prey' ? choices.prey : choices.predator
   return (
     <div className="god-dock glass" role="group" aria-label="Pouvoirs divins">
-      {mapPowerTools.filter(tool => tool.power !== 'spawn_tree').map(({ power, icon: Icon, label, description }) => (
-        <button
-          key={power} type="button" className="god-dock__tool"
-          data-power={power} aria-pressed={active === power || (flora && power === 'spawn_food')}
-          aria-label={description} title={power === 'smite' ? 'Frapper une entité ou le terrain avec la foudre' : description}
-          onClick={() => onSelect(power === 'spawn_food' ? choices.flora : power)}
-        >
+      {mainTools.map(tool => {
+        const { power } = tool
+        const current = power === 'spawn_food' ? choices.flora : power === 'smite' ? choices.phenomenon :
+          power === 'spawn_human' ? choices.presence : power
+        const display = mapPowerTools.find(item => item.power === current) ?? tool
+        const { icon: Icon } = display
+        const groupName = power === 'smite' ? 'Phénomènes : foudre, astéroïde ou tsunami' :
+          power === 'spawn_human' ? 'Faire apparaître un humain, une apparition inquiétante ou un ange' : tool.description
+        return <button key={power} type="button" className="god-dock__tool"
+          data-power={power} aria-pressed={active === current} aria-label={groupName} title={groupName}
+          onClick={() => onSelect(current)}>
           <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
-          <span>{label}</span>
+          {(power === 'smite' || power === 'spawn_human' || power === 'spawn_food' ||
+            power === 'spawn_prey' || power === 'spawn_predator') && <ChevronUp aria-hidden="true" size={9} className="dock-more" />}
+          <span>{current === 'spawn_dread' ? 'Apparition' : power === 'spawn_food' ? 'Flore' : display.label}</span>
         </button>
-      ))}
+      })}
+      {(presence || phenomenon) && <div className="spawn-options intervention-options glass" role="group" aria-label="Réglages du pouvoir">
+        {phenomenon && <label>Phénomène à provoquer
+          <select aria-label="Phénomène à provoquer" value={phenomenon} onChange={event => {
+            const next = phenomena.find(item => item === event.target.value)
+            if (next) onChange({ ...choices, phenomenon: next }, next)
+          }}>{phenomena.map(power => <option key={power} value={power}>{mapPowerTools.find(tool => tool.power === power)?.label}</option>)}</select>
+        </label>}
+        {active === 'smite' && <label>Charge de la foudre
+          <select aria-label="Charge de la foudre" value={choices.lightning} onChange={event => {
+            const next = event.target.value
+            if (next === 'hold' || next === 'half' || next === 'full') onChange({ ...choices, lightning: next }, 'smite')
+          }}>{Object.entries(chargeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+        </label>}
+        {presence && <label>Présence à placer
+          <select aria-label="Présence à placer" value={presence} onChange={event => {
+            const next = presences.find(item => item === event.target.value)
+            if (next) onChange({ ...choices, presence: next }, next)
+          }}>{presences.map(power => <option key={power} value={power}>{mapPowerTools.find(tool => tool.power === power)?.label}</option>)}</select>
+        </label>}
+        {placingAngel && <button className="cancel-placement" type="button" onClick={onCancelAngel}>Annuler le placement</button>}
+        {active !== 'spawn_human' && <p className="intervention-tip" role="status">{
+          active === 'smite' ? (choices.lightning === 'hold' ? 'Maintenez puis relâchez pour frapper. Glissez pour annuler.' : 'Touchez le point à frapper.') :
+          active === 'tsunami' ? 'Touchez la mer pour lancer la vague.' :
+          active === 'asteroid' ? 'Touchez le point d’impact souhaité.' :
+          active === 'spawn_angel' ? (placingAngel ? '2/2 · Désignez la destination du signe.' : '1/2 · Touchez le lieu d’apparition de l’ange.') :
+          'Touchez le lieu d’apparition de la silhouette.'
+        }</p>}
+      </div>}
       {(animal || flora) && <div className="spawn-options glass" role="group" aria-label="Réglages du pouvoir">
         <label>Espèce à placer
           <select value={species} onChange={event => changeSpecies(event.target.value)}>

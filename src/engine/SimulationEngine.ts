@@ -1,3 +1,4 @@
+import { apparitionPerception } from './apparitionExperience'
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
@@ -7,6 +8,8 @@ import { waterKinds } from './brain/waterKnowledge'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive, senseContext } from './systems/interactionSystem'
+import { updateDisasters } from './disasters'
+import { updateApparitions } from './divinePresence'
 import { climateOf, updateSurfaceMoisture } from './climate'
 import { updateChemistry } from './chemistry'
 import { updateFire } from './fireSystem'
@@ -135,7 +138,8 @@ export class SimulationEngine {
         considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
-        const view = perceive(this.world, human, context, perceptionIndex)
+        const signs = apparitionPerception(this.world, human, true) ?? null
+        const view = perceive(this.world, human, context, perceptionIndex, signs)
         const decision = this.brain.decide(view, this.random.next)
         if (decision.type === 'rally') displayRequested = true
         human.thought = { at: this.world.elapsedSeconds, text: describeThought(view, decision) }
@@ -145,8 +149,10 @@ export class SimulationEngine {
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
+      updateDisasters(this.world, TICK_SECONDS, emit)
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
+      updateApparitions(this.world)
       recordClimateChange(this.world, before)
     }
     this.world.randomState = this.random.state

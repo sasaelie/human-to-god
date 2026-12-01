@@ -1,5 +1,8 @@
 import type { Animal, BerryKind, GodPower, Human, Position, PredatorSpecies, PreySpecies, Resource, TreeSize, TreeSpecies, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
+import { fallingAsteroid, lightningSurge, summonTsunami } from './disasters'
+import { placeApparition } from './divinePresence'
+import { isFlooded } from './disasterTerrain'
 import { nextSerial } from './entityIds'
 import { isPredatorSpecies, isPreySpecies } from '../types/simulation'
 import { animalNames, archiveDeath, individualLabel, remainsLabel } from './family'
@@ -14,7 +17,7 @@ import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export type { TeachingKind } from './teaching'
-type MapCommand = { point: Position; radius: number; targetId?: string; terrainOnly?: boolean; treeSpecies?: TreeSpecies; treeSize?: TreeSize; berryKind?: BerryKind } & (
+type MapCommand = { charge?: number; destination?: Position; point: Position; radius: number; targetId?: string; terrainOnly?: boolean; treeSpecies?: TreeSpecies; treeSize?: TreeSize; berryKind?: BerryKind } & (
   | { power: 'spawn_prey'; species?: PreySpecies }
   | { power: 'spawn_predator'; species?: PredatorSpecies }
   | { power: MapPower; species?: never }
@@ -23,7 +26,7 @@ type TeachCommand = { power: 'teach'; humanId: string } & (
   { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
 )
 export type GodCommand = MapCommand | TeachCommand | LanguageCommand | { power: 'weather'; mode: WeatherControl }
-export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; objectId?: string; poolId?: string; event?: WorldEvent }
+export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; objectId?: string; poolId?: string; apparitionId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
 const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
@@ -53,7 +56,7 @@ function targetAt(world: World, command: MapCommand): Entity | undefined {
   return found
 }
 
-function smite(world: World, impact: Position, target?: Entity): GodResult {
+function directSmite(world: World, impact: Position, target?: Entity): GodResult {
   const wetPool = world.brinePools?.some(pool => pool.waterKg > 0 &&
     Math.floor(pool.x) === Math.floor(impact.x) && Math.floor(pool.y) === Math.floor(impact.y))
   const fire = !wetPool && igniteFromLightning(world, impact)
@@ -62,7 +65,7 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
     const tile = impact.x >= 0 && impact.x < world.width && impact.y >= 0 && impact.y < world.height
       ? world.tiles[Math.floor(impact.y) * world.width + Math.floor(impact.x)] : undefined
     const message = fire ? 'La foudre frappe la végétation et attise un foyer.' :
-      wetPool || !tile || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
+      wetPool || !tile || isFlooded(world, Math.floor(impact.y) * world.width + Math.floor(impact.x)) || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
         'La foudre frappe le sol.'
     return { ok: true, message, event }
   }
@@ -88,6 +91,15 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
     ...(event.humanId ? { humanId: event.humanId } : {}),
     event,
   }
+}
+
+function smite(world: World, point: Position, target: Entity | undefined, charge = 0): GodResult {
+  const result = directSmite(world, point, target)
+  if (charge > 0) {
+    lightningSurge(world, point, charge)
+    if (result.event) result.event.charge = charge
+  }
+  return result
 }
 
 function teach(world: World, command: TeachCommand): GodResult {
@@ -145,6 +157,15 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
 
   const { x, y } = command.point
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
+  if (command.power === 'asteroid') return fallingAsteroid(world, command.point, command.charge ?? 0.5)
+  if (command.power === 'tsunami') return summonTsunami(world, command.point, command.charge ?? 0.5)
+  if (command.power === 'spawn_angel' || command.power === 'spawn_dread') {
+    return placeApparition(world, command.power === 'spawn_angel' ? 'angel' : 'dread', command.point, command.destination)
+  }
+  if (command.power === 'smite' && command.charge !== undefined &&
+      (!Number.isFinite(command.charge) || command.charge < 0 || command.charge > 1)) {
+    return { ok: false, message: 'Intensité de foudre invalide.' }
+  }
   if (command.power === 'inspect' || command.power === 'smite') {
     if (!Number.isFinite(command.radius) || command.radius < 0) return { ok: false, message: 'Zone de sélection invalide.' }
     const inside = x >= 0 && x < world.width && y >= 0 && y < world.height
@@ -157,6 +178,8 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
       }
       if (target) return { ok: true, plantId: target.id, message: `Vous observez ${individualLabel(target)}.` }
       if (command.targetId) {
+        const apparition = world.apparitions?.find(item => item.id === command.targetId && item.expiresAt > world.elapsedSeconds)
+        if (apparition) return { ok: true, apparitionId: apparition.id, message: 'Vous observez une apparition.' }
         const object = world.objects?.find(item => item.id === command.targetId && item.location.kind === 'ground')
         if (object) return { ok: true, objectId: object.id, message: `Objet observé · ${materialLabel(object)}.` }
         const pool = world.brinePools?.find(item => item.id === command.targetId)
@@ -172,12 +195,12 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     }
     if (!target && !command.terrainOnly && command.targetId?.startsWith('tree-')) {
       const tree = inspectTree(world, command.targetId)
-      if (tree) return smite(world, tree)
+      if (tree) return smite(world, tree, undefined, command.charge)
     }
     if (command.targetId !== undefined && !command.terrainOnly && !target) {
       return { ok: false, message: 'Cette cible a disparu.' }
     }
-    return smite(world, target ?? command.point, target)
+    return smite(world, target ?? command.point, target, command.charge)
   }
 
   if (command.power === 'spawn_spring') {

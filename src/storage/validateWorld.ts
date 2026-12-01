@@ -8,6 +8,10 @@ import { materialKinds } from '../types/materials'
 import { materialGestures, practiceLimit } from '../types/materialPractice'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER } from '../types/chemistry'
 import { boneYields, MATERIAL_HAND_LIMIT, MATERIAL_PART_LIMIT, MAX_PART_MASS } from '../engine/materials'
+import { MAX_ASTEROIDS, MAX_TSUNAMIS, MAX_WAVE_RANGE, MIN_CRATER_RADIUS, MAX_CRATER_RADIUS,
+  MIN_CRATER_DEPTH, MAX_CRATER_DEPTH, waveRange, WAVE_STEP_SECONDS } from '../engine/disasterTerrain'
+import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
+import { guideResponses } from '../types/apparitionMemory'
 
 type Fields = Record<string, unknown>
 type Check = (value: unknown) => boolean
@@ -117,6 +121,12 @@ function validParents(parents: unknown, childId: unknown): boolean {
 }
 
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
+  const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
+    inside(value) && between(value.at, 0, elapsedSeconds)
+  if (!optional(person.apparitionMemory, memory => record(memory) &&
+      optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&
+      optional(memory.guide, sight => encounter(sight) && guideResponses.some(response => response === sight.response)) &&
+      optional(memory.guideTrust, knowledge))) return false
   if (!optional(person.materialKnowledge, validMaterialKnowledge) ||
       !optional(person.cooperation, exchanges => validCooperation(exchanges, person.id, inside, elapsedSeconds))) return false
   if (!optional(person.language, language => validLanguage(language, inside, elapsedSeconds))) return false
@@ -161,7 +171,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
 function animal(entry: Fields, inside: (point: Fields) => boolean): boolean {
   const speciesMatches = (entry.kind === 'prey' && isPreySpecies(entry.species)) ||
     (entry.kind === 'predator' && isPredatorSpecies(entry.species))
-  if (!speciesMatches || (entry.hunger !== undefined && (entry.kind !== 'predator' || !gauge(entry.hunger))) ||
+  if (!speciesMatches || !optional(entry.health, health => gauge(health) && health !== 0) ||
+      (entry.hunger !== undefined && (entry.kind !== 'predator' || !gauge(entry.hunger))) ||
       !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
       !optional(entry.generation, positiveInteger) || !optional(entry.age, nonNegative) ||
       !optional(entry.reproductionCooldown, nonNegative) || !optional(entry.breedingReserve, value => between(value, 0, 1)) ||
@@ -319,6 +330,43 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
     optional(entry.prayer, flag => flag === true && entry.category === 'human' && text(entry.humanId)), 120))
 }
 
+function validDisasters(world: Fields, tiles: unknown[], width: number, at: number, inside: (point: Fields) => boolean): boolean {
+  const centered = (point: Fields): point is Fields & { x: number; y: number } => inside(point) && finite(point.x) && finite(point.y) &&
+    point.x % 1 === 0.5 && point.y % 1 === 0.5
+  const projectile = (entry: unknown): entry is Fields & { charge: number; startedAt: number } => record(entry) && inside(entry) &&
+    between(entry.charge, 0, 1) && between(entry.startedAt, 0, at)
+  const craterCenters = new Set<number>()
+  if (!optional(world.fallingAsteroids, incoming => list(incoming, projectile, MAX_ASTEROIDS)) ||
+      !optional(world.craters, craters => list(craters, crater => {
+        if (!record(crater) || !centered(crater) ||
+            !between(crater.radius, MIN_CRATER_RADIUS, MAX_CRATER_RADIUS) ||
+            !between(crater.depth, MIN_CRATER_DEPTH, MAX_CRATER_DEPTH)) return false
+        const cell = Math.floor(crater.y) * width + Math.floor(crater.x)
+        if (craterCenters.has(cell)) return false
+        craterCenters.add(cell)
+        return true
+      }, tiles.length))) return false
+  const waveLimit = Math.min(tiles.length, 1 + 2 * MAX_WAVE_RANGE * (MAX_WAVE_RANGE + 1))
+  const cellIsValid = (cell: unknown): cell is number => between(cell, 0, tiles.length - 1) && Number.isInteger(cell)
+  return optional(world.tsunamis, waves => list(waves, wave => {
+    if (!projectile(wave) || !centered(wave) || !between(wave.step, 0, waveRange(wave.charge)) || !Number.isInteger(wave.step) ||
+        wave.startedAt + wave.step * WAVE_STEP_SECONDS > at + 1e-8 ||
+        !Array.isArray(wave.visited) || !list(wave.visited, cellIsValid, waveLimit) ||
+        !Array.isArray(wave.front) || !wave.front.length || !list(wave.front, cellIsValid, waveLimit)) return false
+    const origin = Math.floor(wave.y) * width + Math.floor(wave.x)
+    const tile = tiles[origin]
+    if (!record(tile) || (tile.biome !== 'shallow_water' && tile.biome !== 'deep_water')) return false
+    const visited = new Set<number>(wave.visited)
+    const step = wave.step
+    for (const cell of visited) {
+      const distance = Math.abs(Math.floor(wave.x) - cell % width) + Math.abs(Math.floor(wave.y) - Math.floor(cell / width))
+      if (distance > step) return false
+    }
+    return visited.has(origin) && visited.size === wave.visited.length && new Set(wave.front).size === wave.front.length &&
+      wave.front.every(cell => visited.has(cell))
+  }, MAX_TSUNAMIS))
+}
+
 function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): value is World {
   if (!record(value)) return false
   const { width, height, tiles, maxGeneration, nextHumanId, elapsedSeconds } = value
@@ -362,6 +410,16 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
       return true
     }, limit)
   }
+  if (!validDisasters(value, tiles, width, elapsedSeconds, inside) || !optional(value.nextApparitionId, positiveInteger) ||
+      !optional(value.apparitions, visitors => entities(visitors, entry => {
+        if (!text(entry.id) || !/^apparition-[1-9]\d*$/.test(entry.id) ||
+            !between(entry.appearedAt, 0, elapsedSeconds) || !finite(entry.expiresAt) ||
+            entry.expiresAt !== entry.appearedAt + APPARITION_DURATION_SECONDS || entry.expiresAt < elapsedSeconds) return false
+        const serial = Number(entry.id.slice('apparition-'.length))
+        return positiveInteger(serial) && (typeof value.nextApparitionId !== 'number' || serial < value.nextApparitionId) &&
+          ((entry.kind === 'dread' && entry.destination === undefined) ||
+           (entry.kind === 'angel' && optional(entry.destination, point => record(point) && inside(point))))
+      }, MAX_APPARITIONS))) return false
   if (!optional(value.forestRecruits, recruits => entities(recruits, entry =>
     text(entry.species) && treeSpecies.has(entry.species) && nonNegative(entry.bornAt) &&
     optional(entry.stoppedAt, time => finite(entry.bornAt) && between(time, entry.bornAt, elapsedSeconds)) &&

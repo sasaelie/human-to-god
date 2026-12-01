@@ -11,7 +11,7 @@ const cyan = '#38bdf8'
 const gold = '#fbbf49'
 
 export function isDivineEffect(kind: WorldEvent['kind']): boolean {
-  return kind === 'teaching' || kind === 'lightning'
+  return kind === 'teaching' || kind === 'lightning' || kind === 'impact' || kind === 'tsunami'
 }
 
 function ring(ctx: Ink, rx: number, ry: number): void {
@@ -132,7 +132,31 @@ function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, pr
       ring(ctx, radius * .85 + 4, radius + 4)
       break
     }
+    case 'tsunami': {
+      // On fast-forward the simulated front can pass between frames. This ripple marks its source.
+      ctx.strokeStyle = '#a4f0e2'
+      const radius = 8 + 14 * progress
+      ring(ctx, radius, radius * .55)
+      ctx.strokeStyle = '#c9f3ff'
+      ring(ctx, radius + 5, (radius + 5) * .55)
+      break
+    }
+    case 'impact': {
+      const radius = 5 + 15 * progress
+      ctx.strokeStyle = '#fbd594'
+      ring(ctx, radius, radius * .45)
+      ctx.fillStyle = '#805442'
+      for (let i = 0; i < 5; i++) {
+        const angle = Math.PI * (.17 + i * .16)
+        ctx.beginPath()
+        ctx.arc(radius * Math.cos(angle), -radius * Math.sin(angle), 1.7, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
     case 'lightning': {
+      const charge = event.charge ?? 0
+      ctx.scale(1 + .65 * charge, 1 + .4 * charge)
       const radius = 4 + 11 * progress
       ctx.strokeStyle = '#ffdb84'
       ring(ctx, radius, radius * 0.53)

@@ -1,3 +1,4 @@
+import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
@@ -91,6 +92,32 @@ interface ToolOption {
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options: ToolOption[] = []
   const energy = clamp01(view.energy / 100)
+  const signs = view.apparitions
+  if (signs?.fright) {
+    const fright = signs.fright
+    const pressure = fright.strength * Math.max(0, 1 - distance(view, fright) / 8) * (0.25 + 0.9 * view.dna.caution)
+    if (pressure > 0) options.push({
+      decision: steer(view, { x: view.x - fright.x, y: view.y - fright.y }, 'startled'),
+      score: pressure, trialWeight: 0.35 * pressure,
+    })
+  }
+  const hint = signs?.guide
+  if (hint && (hint.response === 'noticed' || hint.response === 'declined' || hint.response === 'followed')) {
+    const range = distance(view, hint)
+    if (hint.response !== 'followed' || range > GUIDE_SITE_RADIUS) {
+      const evidence = (signs.guideTrust?.value ?? 0) * (signs.guideTrust?.confidence ?? 0)
+      const desire = 0.44 * view.dna.curiosity + 0.13 * view.dna.sociability - 0.22 * view.dna.caution +
+        0.85 * evidence + (hint.response === 'followed' ? 0.12 : 0)
+      const heading = { x: hint.x - view.x, y: hint.y - view.y }
+      const step = steer(view, heading, 'approach')
+      const direction = step.type === 'move' && step.direction.x * heading.x + step.direction.y * heading.y > 0
+        ? step.direction : undefined
+      if (range <= GUIDE_SITE_RADIUS || direction) options.push({
+        decision: { type: 'followHint', sourceId: hint.sourceId, ...(direction && { direction }) },
+        score: desire, trialWeight: 0.05 + Math.max(0, desire),
+      })
+    }
+  }
   if (view.hideSourceHere) {
     const technique = view.hideKnowledge ?? unknown
     options.push({

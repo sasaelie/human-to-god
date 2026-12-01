@@ -1,3 +1,4 @@
+import { isFlooded } from './disasterTerrain'
 import type { MaterialKind, MaterialObject } from '../types/materials'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER, type BrinePool } from '../types/chemistry'
 import type { World } from '../types/simulation'
@@ -150,7 +151,7 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     const tile = world.tiles[y * world.width + x]
     const inPool = object.location.kind === 'ground' && (world.brinePools ?? []).some(pool =>
       pool.waterKg > 0 && Math.floor(pool.x) === x && Math.floor(pool.y) === y)
-    const immersed = inPool || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
+    const immersed = inPool || isFlooded(world, y * world.width + x) || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
       tile.freshwater === 'river' || tile.freshwater === 'lake'))
     let change: number
     if (immersed) change = 0.18

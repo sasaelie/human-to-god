@@ -372,3 +372,40 @@
   .map-stage:has(.spawn-options) :is(.legend, .map-actions) { bottom: 153px; }
   .map-stage:has(.spawn-options) .legend { max-height: min(46%, calc(100% - 168px)); }
 }
+
+.terrain-canvas { -webkit-touch-callout: none; user-select: none; }
+.lightning-meter {
+  --charge: 0%;
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  transform: translate(-50%, -145%);
+  min-width: 46px;
+  padding: 3px 6px 6px;
+  border: 1px solid #e8c67d;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f8c46b var(--charge), #455055 var(--charge)) bottom / 100% 3px no-repeat, #182b31;
+  color: #ffe4ab;
+  text-align: center;
+  font: 600 .73rem/1.3 monospace;
+}
+.intervention-options { width: max-content; display: grid; grid-auto-flow: row; grid-template-columns: auto auto; }
+.intervention-options select { min-width: 0; width: 100%; }
+.intervention-options label:only-of-type { grid-column: 1 / -1; }
+.intervention-options:has(.cancel-placement) label { grid-column: auto; }
+.intervention-options .intervention-tip { grid-column: 1 / -1; margin: -4px 0 0; color: #e6decb; font-size: .72rem; line-height: 1.25; }
+.cancel-placement { align-self: end; padding: 4px 8px; min-height: 44px; border-radius: 6px; border: 1px solid #c5b790; color: #f0dfb8; font-size: .74rem; }
+@media (min-width: 740px) and (min-height: 541px) {
+  .map-stage:has(.intervention-tip) .map-notice { bottom: 190px; }
+}
+@media (max-width: 739px) and (orientation: portrait), (max-width: 539px) {
+  .map-stage:has(.intervention-tip) :is(.legend, .map-actions) { bottom: 180px; }
+  .map-stage:has(.intervention-tip) .legend { max-height: min(42%, calc(100% - 196px)); }
+}
+.god-dock__tool { position: relative; }
+.god-dock__tool svg.dock-more { position: absolute; right: 3px; top: 4px; width: 9px; height: 9px; opacity: .8; }
+@media (orientation: landscape) and (max-height: 440px) and (min-width: 540px) {
+  .god-dock:has(.intervention-options) { left: auto; right: 8px; width: min(57vw, 22rem); transform: none; }
+  .intervention-options { right: calc(100% + 6px); left: auto; bottom: 0; width: min(39vw, 18rem); max-width: none; transform: none; gap: 5px; }
+  .map-stage:has(.intervention-options) .legend { bottom: 113px; max-height: calc(100% - 122px); }
+}

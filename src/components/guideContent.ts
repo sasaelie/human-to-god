@@ -37,7 +37,11 @@ const powerTips = {
   spawn_food: 'Dans Flore, choisissez les baies ambre comestibles ou les baies pourpres toxiques, puis touchez la terre. Les humains découvrent leurs effets en les goûtant.',
   spawn_tree: 'Dans Flore, choisissez un chêne, un aulne ou un pin sylvestre, puis sa taille. Touchez une case libre de prairie ou de forêt intacte. La jeune pousse grandit au fil des années.',
   spawn_spring: 'Touchez la terre ferme pour y faire jaillir de l’eau douce. Un humain qui boit à cette nouvelle source peut en mémoriser l’emplacement.',
-  smite: 'Touchez une entité visible pour la foudroyer, ou visez le terrain. L’éclair frappe aussi l’eau. Sur l’herbe, les arbres ou un buisson, il peut déclencher un incendie.',
+  smite: 'Dans Foudre, touchez pour frapper ou maintenez jusqu’à 1,5 s puis relâchez pour charger. La charge élargit la zone touchée. Glissez, ajoutez un second doigt ou pressez Échap pour annuler. Au clavier, maintenez Espace. Charge de la foudre propose aussi 50 % et 100 % en un seul toucher.',
+  asteroid: 'Dans Foudre, choisissez Astéroïde puis touchez le point d’impact. La chute avance avec le temps de l’île. Sur terre, elle laisse un cratère. En pause, reprenez le temps pour voir tomber l’astéroïde.',
+  tsunami: 'Dans Foudre, choisissez Tsunami puis touchez la mer. La vague progresse sur les eaux et les terrains côtiers suffisamment bas qui communiquent avec elle. Le journal de l’île rend compte de son passage.',
+  spawn_dread: 'Dans Humain, choisissez Apparition inquiétante puis touchez son lieu d’apparition. Un humain qui aperçoit la silhouette à proximité peut ressentir de la frayeur. Consultez Mémoire dans sa fiche.',
+  spawn_angel: 'Dans Humain, choisissez Ange. Touchez son lieu d’apparition, puis le lieu qu’il indiquera. Vous pouvez annuler entre les deux touches. Chaque humain décide de suivre ou d’ignorer le signe. Il doit pouvoir rejoindre le lieu et y faire une expérience pour juger le conseil.',
 } satisfies Record<MapPower, string>
 
 const biomeTips = {
@@ -50,6 +54,8 @@ const biomeTips = {
 } satisfies Record<typeof mapBiomes[number][0], string>
 
 const entityTips = {
+  Ange: 'La silhouette claire aux ailes déployées reste au lieu d’apparition. Une flèche dorée montre la direction du signe. Inspectez-la pour retrouver les coordonnées du lieu indiqué et sa durée restante.',
+  'Apparition inquiétante': 'La silhouette sombre au manteau pointu peut effrayer ceux qui la perçoivent. Inspectez-la pour voir combien de temps elle restera.',
   Humain: 'Repérez la silhouette à tunique claire. Inspectez-la pour suivre ce qu’elle apprend.',
   Proie: 'Lapins, cerfs, bouquetins et castors se nourrissent dans leurs habitats respectifs et fuient les menaces proches. Une chasse humaine réussie réduit la faim de 60 points.',
   Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Une morsure peut coûter 25 points de santé. Le renard chasse le lapin et craint les humains.',
@@ -116,7 +122,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Zoom + et −', icon: Plus, text: 'Utilisez + et − pour changer d’échelle. Le pourcentage indique le zoom actuel.' },
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
-          { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée ou Espace agit au centre. Les touches + et − règlent le zoom.' },
+          { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée agit au centre. Maintenez puis relâchez Espace sur Foudre pour doser la charge. Échap annule l’appui ou le premier point d’un ange. Les touches + et − règlent le zoom.' },
           { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche humains, animaux, buissons et dépouilles. Relief affiche les chênes, les aulnes et les pins sylvestres. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
         ],
       },
@@ -195,6 +201,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Calendrier', icon: Compass, text: 'Sous le titre, la date commence à −2 500 000 ans et avance chaque fois que 50 secondes s’écoulent sur l’île. À côté figure l’âge du monde. Dans Statistiques, Année atteinte situe la date avant ou après le présent. Le journal date aussi chaque événement.' },
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
           { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le panneau affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique sa propre humidité corporelle.' },
+          { label: 'Après une catastrophe', icon: Shield, text: 'Un humain qui survit à une blessure due à l’impact, à la vague ou à l’onde de foudre peut garder le souvenir du lieu dangereux. Retrouvez sa blessure dans son journal et le lieu dans Mémoire. Un témoin éloigné n’acquiert pas automatiquement cette expérience.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
           { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 derniers événements de l’archipel. Les filtres distinguent les événements humains, divins ou naturels. Naissances regroupe les enfants et les petits des animaux encore mentionnés dans le journal. Depuis une naissance, ouvrez la fiche du petit pour retrouver ses parents.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent dans tout l’archipel.' },

@@ -4,6 +4,7 @@ import type { MapBounds } from './camera'
 import { EntityIllustrations } from './entityIllustration'
 import { createFreshwaterIllustration } from './freshwaterIllustration'
 import { BurnedGround, drawFire } from './fireIllustration'
+import { drawCraters, drawFallingAsteroids, drawTsunamis } from './disasterIllustration'
 import { createLandscapeSymbols } from './landscapeSymbols'
 import { terrainContour } from './terrainContours'
 import { createTerrainIllustration } from './terrainIllustration'
@@ -70,6 +71,7 @@ export class CanvasRenderer {
     scaleY: number
     relief: boolean
     forest: number
+    craters: World['craters']
   }
 
   constructor(private readonly world: World) {
@@ -129,6 +131,7 @@ export class CanvasRenderer {
     ctx.clip(this.coast, 'evenodd')
     this.paintTerrain(ctx)
     this.ground.draw(ctx)
+    drawCraters(ctx, this.world, bounds)
     this.paintSymbols(ctx, relief, bounds, this.ground.cells)
     ctx.restore()
     ctx.strokeStyle = '#ebdbb3'
@@ -158,6 +161,7 @@ export class CanvasRenderer {
     let cache = this.cache
     const forest = forestRevision(this.world)
     if (!cache || cache.scaleX !== scaleX || cache.scaleY !== scaleY || cache.relief !== layers.relief || cache.forest !== forest ||
+        cache.craters !== this.world.craters ||
         this.surface.width !== w || this.surface.height !== h || x < cache.left || y < cache.top ||
         x + width > cache.left + w || y + height > cache.top + h) {
       if (this.surface.width !== w) this.surface.width = w
@@ -171,7 +175,7 @@ export class CanvasRenderer {
         left: left / scaleX, top: top / scaleY,
         right: (left + w) / scaleX, bottom: (top + h) / scaleY,
       }, layers.relief, scale)
-      cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief, forest }
+      cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief, forest, craters: this.world.craters }
     } else if (dirty) {
       // Only repaint the cache pixels around new burn scars; a growing fire leaves
       // all other trees, contours and coastlines intact in the backing surface.
@@ -200,11 +204,11 @@ export class CanvasRenderer {
     ctx.resetTransform()
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
+    const active = this.world.tsunamis?.length || this.world.fires?.length || this.world.fallingAsteroids?.length
+    const bounds = active ? { left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY } : undefined
+    if (bounds && this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)
     if (layers.entities) this.entities.draw(ctx, this.world, scale)
-    if (this.world.fires?.length) {
-      drawFire(ctx, this.world, scale, reducedMotion, {
-        left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY,
-      })
-    }
+    if (bounds && this.world.fires?.length) drawFire(ctx, this.world, scale, reducedMotion, bounds)
+    if (bounds && this.world.fallingAsteroids?.length) drawFallingAsteroids(ctx, this.world, scale, reducedMotion, bounds)
   }
 }

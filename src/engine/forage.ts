@@ -1,3 +1,4 @@
+import { isFlooded } from './disasterTerrain'
 import type { ForagePatch, Position, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 
@@ -18,7 +19,7 @@ function edibleCell(world: World, spot: Position): number {
   if (spot.x < 0 || spot.y < 0 || spot.x >= world.width || spot.y >= world.height) return -1
   const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
   const tile = world.tiles[cell]
-  return tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) ? cell : -1
+  return tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) && !isFlooded(world, cell) ? cell : -1
 }
 
 function grown(patch: ForagePatch, at: number): number {

@@ -1,3 +1,4 @@
+import { isFlooded } from './disasterTerrain'
 import type { FireCell, Position, Tile, World } from '../types/simulation'
 import { logHuman, remember } from './brain/cognitiveMemory'
 import { isBurned, markBurned } from './burnScars'
@@ -37,7 +38,7 @@ const dryLand = (tile: Tile) => tile.island !== null && !tile.freshwater &&
 
 function fuelAt(world: World, cell: number, hasBush: boolean): number {
   const tile = world.tiles[cell]
-  if (!tile || !dryLand(tile)) return 0
+  if (!tile || !dryLand(tile) || isFlooded(world, cell)) return 0
   if (!isBurned(world, cell)) {
     if (tile.biome === 'forest') return 1
     if (tile.biome === 'grass') {
@@ -54,7 +55,7 @@ function fuelAt(world: World, cell: number, hasBush: boolean): number {
 export function igniteFromLightning(world: World, point: Position): boolean {
   if (!(point.x >= 0 && point.x < world.width && point.y >= 0 && point.y < world.height)) return false
   const cell = cellOf(world, point)
-  if (!dryLand(world.tiles[cell])) return false
+  if (!dryLand(world.tiles[cell]) || isFlooded(world, cell)) return false
   const fires = world.fires
   const existing = fires?.find(fire => fire.cell === cell)
   const moisture = world.surfaceMoisture ?? 0
