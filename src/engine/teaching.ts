@@ -1,4 +1,4 @@
-import type { Human, Knowledge } from '../types/simulation'
+import type { Human, Knowledge, PracticalKind } from '../types/simulation'
 import { readKnowledge, writeKnowledge, type LearningKind } from './brain/waterKnowledge'
 
 const practicalFields = {
@@ -6,9 +6,9 @@ const practicalFields = {
   basket: 'craftKnowledge',
   barkGuard: 'guardKnowledge',
   hide: 'hideKnowledge',
-} as const
+} as const satisfies Record<PracticalKind, keyof Human>
 
-type PracticalKind = keyof typeof practicalFields
+export const practicalKinds = Object.keys(practicalFields) as readonly PracticalKind[]
 export type TeachingKind = Exclude<LearningKind, 'human'> | PracticalKind
 
 export const teachingCatalog = {

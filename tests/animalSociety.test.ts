@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { maturityAge } from '../src/engine/animalSociety'
+import { inspectAnimalBreeding, maturityAge } from '../src/engine/animalSociety'
 import { individualLabel } from '../src/engine/family'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -105,6 +105,13 @@ for (const species of ['rabbit', 'deer', 'wolf'] as const) {
     const first = animal(species, 1, 8.5), second = animal(species, 8, 8.8)
     world.animals = [first, second]
     if (species === 'wolf') world.animals.push(animal('deer', 3, 40.5), animal('rabbit', 4, 45.5))
+    const before = structuredClone(world)
+    const ready = inspectAnimalBreeding(world, first)
+    assert.deepEqual(ready.reasons, [])
+    assert.equal(ready.population, 2)
+    assert.ok(ready.capacity > ready.population)
+    assert.equal(ready.partner, individualLabel(second))
+    assert.deepEqual(world, before, 'consulter la fiche ne modifie pas l’écosystème')
     const engine = new SimulationEngine(world)
     engine.advance(0.05)
     const child = world.animals.find(a => a.parentIds)
@@ -115,6 +122,8 @@ for (const species of ['rabbit', 'deer', 'wolf'] as const) {
     assert.ok((first.age ?? 0) >= maturityAge(species))
     assert.equal(first.breedingReserve, 0.25)
     assert.ok((second.reproductionCooldown ?? 0) > 0)
+    assert.ok(inspectAnimalBreeding(world, first).reasons.some(reason => reason.includes('délai de reproduction')))
+    assert.ok(inspectAnimalBreeding(world, child).reasons.some(reason => reason.includes('trop jeune')))
     assert.ok(world.journal?.some(entry => entry.message.includes(individualLabel(child))))
     const checkpoint = structuredClone(world)
     engine.setSpeed(0)
@@ -150,9 +159,41 @@ test('la capacité d’habitat et les proies disponibles limitent les naissances
     const world = grassland()
     world.animals = [animal(species, 1, 5), animal(species, 2, 6)]
     if (species === 'rabbit') for (const tile of world.tiles) tile.biome = 'rock'
+    const status = inspectAnimalBreeding(world, world.animals[0])
+    assert.equal(status.capacity, 2)
+    assert.match(status.reasons.join(' '), species === 'rabbit' ? /surface de prairie/ : /proies de cette île/)
     updateWildlife(world, 0.05, () => 0.5)
     assert.equal(world.animals.length, 2)
   }
+})
+
+test('la fiche identifie la difficulté réelle du couple sur sa propre île', () => {
+  const world = grassland()
+  const first = animal('rabbit', 1, 9.5), peer = animal('rabbit', 2, 12.5)
+  world.animals = [first, peer]
+  const status = () => inspectAnimalBreeding(world, first)
+  const explanation = () => status().reasons.join(' ')
+  assert.match(explanation(), /à portée par la terre ferme/)
+  peer.x = 11.5
+  for (let y = 0; y < world.height; y++) world.tiles[y * world.width + 10].freshwater = 'lake'
+  assert.match(explanation(), /à portée par la terre ferme/)
+  for (let y = 0; y < world.height; y++) delete world.tiles[y * world.width + 10].freshwater
+  peer.parentIds = [first.id, 'animal-4']
+  assert.match(explanation(), /parents, ses petits ou sa fratrie/)
+  delete peer.parentIds
+  peer.breedingReserve = 0.6
+  assert.match(explanation(), new RegExp(`${individualLabel(peer)} doit reconstituer ses réserves`))
+  peer.breedingReserve = 1
+  const wolf = animal('wolf', 3, 4)
+  world.animals.push(wolf)
+  assert.match(explanation(), /menace en vue/)
+  assert.match(inspectAnimalBreeding(world, wolf).reasons.join(' '), /cible de chasse en vue/)
+  const cell = Math.floor(first.y) * world.width + Math.floor(first.x)
+  world.tiles[cell] = { ...world.tiles[cell], island: 'northwest' }
+  assert.match(explanation(), /Aucun congénère/)
+  assert.equal(status().population, 1)
+  world.tiles[cell] = { elevation: -1, biome: 'deep_water', island: null }
+  assert.match(explanation(), /terre ferme/)
 })
 
 test('un groupe dense au plafond démographique produit une seule alerte collective', () => {

@@ -8,7 +8,7 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
-import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
+import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../src/engine/teaching'
 import type { Position, World, WorldEvent } from '../src/types/simulation'
 
 const seed = 42091
@@ -163,6 +163,78 @@ test('les six leçons sur l’eau, le repos et les techniques changent le savoir
     [before.health, before.thirst, before.energy, before.activity])
   assert.deepEqual([pupil.basket, pupil.barkGuard, pupil.hide], [undefined, undefined, undefined])
   assert.equal(engine.advance(10), 0)
+})
+
+test('en pause, les dix savoirs d’une révélation atteignent une personne en un seul événement', () => {
+  const world = clearing(), pupil = world.humans[0]
+  const engine = new SimulationEngine(world, still)
+  engine.setSpeed(0)
+  at(engine, 'spawn_human', { x: pupil.x + 1, y: pupil.y })
+  const before = structuredClone(world)
+  const events: WorldEvent[] = []
+  engine.subscribeEvents(event => {
+    events.push(event)
+    for (const kind of teachingKinds) {
+      assert.deepEqual(readTeachingKnowledge(pupil, kind), { value: teachingCatalog[kind].value, confidence: 1 })
+    }
+  })
+
+  const result = engine.usePower({ power: 'teach', humanId: pupil.id, kinds: [...teachingKinds, 'rest', 'basket'] })
+  assert.ok(result.ok)
+  assert.match(result.message, /10 savoirs par révélation/)
+  assert.deepEqual(events, [{ kind: 'teaching', humanId: pupil.id, from: { x: pupil.x, y: pupil.y } }])
+  assert.equal(world.journal?.length, (before.journal?.length ?? 0) + 1)
+  assert.equal(world.journal?.at(-1)?.message, result.message)
+  const lesson = pupil.logs.at(-1) ?? ''
+  for (const kind of teachingKinds) assert.equal(lesson.split(teachingCatalog[kind].name).length, 2)
+  assert.equal(pupil.logs.length, before.humans[0].logs.length + 2)
+  assert.deepEqual(pupil.belief, { confidence: 0.8, source: 'revelation' })
+  assert.deepEqual(world.humans[1], before.humans[1])
+  assert.deepEqual([pupil.hide, pupil.barkGuard, pupil.basket], [undefined, undefined, undefined])
+  assert.deepEqual([pupil.health, pupil.thirst, pupil.energy, pupil.activity],
+    [before.humans[0].health, before.humans[0].thirst, before.humans[0].energy, before.humans[0].activity])
+  assert.equal(engine.advance(10), 0)
+})
+
+test('une sélection vide ou partiellement invalide ne modifie aucun savoir et ne laisse aucune trace', () => {
+  const world = clearing(), pupil = world.humans[0], engine = new SimulationEngine(world, still)
+  const before = structuredClone(world), events: WorldEvent[] = []
+  engine.subscribeEvents(event => events.push(event))
+  const invalid = 'inconnu' as TeachingKind
+  for (const kinds of [[], ['basket', invalid, 'hide']] as const) {
+    assert.equal(engine.usePower({ power: 'teach', humanId: pupil.id, kinds }).ok, false)
+  }
+  assert.equal(engine.usePower({ power: 'teach', humanId: 'absent', kinds: teachingKinds }).ok, false)
+  assert.deepEqual(world, before)
+  assert.deepEqual(events, [])
+})
+
+test('une liste réduite à un seul savoir reste identique à la révélation historique', () => {
+  const world = clearing(), otherWorld = structuredClone(world)
+  const engine = new SimulationEngine(world, still), other = new SimulationEngine(otherWorld, still)
+  const humanId = world.humans[0].id
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const single = engine.usePower({ power: 'teach', humanId, kind: 'rest' })
+    const batch = other.usePower({ power: 'teach', humanId, kinds: ['rest', 'rest'] })
+    assert.deepEqual(batch, single)
+    assert.deepEqual(otherWorld, world)
+  }
+  assert.equal(world.humans[0].logs.filter(line => line.includes('présence divine')).length, 1)
+})
+
+test('les statistiques comptent chaque savoir pratique des humains vivants, quelle que soit son origine', () => {
+  const world = clearing(), pupil = world.humans[0]
+  const engine = new SimulationEngine(world, still)
+  const neighbour = at(engine, 'spawn_human', { x: 8.5, y: 4.5 })
+  assert.ok(neighbour.ok && neighbour.humanId)
+  const other = world.humans[1]
+  other.restKnowledge = { value: 0.4, confidence: 0.1 }
+  other.guardKnowledge = { value: 0, confidence: 0 }
+  assert.deepEqual(engine.getStats().practicalHolders, { rest: 1, basket: 0, barkGuard: 0, hide: 0 })
+  assert.ok(engine.usePower({ power: 'teach', humanId: pupil.id, kinds: ['rest', 'basket', 'barkGuard', 'hide'] }).ok)
+  assert.deepEqual(engine.getStats().practicalHolders, { rest: 2, basket: 1, barkGuard: 1, hide: 1 })
+  assert.ok(at(engine, 'smite', pupil).ok)
+  assert.deepEqual(engine.getStats().practicalHolders, { rest: 1, basket: 0, barkGuard: 0, hide: 0 })
 })
 
 test('la vannerie enseignée modifie un essai réel et un échec peut encore nuancer ce savoir', () => {

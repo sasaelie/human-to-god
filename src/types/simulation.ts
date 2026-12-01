@@ -34,6 +34,7 @@ export interface DNA {
 export type BerryKind = 'berry_safe' | 'berry_toxic'
 export type AnimalKind = 'prey' | 'predator'
 export type KnowledgeKind = BerryKind | AnimalKind | 'human'
+export type PracticalKind = 'rest' | 'basket' | 'barkGuard' | 'hide'
 
 export interface Knowledge {
   value: number
@@ -173,6 +174,7 @@ export interface IslandJournalEntry {
   category: 'nature' | 'human' | 'divine'
   message: string
   humanId?: string
+  newbornId?: string
 }
 
 export interface FamilyRecord {
@@ -236,4 +238,5 @@ export interface WorldStats {
   /** Number of living humans with nonzero confidence about each kind. */
   knowledgeHolders: Record<KnowledgeKind, number>
   waterHolders?: Record<WaterKind, number>
+  practicalHolders?: Record<PracticalKind, number>
 }

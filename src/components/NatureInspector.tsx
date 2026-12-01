@@ -5,29 +5,36 @@ import type { TreeDetails } from '../engine/forest'
 import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
-import { maturityAge } from '../engine/animalSociety'
+import type { AnimalBreedingDetails } from '../engine/animalSociety'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
 
-export type NatureSubject = { kind: 'animal'; animal: Animal } |
+export type NatureSubject = { kind: 'animal'; animal: Animal; breeding: AnimalBreedingDetails } |
   { kind: 'shrub'; plant: Resource; at: number } | { kind: 'tree'; tree: TreeDetails } |
   { kind: 'deceased'; id: string; body?: Remains; record?: FamilyRecord }
 
 const stages = { fresh: 'Dépouille fraîche', decaying: 'En décomposition', bones: 'Ossements' } as const
 const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 
-function AnimalDetails({ animal }: { animal: Animal }) {
-  const maturity = maturityAge(animal.species)
-  const age = animal.age ?? maturity
-  const reserve = Math.round((animal.breedingReserve ?? 1) * 100)
+function AnimalDetails({ animal, breeding }: { animal: Animal; breeding: AnimalBreedingDetails }) {
+  const age = animal.age ?? breeding.minimumAge
+  const reserve = Math.floor((animal.breedingReserve ?? 1) * 100)
   return <>
     <section className="natural-details"><h3>Reproduction</h3>
+      {breeding.reasons.length > 0 ? <>
+        <p>Ce qui retarde une naissance</p>
+        <ul className="breeding-reasons">{breeding.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      </> : <p>Les conditions sont réunies pour une naissance{breeding.partner ? ` avec ${breeding.partner}` : ''}.</p>}
       <dl>
-        <div><dt>Âge</dt><dd>{number.format(age)} ans · {age < maturity ? 'Juvénile' : 'Adulte'}</dd></div>
+        <div><dt>Âge</dt><dd>{number.format(age)} {age < 2 ? 'an' : 'ans'} · {age < breeding.minimumAge ? 'Juvénile' : 'Adulte'}</dd></div>
         <div><dt>Réserves</dt><dd>{reserve} %</dd></div>
-        {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Repos après naissance</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
+        {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Délai restant</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
+        {breeding.island && <div><dt>Population de l’espèce sur l’île</dt><dd>{breeding.population} / {breeding.capacity}</dd></div>}
       </dl>
-      <p>La maturité arrive à {number.format(maturity)} {maturity <= 1 ? 'an' : 'ans'}. Deux adultes de la même espèce peuvent avoir un petit à moins de trois cases de distance, avec au moins 75 % de réserves chacun, au calme et si leur île peut le nourrir.</p>
+      <p>La maturité arrive à {number.format(breeding.minimumAge)} {breeding.minimumAge < 2 ? 'an' : 'ans'}.
+        {' '}Deux adultes de la même espèce peuvent avoir un petit au calme, à {number.format(breeding.partnerRange)} cases ou moins,
+        avec au moins {number.format(breeding.minimumReserve * 100)} % de réserves chacun.
+        {' '}{animal.species === 'wolf' ? 'Un loup refait ses réserves en capturant une proie.' : 'Cet herbivore refait ses réserves en broutant.'}</p>
     </section>
     <section className="natural-details"><h3>Communication</h3>
       {animal.logs?.length ? <ol className="obs-journal">{animal.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol> :
@@ -75,7 +82,7 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       generation = subject.animal.generation ?? 1
       eyebrow = 'Faune de l’archipel'
       Icon = PawPrint
-      details = <AnimalDetails animal={subject.animal} />
+      details = <AnimalDetails animal={subject.animal} breeding={subject.breeding} />
       break
     case 'shrub':
       name = individualLabel(subject.plant)

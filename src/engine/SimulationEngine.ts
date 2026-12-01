@@ -12,6 +12,7 @@ import { recordIslandEvent } from './islandJournal'
 import { SeededRandom } from './random'
 import { updateRemains } from './remains'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
+import { practicalKinds, readTeachingKnowledge } from './teaching'
 import { updatePhysiology } from './systems/physiologySystem'
 import { updateResources } from './systems/resourceSystem'
 import { updateWildlife } from './systems/wildlifeSystem'
@@ -129,12 +130,16 @@ export class SimulationEngine {
     const totals: DNA = { speed: 0, curiosity: 0, caution: 0, strength: 0, sociability: 0 }
     const knowledgeHolders = { berry_safe: 0, berry_toxic: 0, prey: 0, predator: 0, human: 0 }
     const waterHolders = { fresh_water: 0, salt_water: 0 }
+    const practicalHolders = { rest: 0, basket: 0, barkGuard: 0, hide: 0 }
     let population = 0
     for (const human of humans) {
       if (human.health <= 0) continue
       population++
       for (const kind of waterKinds) {
         if ((human.waterKnowledge?.[kind].confidence ?? 0) > 0) waterHolders[kind]++
+      }
+      for (const kind of practicalKinds) {
+        if (readTeachingKnowledge(human, kind).confidence > 0) practicalHolders[kind]++
       }
       for (const trait of traits) totals[trait] += human.dna[trait]
       for (const kind of knowledgeKinds) {
@@ -154,6 +159,7 @@ export class SimulationEngine {
       meanDNA: population ? totals : null,
       knowledgeHolders,
       waterHolders,
+      practicalHolders,
     }
   }
 }

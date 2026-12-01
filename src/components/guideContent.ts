@@ -75,10 +75,10 @@ export const guideSections: readonly GuideSection[] = [
       },
       {
         title: 'Agir depuis une fiche',
-        items: [{
-          label: 'Enseigner', icon: Sparkles, color: '#fbbf49',
-          text: 'Dans la fiche d’un humain, choisissez Enseigner, un sujet, puis Transmettre. Les dix sujets couvrent les baies ambrées, les baies pourpres, les proies, les loups, l’eau douce, l’eau salée, le repos, la vannerie, le travail de l’écorce et l’usage des peaux. La confiance atteint 100 % et un halo doré apparaît autour de l’humain. Il peut ensuite mettre son savoir en pratique et le partager.',
-        }],
+        items: [
+          { label: 'Enseigner', icon: Sparkles, color: '#fbbf49', text: 'Ouvrez la fiche d’un humain, touchez Enseigner et cochez un ou plusieurs sujets. Tout sélectionner coche les dix et Effacer vide la sélection. Touchez Transmettre pour les révéler ensemble, même en pause. Un halo doré désigne cet humain. Retrouvez chaque savoir à 100 % dans sa fiche. Il peut ensuite le mettre en pratique ou le partager.' },
+          { label: 'Les dix savoirs', icon: BookOpenText, text: 'Vous pouvez enseigner les baies ambrées et pourpres, les proies, les loups, l’eau douce, l’eau salée, le repos, la vannerie, le travail de l’écorce et l’usage des peaux. La leçon de vannerie lui révèle l’utilité du panier. À lui d’en fabriquer un.' },
+        ],
       },
     ],
   },
@@ -129,6 +129,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge une entité bénéfique ou dangereuse. La confiance indique à quel point il se fie à ce jugement.' },
           { label: 'Croyance en la présence divine', icon: Sparkles, text: 'Une première révélation donne une conviction de 80 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
           { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
+          { label: 'Voir naître un enfant', icon: UsersRound, text: 'En pause, placez deux humains côte à côte sur la même prairie, puis passez à ×1. Les adultes créés par ce pouvoir commencent nourris et reposés. Ouvrez Journal de l’île → Naissances, puis Voir la fiche de l’enfant pour retrouver ses parents. Chez un adulte, l’onglet Famille indique les conditions de reproduction.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite des traits de ses parents avec de petites mutations et commence avec une mémoire vierge.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
           { label: 'Journal individuel', icon: Feather, text: 'Lisez les dix dernières entrées de cet humain pour distinguer une découverte personnelle, un échange ou une révélation.' },
@@ -138,7 +139,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Observer la faune',
         items: [
           { label: 'Alertes et appels', icon: MessageCircle, text: 'Un lapin ou un cerf qui repère une menace alerte ses congénères proches. Un loup peut appeler les autres loups vers une proie repérée. La fiche de l’animal permet de retrouver ses derniers appels ou alertes.' },
-          { label: 'Naissance d’un petit', icon: PawPrint, text: 'Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils se rencontrent au calme. Il faut assez de nourriture et de place sur l’île. Les jeunes loups suivent leurs parents avant de chasser.' },
+          { label: 'Naissance d’un petit', icon: PawPrint, text: 'Inspectez un adulte. Dans Reproduction, lisez ses réserves, la population de son espèce sur l’île et ce qui retarde une naissance. Deux adultes compatibles doivent se rencontrer au calme, avec assez de nourriture et de place. Laissez le temps avancer et retrouvez le petit dans Journal de l’île → Naissances. Sa fiche mène à chacun de ses parents.' },
         ],
       },
       {
@@ -166,16 +167,16 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
           { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le panneau affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique sa propre humidité corporelle.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
-          { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 événements les plus récents, datés selon le temps simulé. Filtrez les actions humaines, divines ou naturelles. Inspectez un humain vivant depuis une entrée qui le concerne.' },
+          { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 derniers événements de l’archipel. Les filtres distinguent les événements humains, divins ou naturels. Naissances regroupe les enfants et les petits des animaux encore mentionnés dans le journal. Depuis une naissance, ouvrez la fiche du petit pour retrouver ses parents.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent dans tout l’archipel.' },
           { label: 'Graine', icon: Fingerprint, text: 'Le numéro près de l’empreinte en bas de l’écran identifie la graine qui a servi à dessiner l’archipel.' },
-          { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Comparez la génération maximale, l’ADN moyen et le nombre de détenteurs de chaque savoir. Consultez aussi les proies, les prédateurs et les plants mûrs.' },
+          { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Détenteurs de savoirs compte les humains vivants ayant une connaissance de chaque sujet, dont les dix savoirs enseignables. Retrouvez aussi la génération maximale, l’ADN moyen et le nombre de proies, de prédateurs et de plants mûrs.' },
         ],
       },
       {
         title: 'Quitter et reprendre',
         items: [
-          { label: 'Sauvegarder', icon: Save, text: 'La partie est enregistrée automatiquement toutes les 30 secondes de jeu. Ouvrez Partie pour vérifier la date, sauvegarder tout de suite ou réessayer après une erreur.' },
+          { label: 'Sauvegarder', icon: Save, text: 'La partie est enregistrée sur cet appareil toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date, sauvegarder tout de suite ou réessayer après une erreur.' },
           { label: 'Retour à l’accueil', icon: House, text: 'Choisissez Continuer pour reprendre. L’île rattrape le temps d’absence à la vitesse choisie. Mettez en pause avant de quitter pour suspendre cette progression.' },
           { label: 'Nouvelle partie', icon: Plus, text: 'Depuis Partie ou l’accueil, choisissez Nouvelle partie. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
           { label: 'Guide de jeu', icon: CircleHelp, text: 'Rouvrez ce guide depuis le point d’interrogation en haut de l’écran ou depuis la légende.' },

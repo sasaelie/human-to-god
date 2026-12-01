@@ -119,7 +119,7 @@ export function updatePhysiology(world: World, seconds: number, random: () => nu
       if (traversableFraction(world, first, second, isLand) !== 1) continue
       const child = newborn(world.nextHumanId++, first, second, random)
       world.humans.push(child)
-      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, child.id)
+      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, { newbornId: child.id })
       world.maxGeneration = Math.max(world.maxGeneration, child.generation)
       first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
       second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown

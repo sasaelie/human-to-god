@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import { ChartNoAxesCombined, Dna, GitBranch, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
 import type { WorldStats } from '../types/simulation'
-import { CloseObservation, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
+import { practicalKinds } from '../engine/teaching'
+import { CloseObservation, describeTopic, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
 
 interface StatsProps {
   stats: WorldStats
@@ -18,6 +19,7 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
   const holders = [
     ...topicKeys.map(key => ({ ...knowledgeTopics[key], count: stats.knowledgeHolders[key] })),
     ...waterTopics.map(topic => ({ ...topic, count: stats.waterHolders?.[topic.key] ?? 0 })),
+    ...practicalKinds.map(kind => ({ ...describeTopic(kind), count: stats.practicalHolders?.[kind] ?? 0 })),
   ]
   return (
     <ObservationDialog variant="stats" titleId={title} onClose={onClose}>

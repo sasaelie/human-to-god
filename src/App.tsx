@@ -17,6 +17,7 @@ import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
+import { inspectAnimalBreeding } from './engine/animalSociety'
 import { climateOf } from './engine/climate'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
@@ -107,7 +108,11 @@ function Game({ simulation, restored, game }: GameProps) {
     }
     const animal = world.animals.find(candidate => candidate.id === watching.id)
     if (animal) {
-      setObservation({ kind: 'nature', subject: { kind: 'animal', animal: structuredClone(animal) }, family: familyDetails(world, animal.id, familyRecord(animal)) })
+      setObservation({
+        kind: 'nature',
+        subject: { kind: 'animal', animal: structuredClone(animal), breeding: inspectAnimalBreeding(world, animal) },
+        family: familyDetails(world, animal.id, familyRecord(animal)),
+      })
       return
     }
     const shrub = world.resources.find(candidate => candidate.id === watching.id)
@@ -219,9 +224,9 @@ function Game({ simulation, restored, game }: GameProps) {
     canvas.current?.refreshEntities()
   }
 
-  function teach(kind: TeachingKind) {
+  function teach(kinds: readonly TeachingKind[]) {
     if (target.current?.kind !== 'person') return { ok: false, message: 'Aucun humain sélectionné.' }
-    const result = game.onPower({ power: 'teach', humanId: target.current.id, kind })
+    const result = game.onPower({ power: 'teach', humanId: target.current.id, kinds })
     setNotice({ text: result.message, teaching: result.ok })
     if (result.ok) {
       closeObservation()
@@ -359,10 +364,7 @@ function Game({ simulation, restored, game }: GameProps) {
       )}
       {islandPanel === 'journal' && (
         <IslandJournalSheet entries={journalEntries} humans={world.humans}
-          onInspect={(id) => {
-            target.current = { kind: 'person', id }
-            refreshObservation()
-          }}
+          onInspect={inspectIndividual}
           onClose={() => setIslandPanel(null)} />
       )}
       {observation?.kind === 'person' && (

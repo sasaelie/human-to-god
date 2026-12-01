@@ -156,7 +156,7 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
   }, cellCount))) return false
   return optional(world.journal, entries => list(entries, entry => record(entry) && nonNegative(entry.at) &&
     (entry.category === 'nature' || entry.category === 'human' || entry.category === 'divine') &&
-    text(entry.message) && optional(entry.humanId, text), 120))
+    text(entry.message) && optional(entry.humanId, text) && optional(entry.newbornId, text), 120))
 }
 
 /** Validate data read back from IndexedDB before giving it to the engine or the renderer. */

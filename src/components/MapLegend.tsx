@@ -64,7 +64,7 @@ export const mapSignals: readonly SignalKey[] = [
   { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan marque une découverte par expérience.' },
   { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un lien bleu suit un témoignage humain, un appel entre animaux ou le transport de pollen entre deux arbres.' },
   { label: 'Blessure', icon: CircleAlert, color: '#ff7670', symbol: 'danger', text: 'Un point d’exclamation rouge indique une perte de santé.' },
-  { label: 'Révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Chacun des dix savoirs transmis avec Enseigner déclenche un halo doré de 1,5 seconde, même en pause ou lorsque les micro-icônes sont masquées.' },
+  { label: 'Révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Un halo doré désigne pendant 1,5 seconde l’humain qui reçoit un ou plusieurs savoirs. Il reste visible en pause et quand les micro-icônes sont masquées.' },
 ]
 
 const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités'], ['signals', 'Signaux']] as const
@@ -120,6 +120,9 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
           </ul>}
           {tab === 'water' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
             Entrer dans une rivière ou un haut-fond mouille le corps. Dans la fiche d’un humain, suivez son humidité après sa sortie de l’eau.
+          </p>}
+          {tab === 'entities' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
+            Inspectez une silhouette pour consulter sa famille. Le filtre Naissances du journal de l’île permet de retrouver les enfants et les petits.
           </p>}
           <button type="button" className="legend-guide-link" aria-haspopup="dialog" onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })

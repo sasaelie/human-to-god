@@ -1,5 +1,5 @@
 import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../types/simulation'
-import { PHYSIOLOGY } from './constants'
+import { PHYSIOLOGY, WILDLIFE } from './constants'
 import { nextSerial } from './entityIds'
 import { individualLabel } from './family'
 import { isBurned } from './fireSystem'
@@ -31,6 +31,22 @@ export function islandAt(world: World, point: Position): IslandId | null {
 export function crossesLand(world: World, from: Position, to: Position, island: IslandId): boolean {
   return traversableFraction(world, from, to,
     tile => tile.island === island && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') === 1
+}
+
+export function closestVisible(
+  world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
+  radius: number, removed?: ReadonlySet<Animal | Human>,
+): Animal | Human | undefined {
+  let closest: Animal | Human | undefined
+  let bestDistance = radius * radius
+  for (const candidate of candidates) {
+    if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
+    const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
+    if (distance > bestDistance || !crossesLand(world, origin, candidate, island)) continue
+    closest = candidate
+    bestDistance = distance
+  }
+  return closest
 }
 
 export function advanceAnimalLife(world: World, seconds: number): void {
@@ -129,6 +145,98 @@ interface IslandPopulation {
   eligible: Record<Species, Animal[]>
 }
 
+function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | 'signal' | undefined {
+  const maturity = maturityAge(animal.species)
+  if ((animal.age ?? maturity) < maturity) return 'young'
+  if (animal.reproductionCooldown) return 'recovering'
+  if ((animal.breedingReserve ?? 1) < breedingCost) return 'reserve'
+  if (animal.signal) return 'signal'
+}
+
+function capacityFor(world: World, island: IslandId, species: Species, count: Record<Species, number>) {
+  const limits = lifeHistory[species]
+  const habitat = 2 + Math.floor(grazableLand(world)[island] / limits.habitatPerAnimal)
+  const prey = species === 'wolf' ? 2 + Math.floor((count.rabbit + count.deer) / 2) : Infinity
+  return { habitat, prey, total: Math.min(limits.maxPopulation, habitat, prey) }
+}
+
+function withinPairRange(first: Animal, second: Animal): boolean {
+  return Math.hypot(first.x - second.x, first.y - second.y) <= pairRange
+}
+
+export interface AnimalBreedingDetails {
+  island: IslandId | null
+  population: number
+  capacity: number
+  minimumAge: number
+  minimumReserve: number
+  partnerRange: number
+  reasons: string[]
+  partner?: string
+}
+
+const barrierText = {
+  young: 'est encore trop jeune.',
+  recovering: 'doit attendre la fin de son délai de reproduction.',
+  reserve: 'doit reconstituer ses réserves.',
+  signal: 'répond à un signal d’alarme ou de chasse.',
+}
+
+/** Snapshot at the current positions. During the next census, movement or another pairing can change the outcome. */
+export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreedingDetails {
+  const island = islandAt(world, animal)
+  const state: AnimalBreedingDetails = { island, population: 0, capacity: 0, partnerRange: pairRange,
+    minimumAge: maturityAge(animal.species), minimumReserve: breedingCost, reasons: [] }
+  if (!island) {
+    state.reasons.push('Cet animal doit se trouver sur la terre ferme.')
+    return state
+  }
+  const count = { rabbit: 0, deer: 0, wolf: 0 }
+  const peers: Animal[] = []
+  for (const other of world.animals) {
+    if (islandAt(world, other) !== island) continue
+    count[other.species]++
+    if (other.species === animal.species && other.id !== animal.id) peers.push(other)
+  }
+  const capacity = capacityFor(world, island, animal.species, count)
+  state.population = count[animal.species]
+  state.capacity = capacity.total
+  if (state.population >= state.capacity) {
+    if (capacity.prey === capacity.total) state.reasons.push('Les proies de cette île ne suffisent pas à nourrir un louveteau de plus.')
+    else if (capacity.habitat === capacity.total) state.reasons.push('La surface de prairie et de forêt disponible limite les naissances.')
+    else state.reasons.push('La population de cette espèce a atteint sa limite sur cette île.')
+  }
+  const targets = world.animals.filter(other => other.kind !== animal.kind)
+  const radius = animal.kind === 'predator' ? WILDLIFE.wolfSight : WILDLIFE.preySight
+  const obstacle = (candidate: Animal): string | undefined => {
+    const barrier = personalBarrier(candidate)
+    if (barrier) return barrierText[barrier]
+    if (closestVisible(world, candidate, island, targets, radius) || closestVisible(world, candidate, island, world.humans, radius)) {
+      return candidate.kind === 'predator' ? 'a une cible de chasse en vue.' : 'a une menace en vue.'
+    }
+  }
+  const ownBarrier = obstacle(animal)
+  if (ownBarrier) state.reasons.push(`Cet animal ${ownBarrier}`)
+
+  if (!peers.length) state.reasons.push('Aucun congénère de la même espèce sur cette île.')
+  else {
+    const compatible = peers.filter(peer => !related(animal, peer))
+    const close = compatible.filter(peer => withinPairRange(animal, peer) && crossesLand(world, animal, peer, island))
+    if (!compatible.length) state.reasons.push('Les seuls congénères présents sont ses parents, ses petits ou sa fratrie.')
+    else if (!close.length) state.reasons.push('Aucun partenaire compatible à portée par la terre ferme.')
+    else {
+      let firstObstacle: string | undefined
+      for (const peer of close) {
+        const barrier = obstacle(peer)
+        if (!barrier) { state.partner = individualLabel(peer); break }
+        firstObstacle ??= `${individualLabel(peer)} ${barrier}`
+      }
+      if (!state.partner && firstObstacle) state.reasons.push(`Aucun partenaire prêt à proximité. ${firstObstacle}`)
+    }
+  }
+  return state
+}
+
 function giveBirth(world: World, first: Animal, second: Animal): void {
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const parents: [string, string] = [first.id, second.id]
@@ -147,7 +255,7 @@ function giveBirth(world: World, first: Animal, second: Animal): void {
   }
   const parentsText = `${individualLabel(first)} et ${individualLabel(second)}`
   logAnimal(child, `Ses parents sont ${parentsText}.`)
-  recordIslandEvent(world, 'nature', `${parentsText} ont eu un petit, ${individualLabel(child)} (génération ${birth.generation}).`)
+  recordIslandEvent(world, 'nature', `${parentsText} ont eu un petit, ${individualLabel(child)} (génération ${birth.generation}).`, { newbornId: child.id })
 }
 
 export function breedingDue(world: World, seconds: number): boolean {
@@ -168,25 +276,21 @@ export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>): void
     }
     const species = animal.species
     population.count[species]++
-    if (population.count[species] < lifeHistory[species].maxPopulation && !disturbed.has(animal) && !animal.signal &&
-        !animal.reproductionCooldown && (animal.age ?? maturityAge(species)) >= maturityAge(species) &&
-        (animal.breedingReserve ?? 1) >= breedingCost) population.eligible[species].push(animal)
+    if (population.count[species] < lifeHistory[species].maxPopulation && !disturbed.has(animal) &&
+        !personalBarrier(animal)) population.eligible[species].push(animal)
   }
   for (const [island, { count, eligible }] of islands) {
     for (const species of ['rabbit', 'deer', 'wolf'] as const) {
       const adults = eligible[species], limits = lifeHistory[species]
       if (adults.length < 2 || count[species] >= limits.maxPopulation) continue
-      const habitat = 2 + Math.floor(grazableLand(world)[island] / limits.habitatPerAnimal)
-      // Two prey support the first pup; larger packs need a wider prey base.
-      const food = species === 'wolf' ? 2 + Math.floor((count.rabbit + count.deer) / 2) : limits.maxPopulation
-      const capacity = Math.min(limits.maxPopulation, habitat, food)
+      const capacity = capacityFor(world, island, species, count).total
       for (let i = 0; i < adults.length && count[species] < capacity; i++) {
         const first = adults[i]
         if (first.reproductionCooldown) continue
         for (let j = i + 1; j < adults.length; j++) {
           const second = adults[j]
           if (second.reproductionCooldown || related(first, second) ||
-              Math.hypot(first.x - second.x, first.y - second.y) > pairRange || !crossesLand(world, first, second, island)) continue
+              !withinPairRange(first, second) || !crossesLand(world, first, second, island)) continue
           giveBirth(world, first, second)
           count[species]++
           break

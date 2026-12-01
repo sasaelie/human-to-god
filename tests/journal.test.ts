@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
-import { recordIslandEvent } from '../src/engine/islandJournal'
+import { journalNewborn, recordIslandEvent } from '../src/engine/islandJournal'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
@@ -84,6 +84,7 @@ test('les naissances et les décès conservent le nom et l’identité de la per
   assert.ok(child)
   const birth = world.journal?.at(-1)
   assert.equal(birth?.humanId, child.id)
+  assert.equal(birth.newbornId, child.id)
   assert.ok([child.name, first.name, second.name].every(name => birth.message.includes(name)))
   first.age = PHYSIOLOGY.maxAge
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
@@ -91,4 +92,14 @@ test('les naissances et les décès conservent le nom et l’identité de la per
   assert.equal(death?.humanId, first.id)
   assert.ok(death.message.includes(first.name) && death.message.includes('vieillesse'))
   assert.equal(world.humans.some(human => human.id === death.humanId), false)
+})
+
+test('les anciennes naissances restent consultables après reprise, sans confondre les décès et les naissances', () => {
+  const message = 'Lapin n°2 et Lapin n°8 ont eu un petit, Lapin n°21 (génération 2).'
+  assert.equal(journalNewborn({ at: 2, category: 'nature', message }), 'animal-21')
+  assert.equal(journalNewborn({ at: 2, category: 'divine', message }), undefined)
+  assert.equal(journalNewborn({ at: 3, category: 'human', humanId: 'human-4',
+    message: 'Ayo et Kael ont eu un enfant, Enó (génération 2).' }), 'human-4')
+  assert.equal(journalNewborn({ at: 4, category: 'human', humanId: 'human-4',
+    message: 'Enó a succombé.' }), undefined)
 })

@@ -20,7 +20,7 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 | --- | --- |
 | `berry_safe` | Les baies ambre réduisent la faim de 35 points et rendent 10 points d’énergie. Leur repousse est lente. |
 | `berry_toxic` | Les baies pourpres coûtent 30 points de santé et ralentissent temporairement. Leur repousse est lente. |
-| `prey` | Le lapin ou le cerf broute et fuit à l’approche d’une autre entité. Une chasse réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
+| `prey` | Le lapin ou le cerf broute et fuit les menaces telles qu’un humain ou un loup. Une chasse humaine réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
 | `predator` | Le loup patrouille et chasse les proies et les humains à proximité. Sa morsure coûte 25 points de santé. |
 
 À la mort d’un humain ou d’un animal, sa dépouille reste au sol à l’endroit du décès. D’abord fraîche, elle se décompose et laisse des os. Les squelettes animaux persistent sur la carte. Les ossements humains finissent par disparaître. Le froid ralentit la décomposition, qui suit le temps simulé, y compris pendant le rattrapage hors ligne, et s’arrête en pause. Un humain à portée d’une dépouille de lapin, de cerf ou de loup peut prélever une peau avant le stade des os. Chaque animal fournit au plus une peau. Portée par un humain, elle arrête une morsure de loup puis se déchire.
@@ -39,6 +39,8 @@ La faune réagit à son environnement par espèce. Lapins et cerfs broutent et f
 
 Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils sont proches et au calme, avec assez de réserves et d’habitat sur leur île. Les herbivores reconstituent leurs réserves en broutant et les loups en capturant des proies. La reproduction tient compte du lien de parenté, du délai depuis la dernière naissance et, pour les loups, du nombre de proies. Les jeunes loups suivent leurs parents avant de chasser.
 
+Pour observer un cas reproductible, lancer une nouvelle partie avec `?seed=38&layout=landscape`, laisser avancer huit secondes simulées sans intervenir, puis ouvrir **Journal de l’île → Naissances**. Le lapin n°21, le cerf n°22 et le loup n°24 y figurent déjà. **Voir la fiche du petit** permet de vérifier ses deux parents. La rubrique **Reproduction** d’un animal vivant indique ses réserves, la capacité de son île et les obstacles à une nouvelle naissance au moment de l’inspection.
+
 Les chênes et les aulnes fondateurs retrouvent les emplacements et les silhouettes de l’atlas à partir de la graine. Chaque printemps, deux arbres adultes d’une même espèce sur terre continue, distants d’au plus douze cases, peuvent échanger du pollen. Sur un emplacement libre voisin du receveur, une pousse peut prendre racine. Elle conserve ses deux parents et mûrit en deux années simulées. Le monde conserve au plus 24 arbres de semis et les douze échanges de pollen les plus récents. Le feu laisse du bois mort consultable. Dans cette règle de simulation simplifiée, un arbre qui brûle peut transmettre un signal de stress à un voisin de la même espèce, qui suspend sa floraison pendant 18 secondes simulées.
 
 Les buissons mûrs de même espèce peuvent échanger du pollen à douze cases au plus sur une même terre. Une graine issue de deux parents peut germer près du buisson receveur après 20 secondes simulées. Les premiers fruits apparaissent 60 secondes plus tard. Lors d’une cueillette, un signal de stress peut également suspendre la floraison d’un buisson voisin de la même espèce pendant 18 secondes. Les fiches donnent la filiation et les échanges connus de chaque plante.
@@ -47,7 +49,7 @@ La foudre peut enflammer les arbres et les herbes. Le feu consomme le combustibl
 
 ## Physiologie et génétique
 
-Les jauges de faim, de soif, d’énergie, de santé et d’âge s’inscrivent sur une échelle de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. La soif augmente avec le temps, plus vite par temps chaud. À son maximum, la déshydratation atteint la santé. Boire de l’eau douce étanche la soif, boire de l’eau de mer l’aggrave. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge progresse continuellement jusqu’à la mort naturelle à l’âge limite.
+Les jauges de faim, de soif, d’énergie et de santé vont de 0 à 100. La faim augmente avec le temps. À 100, elle entraîne une perte de santé. La soif augmente avec le temps, plus vite par temps chaud. À son maximum, la déshydratation atteint la santé. Boire de l’eau douce étanche la soif, boire de l’eau de mer l’aggrave. Agir consomme de l’énergie et dormir en restitue. Une santé nulle entraîne la mort. L’âge s’exprime en années et progresse continuellement. La limite de vieillesse humaine est de 85 ans.
 
 | Trait d’ADN | Effet |
 | --- | --- |
@@ -73,7 +75,7 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 
 Un humain peut expérimenter avec les fibres végétales et découvrir un panier de cueillette. Il peut y garder une portion de baies pour la manger plus tard. Le fruit conserve ses effets comestibles ou toxiques. Un autre essai peut donner une protection d’écorce. Portée par l’humain, elle intercepte une morsure de loup puis casse. Les deux techniques peuvent être apprises et partagées séparément.
 
-Le **Journal de l’île** garde les 120 derniers événements datés en temps simulé. Il conserve les interventions divines, les phénomènes naturels et les événements de la vie des humains, y compris au cours du rattrapage hors ligne. Une entrée liée à un humain vivant permet d’ouvrir sa fiche. Les anciennes parties commencent ce journal à partir de la mise à jour.
+Le **Journal de l’île** garde les 120 derniers événements datés en temps simulé, y compris ceux du rattrapage hors ligne. On y retrouve les interventions divines, les phénomènes naturels et la vie des humains. Le filtre **Naissances** permet de retrouver un enfant, un lapereau, un faon ou un louveteau dans les événements conservés. Depuis l’entrée, on peut ouvrir sa fiche puis consulter ses parents. La filiation reste consultable depuis une fiche après la sortie de l’annonce du journal.
 
 ## Pouvoirs divins et temps
 
@@ -89,9 +91,9 @@ Sur l’île principale comme sur chacun des deux îlots, les cinq pouvoirs de p
 | `spawn_spring` | Fait jaillir une source d’eau douce à l’endroit touché, y compris en pause. |
 | `smite` | Frappe le lieu touché, jusque sur les îlots ou en mer. Sur une silhouette visible, la foudre atteint l’entité. Sur un arbre, elle atteint le terrain à son pied. |
 | `weather` | Le joueur peut imposer des précipitations, les arrêter, ou rendre la main au cycle naturel. Par temps froid, les précipitations se changent en neige. |
-| `teach` | Depuis l’inspecteur, révèle l’un des dix savoirs à l’humain sélectionné et porte sa confiance dans ce savoir à 1. |
+| `teach` | Depuis l’inspecteur d’un humain, transmet en une intervention un à dix savoirs cochés. La confiance atteint 100 % pour chacun, même en pause. |
 
-Les dix enseignements disponibles sont les baies ambrées (`berry_safe`), les baies pourpres (`berry_toxic`), les proies (`prey`), les loups (`predator`), l’eau douce (`fresh_water`), l’eau salée (`salt_water`), le repos (`rest`), la vannerie (`basket`), le travail de l’écorce (`barkGuard`) et l’usage des peaux (`hide`). Chacun de ces savoirs peut ensuite être transmis lors d’une rencontre entre humains, avec la même atténuation de confiance que les découvertes personnelles. Par exemple, la leçon de vannerie lui apprend l’utilité d’un panier, qu’il doit encore fabriquer.
+Les dix enseignements disponibles sont les baies ambrées (`berry_safe`), les baies pourpres (`berry_toxic`), les proies (`prey`), les loups (`predator`), l’eau douce (`fresh_water`), l’eau salée (`salt_water`), le repos (`rest`), la vannerie (`basket`), le travail de l’écorce (`barkGuard`) et l’usage des peaux (`hide`). Le joueur peut cocher chaque sujet, utiliser **Tout sélectionner** ou **Effacer**, puis confirmer avec **Transmettre**. L’intervention produit un seul halo et une entrée récapitulative dans chacun des deux journaux. Chaque savoir peut ensuite être partagé lors d’une rencontre, avec atténuation de la confiance. La leçon de vannerie révèle l’utilité du panier. Sa fabrication demande encore des fibres, de l’énergie et une action de l’humain.
 
 La barre supérieure propose pause (×0), ×1, ×3 et ×10. Elle indique la population et donne accès au réglage des micro-icônes et aux statistiques de l’île.
 
@@ -172,9 +174,21 @@ src/
 
 À ×10, le moteur avance par ticks fixes entre les images. Le rendu réutilise le terrain et les illustrations d’entités à la densité de pixels du zoom. Le banc Canvas logiciel en portrait (390 × 670, densité 3, caméra fixe, 60 humains, 33 animaux, 75 plants) mesure 7,31 ms de dessin par image en moyenne après optimisation, contre 34,18 ms auparavant. La mesure sur téléphone physique reste à effectuer.
 
-Pour éprouver la règle d’or, les tests de l’étape 3 pourront comparer le comportement du même humain avant et après une conséquence mesurée, avec les mêmes perceptions et des tirages contrôlés. Ils devront vérifier son choix d’action face au danger en plus des valeurs stockées dans sa mémoire.
+Les tests de `tests/learning.test.ts` exposent des humains ignorants à une baie toxique ou à une morsure. Ils vérifient ensuite que leurs expériences modifient à la fois leurs connaissances et leurs décisions face au danger.
 
 L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture afin de garder les trois îles lisibles sur téléphone. Une rotation ultérieure recadre le même monde. Pour reproduire la géographie et les positions initiales, utiliser par exemple `?seed=42091&layout=portrait` ou `?seed=42091&layout=landscape`. Chaque combinaison explicite de graine et d’orientation dispose de sa propre sauvegarde. Rouvrir le même lien puis choisir **Continuer** reprend la partie. **Nouvelle partie** la ramène à ses conditions initiales si la graine et l’orientation sont fixées.
+
+## Suivi des demandes
+
+| Domaine | Ce qui se passe dans le jeu | Limites observables |
+| --- | --- | --- |
+| Terres et pouvoirs | Les cinq pouvoirs de placement fonctionnent sur la terre ferme des trois îles. La foudre peut frapper une silhouette, un arbre, le sol ou l’eau. | Une frappe au large produit un éclair. Un départ de feu demande du combustible. |
+| Eau et déplacements | Le relief de l’île principale détermine les eaux douces initiales. L’eau douce et l’eau salée ont des effets différents sur la soif. Une rivière ou un haut-fond se traverse à pied. | La source ajoutée par le joueur occupe une case. La pluie et les sources ajoutées en cours de partie ne creusent pas de rivière ni de lac. Le lac et l’océan profond bloquent les déplacements. La nage, la noyade, la pirogue et la pêche restent absentes. |
+| Climat | Les saisons, la température, la pluie, la neige et le vent ont des conséquences sur le sol, le feu ou le corps. Le joueur peut arrêter les précipitations. Les arbres adultes vivants offrent un couvert local. | L’humidité du sol est commune à l’archipel. Il n’y a pas de crue locale ni de hauteur de neige par case. |
+| Faune et filiation | Humains, lapins, cerfs et loups ont des petits. Les deux espèces de buissons et les deux espèces d’arbres produisent des graines ou des pousses. Les fiches relient parents et descendants identifiés. | Une naissance animale dépend des deux parents, du calme, de l’espace et de la nourriture. Le journal garde 120 événements. Une ancienne partie peut ne pas avoir enregistré certains ancêtres. |
+| Mort et décomposition | Les humains et animaux morts restent au sol. Le froid ralentit la décomposition. Les animaux fournissent jusqu’à une peau, puis laissent un squelette durable. | Les os humains finissent par disparaître. Une peau prélevée ne repousse pas. |
+| Communication et savoirs | Les humains apprennent de leurs essais, peuvent se tromper, mémorisent des lieux et échangent savoirs et croyances. Le joueur peut révéler plusieurs sujets à une personne. Les animaux communiquent leur alerte ou une cible de chasse. Les plantes échangent du pollen et des signaux de stress. | Répertoire de dix leçons et de trois techniques humaines actuelles. La fabrication d’un abri en bois, l’invention libre d’objets et un cerveau LLM restent des pistes. |
+| Partie et observation | La légende explique les signaux. Les fiches, les journaux et les statistiques permettent de suivre les conséquences. Nouvelle partie, Continuer, sauvegarde automatique ou manuelle et reprise hors ligne fonctionnent sur l’appareil. | L’application rejoue le temps écoulé à sa réouverture selon la vitesse enregistrée. En pause, aucune naissance, croissance ou décomposition ne progresse. |
 
 ## Livraison par étapes
 

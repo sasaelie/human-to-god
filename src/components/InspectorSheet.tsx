@@ -45,7 +45,7 @@ const groupedLessons = lessonGroups.map(name => ({
   kinds: teachingKinds.filter(kind => teachingAppearance[kind].group === name),
 }))
 
-function describeTopic(kind: TeachingKind) {
+export function describeTopic(kind: TeachingKind) {
   return { name: teachingCatalog[kind].name, ...teachingAppearance[kind] }
 }
 
@@ -245,14 +245,14 @@ interface InspectorProps {
   family: FamilyDetails
   onInspect(id: string): void
   onClose(): void
-  onTeach(kind: TeachingKind): Pick<GodResult, 'ok' | 'message'>
+  onTeach(kinds: readonly TeachingKind[]): Pick<GodResult, 'ok' | 'message'>
 }
 
 function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTeach }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
   const [teaching, setTeaching] = useState(false)
-  const [selected, setSelected] = useState<TeachingKind | null>(null)
+  const [selected, setSelected] = useState<readonly TeachingKind[]>([])
   const [notice, setNotice] = useState('')
   const teachOpener = useRef<HTMLButtonElement>(null)
   const firstChoice = useRef<HTMLInputElement>(null)
@@ -269,6 +269,10 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
   function finishTeaching() {
     returnToTeach.current = true
     setTeaching(false)
+  }
+
+  function toggleLesson(kind: TeachingKind) {
+    setSelected(previous => previous.includes(kind) ? previous.filter(topic => topic !== kind) : [...previous, kind])
   }
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -300,8 +304,8 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
         <>
           <div className="obs-scroll obs-teach-scroll">
             <fieldset className="obs-lessons">
-              <legend>Transmettre un savoir</legend>
-              <p>La confiance dans ce savoir passera à 100 %.</p>
+              <legend>Choisir les savoirs à transmettre</legend>
+              <p>Chaque savoir coché passera à 100 % de confiance.</p>
               {groupedLessons.map(({ name: group, kinds }) => <section key={group} className="obs-lesson-group">
                 <h3>{group}</h3>
                 <div className="obs-choices">
@@ -309,17 +313,18 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
                     const { name, lesson } = teachingCatalog[kind]
                     const { icon: Icon, colour } = teachingAppearance[kind]
                     const choiceId = `${id}-lesson-${kind}`
+                    const checked = selected.includes(kind)
                     return (
-                      <label key={kind} className={`obs-choice${selected === kind ? ' is-selected' : ''}`}>
-                        <input type="radio" ref={kind === teachingKinds[0] ? firstChoice : undefined} name={`${id}-revelation`}
+                      <label key={kind} className={`obs-choice${checked ? ' is-selected' : ''}`}>
+                        <input type="checkbox" ref={kind === teachingKinds[0] ? firstChoice : undefined}
                           aria-labelledby={choiceId} aria-describedby={`${choiceId}-description ${choiceId}-confidence`}
-                          checked={selected === kind} onChange={() => setSelected(kind)} />
+                          checked={checked} onChange={() => toggleLesson(kind)} />
                         <Icon aria-hidden="true" color={colour} size={18} />
                         <span><strong id={choiceId}>{name}</strong>
                           <small id={`${choiceId}-description`}>{lesson.charAt(0).toLocaleUpperCase('fr-FR') + lesson.slice(1)}.</small>
                           <small className="obs-choice-confidence" id={`${choiceId}-confidence`}>Confiance actuelle {percent(readTeachingKnowledge(human, kind).confidence)}</small>
                         </span>
-                        <span className="obs-radio" aria-hidden="true">{selected === kind && <Check size={12} />}</span>
+                        <span className="obs-checkbox" aria-hidden="true">{checked && <Check size={13} />}</span>
                       </label>
                     )
                   })}
@@ -328,16 +333,21 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
             </fieldset>
           </div>
           {notice && <p className="obs-notice px-5 pt-1" role="alert">{notice}</p>}
-          <footer className="obs-actions">
+          <footer className="obs-actions obs-teaching-actions">
+            <div className="obs-selection-tools" role="group" aria-label="Modifier la sélection">
+              <button type="button" disabled={selected.length === teachingKinds.length} onClick={() => setSelected(teachingKinds)}>Tout sélectionner</button>
+              <button type="button" disabled={selected.length === 0} onClick={() => setSelected([])} aria-label="Effacer la sélection">Effacer</button>
+            </div>
             <button type="button" className="obs-back" onClick={finishTeaching}><ChevronLeft size={15} />Retour</button>
-            <button type="button" className="obs-primary" disabled={selected === null} onClick={() => {
-              if (!selected) return
+            <span className="obs-sr-only" id={`${id}-count`} role="status">{selected.length} {selected.length > 1 ? 'savoirs sélectionnés' : 'savoir sélectionné'}</span>
+            <button type="button" className="obs-primary" disabled={!selected.length} aria-describedby={`${id}-count`} onClick={() => {
+              if (!selected.length) return
               const result = onTeach(selected)
               setNotice(result.message)
               if (!result.ok) return
               setActiveTab('Savoirs')
               finishTeaching()
-            }}><Sparkles aria-hidden="true" size={16} />Transmettre</button>
+            }}><Sparkles aria-hidden="true" size={16} />Transmettre <span className="obs-choice-count" aria-hidden="true">{selected.length}</span></button>
           </footer>
         </>
       ) : (
@@ -372,7 +382,7 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
           <footer className="obs-actions">
             <span className="obs-notice" role="status">{notice}</span>
             <button ref={teachOpener} type="button" className="obs-primary" onClick={() => {
-              setSelected(null)
+              setSelected([])
               setNotice('')
               setTeaching(true)
             }}><Sparkles aria-hidden="true" size={16} />Enseigner</button>

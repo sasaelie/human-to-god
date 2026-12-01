@@ -1,5 +1,5 @@
 import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../../types/simulation'
-import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, crossesLand, graze, islandAt, maturityAge } from '../animalSociety'
+import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze, islandAt, maturityAge } from '../animalSociety'
 import { WILDLIFE } from '../constants'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
@@ -16,22 +16,6 @@ export interface WildlifeBite {
 
 type Random = () => number
 type Motion = NonNullable<Animal['motion']>
-
-function closestVisible(
-  world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
-  radius: number, removed?: ReadonlySet<Animal | Human>,
-): Animal | Human | undefined {
-  let closest: Animal | Human | undefined
-  let bestDistance = radius * radius
-  for (const candidate of candidates) {
-    if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
-    const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
-    if (distance > bestDistance || !crossesLand(world, origin, candidate, island)) continue
-    closest = candidate
-    bestDistance = distance
-  }
-  return closest
-}
 
 function prepareMotion(animal: Animal, dt: number, random: Random): Motion {
   const motion = animal.motion ??= {

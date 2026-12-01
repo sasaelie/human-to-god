@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { BookOpenText, Leaf, ScanEye, Sparkles, UsersRound } from 'lucide-react'
 import { SEASON_SECONDS } from '../engine/climate'
+import { journalNewborn } from '../engine/islandJournal'
 import type { Human, IslandJournalEntry } from '../types/simulation'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 
@@ -11,7 +12,7 @@ interface JournalProps {
   onClose(): void
 }
 
-const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['nature', 'Nature']] as const
+const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['nature', 'Nature'], ['birth', 'Naissances']] as const
 const categories = {
   human: { name: 'Humains', icon: UsersRound }, divine: { name: 'Divin', icon: Sparkles }, nature: { name: 'Nature', icon: Leaf },
 } as const
@@ -28,14 +29,15 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
   const [filter, setFilter] = useState<typeof filters[number][0]>('all')
   const living = new Map(humans.filter(person => person.health > 0).map(person => [person.id, person]))
   const duplicates = new Map<string, number>()
-  const rows = entries.slice(-120).filter(entry => filter === 'all' || entry.category === filter)
-    .map(entry => {
-      // Repeated divine actions can share both the same text and the same paused instant.
-      const signature = `${entry.at}/${entry.category}/${entry.humanId ?? ''}/${entry.message}`
-      const count = duplicates.get(signature) ?? 0
-      duplicates.set(signature, count + 1)
-      return { entry, key: signature + '/' + count }
-    }).reverse()
+  const rows = entries.slice(-120).flatMap(entry => {
+    const newborn = journalNewborn(entry)
+    if (filter !== 'all' && filter !== entry.category && !(filter === 'birth' && newborn)) return []
+    // Repeated divine actions can share both the same text and the same paused instant.
+    const signature = `${entry.at}/${entry.category}/${entry.humanId ?? ''}/${entry.message}`
+    const count = duplicates.get(signature) ?? 0
+    duplicates.set(signature, count + 1)
+    return [{ entry, newborn, key: signature + '/' + count }]
+  }).reverse()
 
   return (
     <ObservationDialog variant="island-journal" titleId={title} onClose={onClose}>
@@ -50,10 +52,10 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
         ))}
       </div>
       <section className="obs-scroll island-journal-content" aria-label="Événements récents" tabIndex={0}>
-        {rows.length === 0 ? <p className="obs-empty">{entries.length
+        {rows.length === 0 ? <p className="obs-empty">{filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
           ? 'Aucun événement dans cette catégorie.' : 'Aucun événement consigné pour le moment.'}</p> :
           <ol className="island-journal-list">
-            {rows.map(({ entry, key }) => {
+            {rows.map(({ entry, newborn, key }) => {
               const { icon: Icon, name } = categories[entry.category]
               const human = entry.humanId ? living.get(entry.humanId) : undefined
               return (
@@ -64,7 +66,9 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
                       <time dateTime={`PT${entry.at.toFixed(2)}S`}>{islandDate(entry.at)}</time>
                     </p>
                     <p>{entry.message}</p>
-                    {human && <button type="button" className="island-journal-person"
+                    {newborn ? <button type="button" className="island-journal-person" onClick={() => onInspect(newborn)}>
+                      <ScanEye size={14} aria-hidden="true" />{entry.category === 'nature' ? 'Voir la fiche du petit' : 'Voir la fiche de l’enfant'}
+                    </button> : human && <button type="button" className="island-journal-person"
                       aria-label={`Inspecter ${human.name}`} onClick={() => onInspect(human.id)}>
                       <ScanEye size={14} aria-hidden="true" />Inspecter {human.name}
                     </button>}

@@ -12,12 +12,15 @@ import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export type { TeachingKind } from './teaching'
 type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string; terrainOnly?: boolean }
-export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind } |
-  { power: 'weather'; mode: WeatherControl }
+type TeachCommand = { power: 'teach'; humanId: string } & (
+  { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
+)
+export type GodCommand = MapCommand | TeachCommand | { power: 'weather'; mode: WeatherControl }
 export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
 const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
+const subjectList = new Intl.ListFormat('fr', { type: 'conjunction' })
 
 const positionOf = ({ x, y }: Position): Position => ({ x, y })
 
@@ -79,6 +82,42 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
   }
 }
 
+function teach(world: World, command: TeachCommand): GodResult {
+  const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
+  if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
+  const requested = 'kinds' in command ? command.kinds : [command.kind]
+  if (!Array.isArray(requested) || !requested.length) {
+    return { ok: false, message: 'Choisissez au moins un savoir à transmettre.' }
+  }
+  const kinds = [...new Set<TeachingKind>(requested)]
+  if (kinds.some(kind => typeof kind !== 'string' || !Object.hasOwn(teachingCatalog, kind))) {
+    return { ok: false, message: 'Ce savoir ne peut pas être révélé.' }
+  }
+
+  for (const kind of kinds) revealKnowledge(human, kind)
+  human.nextDecisionAt = world.elapsedSeconds
+  if (human.belief?.source !== 'revelation') {
+    human.belief = { confidence: Math.max(0.8, human.belief?.confidence ?? 0), source: 'revelation' }
+    logHuman(human, 'A ressenti une présence divine lors de la révélation.')
+  }
+
+  let message: string
+  if (kinds.length === 1) {
+    const { lesson } = teachingCatalog[kinds[0]]
+    logHuman(human, `A appris par révélation que ${lesson}.`)
+    message = `${human.name} sait désormais que ${lesson} (confiance 100 %).`
+  } else {
+    const names = subjectList.format(kinds.map(kind => teachingCatalog[kind].name))
+    const received = `reçu ${kinds.length} savoirs par révélation (${names}).`
+    logHuman(human, `A ${received}`)
+    message = `${human.name} a ${received} Confiance 100 %.`
+  }
+  return {
+    ok: true, humanId: human.id, message,
+    event: { kind: 'teaching', from: positionOf(human), humanId: human.id },
+  }
+}
+
 /** Divine interventions take effect even when the simulation clock is paused. */
 export function applyGodPower(world: World, command: GodCommand, random: () => number): GodResult {
   if (command.power === 'weather') {
@@ -90,23 +129,7 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
       command.mode === 'wet' ? 'Les précipitations s’installent sur l’archipel.' : 'Le ciel se dégage sur l’archipel.'
     return { ok: true, message }
   }
-  if (command.power === 'teach') {
-    const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
-    if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
-    if (!Object.hasOwn(teachingCatalog, command.kind)) return { ok: false, message: 'Ce savoir ne peut pas être révélé.' }
-    const { lesson } = teachingCatalog[command.kind]
-    revealKnowledge(human, command.kind)
-    human.nextDecisionAt = world.elapsedSeconds
-    if (human.belief?.source !== 'revelation') {
-      human.belief = { confidence: Math.max(0.8, human.belief?.confidence ?? 0), source: 'revelation' }
-      logHuman(human, 'A ressenti une présence divine lors de la révélation.')
-    }
-    logHuman(human, `A appris par révélation que ${lesson}.`)
-    return {
-      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson} (confiance 100 %).`,
-      event: { kind: 'teaching', from: positionOf(human), humanId: human.id },
-    }
-  }
+  if (command.power === 'teach') return teach(world, command)
 
   const { x, y } = command.point
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
