@@ -6,6 +6,7 @@ import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { traversableFraction } from '../terrainMovement'
 import { hasForestMaterials, useTool } from '../toolSystem'
+import { hideWithinReach } from '../remains'
 import { consumeBerry } from './resourceSystem'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
@@ -17,6 +18,7 @@ const directions: readonly Position[] = [
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
 const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall'])
+const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
 
@@ -81,6 +83,8 @@ export function perceive(world: World, human: Human): AgentPerception {
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
     fibresHere: forestMaterials, barkHere: forestMaterials,
+    hideSourceHere: hideWithinReach(world, human)?.sourceId,
+    hideKnowledge: { ...(human.hideKnowledge ?? unknownRest) },
     barkGuard: !!human.barkGuard,
     guardKnowledge: { ...(human.guardKnowledge ?? unknownRest) },
     basket: human.basket ? { ...human.basket } : undefined,
@@ -224,13 +228,13 @@ export function applyDecision(
     return
   }
 
-  if (decision?.type === 'weave' || decision?.type === 'makeGuard' || decision?.type === 'storeBerry' ||
+  if (decision?.type === 'weave' || decision?.type === 'makeGuard' || decision?.type === 'takeHide' || decision?.type === 'storeBerry' ||
       decision?.type === 'eatStored' || decision?.type === 'discardStored') {
     const experience = useTool(world, human, decision, random)
     if (experience && 'capacityGained' in experience) {
-      const field = experience.kind === 'basket' ? 'craftKnowledge' : 'guardKnowledge'
-      human[field] = reinforced(brain, human[field] ?? unknownRest, experience)
-      if (experience.capacityGained && human[field].confidence > 0) {
+      const knowledge = techniqueField[experience.kind]
+      human[knowledge] = reinforced(brain, human[knowledge] ?? unknownRest, experience)
+      if (experience.capacityGained && human[knowledge].confidence > 0) {
         emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
       }
     } else if (experience) {
@@ -287,8 +291,9 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     const wolf = world.animals.find(candidate => candidate.id === bite.predatorId && candidate.kind === 'predator')
     if (!human || !wolf) continue
     if (bite.intercepted) {
-      human.guardKnowledge = reinforced(brain, human.guardKnowledge ?? unknownRest, {
-        action: 'intercept', kind: 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
+      const field = bite.hideIntercepted ? 'hideKnowledge' : 'guardKnowledge'
+      human[field] = reinforced(brain, human[field] ?? unknownRest, {
+        action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
         deltaHealth: 0, deltaHunger: 0,
       })
       emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })

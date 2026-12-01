@@ -67,6 +67,20 @@ function validTimestamp(value: unknown): value is number {
     Number.isFinite(new Date(value).getTime())
 }
 
+/** The earlier save format recorded divine teaching as French text, independently of learned scores. */
+function restoreRecordedRevelations(world: World): void {
+  const teaching = /^(?!La foudre\b).+ sait désormais que (?:les baies ambre sont comestibles|les baies pourpres sont toxiques|les proies peuvent nourrir les humains|les loups sont dangereux)(?: \(confiance 100 %\))?\.$/u
+  const taught = new Set<string>()
+  for (const event of world.journal ?? []) {
+    if (event.category === 'divine' && event.humanId && teaching.test(event.message)) taught.add(event.humanId)
+  }
+  for (const human of world.humans) {
+    if (human.health <= 0 || human.belief !== undefined) continue
+    const individualLesson = human.logs.some(line => /^A appris par révélation que \S/u.test(line))
+    if (individualLesson || taught.has(human.id)) human.belief = { confidence: 0.8, source: 'revelation' }
+  }
+}
+
 function restore(state: unknown, terrain: unknown): StoredWorld {
   if (!record(state) || !record(terrain)) throw new InvalidSaveError()
   if (state.version !== 1) throw new InvalidSaveError('Cette version de sauvegarde est inconnue.')
@@ -80,6 +94,7 @@ function restore(state: unknown, terrain: unknown): StoredWorld {
     ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
   }
   if (!isValidWorld(world)) throw new InvalidSaveError()
+  restoreRecordedRevelations(world)
   return { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
 }
 

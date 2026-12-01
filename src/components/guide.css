@@ -224,6 +224,35 @@
 .home-guide-link:hover:enabled, .legend-guide-link:hover:enabled { background: #c8d8bc0f; color: #ffebbf; }
 .home-guide-link + .home-storage { margin-top: 5px; }
 .legend-guide-link { width: 100%; border: 0; border-top: 1px solid #c8c8a82e; }
+.legend-tabs { margin-inline: 8px; }
+.legend-tabs button { min-height: 32px; }
+.legend.is-open[data-tab="signals"] { width: min(17rem, calc(100% - 88px)); }
+.legend-signals {
+  display: grid;
+  gap: 12px;
+  max-height: min(17rem, 27dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0;
+  padding: 0 12px;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.legend-signals li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 7px; align-items: start; }
+.legend-signals strong { font: 600 .78rem/1.35 Inter, sans-serif; color: #ecebda; }
+.legend-signals p { margin: 2px 0 0; font: 400 .76rem/1.42 Inter, sans-serif; color: #c4d2cc; }
+.legend-signals .legend-signal-icon { width: 24px; height: 24px; border: 0; background: transparent; }
+.legend-signal-icon .guide-symbol { scale: .8; }
+@media (max-width: 739px), (orientation: landscape) and (max-height: 540px) {
+  .legend-signals { max-height: none; overflow: visible; }
+}
+.god-header .god-signals-button[aria-pressed="true"] { background: #25506455; box-shadow: inset 0 0 0 1px #79d3f43a; }
+.god-view-controls .god-signals-button .god-signals-label { display: block; }
+.god-signals-button[aria-pressed="false"] .god-signals-label { text-decoration: line-through; }
+@media (max-width: 950px) {
+  .god-view-controls .god-signals-button { flex-direction: column; padding-inline: 3px; gap: 1px; }
+  .god-view-controls .god-signals-button .god-signals-label { font-size: .64rem; line-height: 1; }
+}
 .home-guide-link:focus-visible, .legend-guide-link:focus-visible { outline: 2px solid #e8c98e; outline-offset: -3px; }
 
 @media (max-width: 510px) {

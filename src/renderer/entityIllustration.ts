@@ -1,19 +1,21 @@
 import type { Animal, Human, Position, Remains, Resource, World } from '../types/simulation'
-import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT } from '../engine/remains'
-import { dot, ink } from './atlasInk'
-import { paintRemains } from './remainsIllustration'
+import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT, hasAvailableHide, settledAnimalCount } from '../engine/remains'
+import { maturityAge } from '../engine/animalSociety'
+import { plantGrowth, plantStage } from '../engine/systems/resourceSystem'
+import { dot, ink, strokeInk } from './atlasInk'
+import { paintLooseHide, paintRemains } from './remainsIllustration'
 
 type Ink = CanvasRenderingContext2D
 
 const people = [
-  { skin: '#d79b6c', hair: '#49372c', hide: '#ead5a1' },
-  { skin: '#b87b52', hair: '#342e28', hide: '#f3dfb0' },
-  { skin: '#d5a275', hair: '#594639', hide: '#e8c487' },
+  { skin: '#d79b6c', hair: '#49372c', tunic: '#ead5a1' },
+  { skin: '#b87b52', hair: '#342e28', tunic: '#f3dfb0' },
+  { skin: '#d5a275', hair: '#594639', tunic: '#e8c487' },
 ] as const
 
 function person(ctx: Ink, human: Human): void {
   const variant = human.id.charCodeAt(human.id.length - 1) % people.length
-  const { skin, hair, hide } = people[variant]
+  const { skin, hair, tunic } = people[variant]
   const outline = '#514336'
   dot(ctx, 0, 0, 5.3, 1.35, 'rgba(42,49,41,.32)')
   // Bent legs and bare feet support an asymmetric, weight-bearing stance.
@@ -22,11 +24,15 @@ function person(ctx: Ink, human: Human): void {
   // The rear arm sits behind the shoulder. The exposed arm swings forward.
   ink(ctx, 'M-3.6-14 Q-5.3-13.9-5.8-10.8 L-6.7-8.4 Q-6.9-7-5.7-7.2 L-4-9.2-2.8-12.7 Z', skin, outline)
   ink(ctx, 'M1.8-14 Q3.8-14.1 4.4-11.7 L4.9-9.5 6-8.5 Q6.6-7 5.2-7.2 L3.4-8.6 1.8-11.2 Z', skin, outline)
-  // A hide wraps across one shoulder; the broken hem, cord, and folds stay legible when enlarged.
-  ink(ctx, 'M-3.7-14.5 Q-2.6-15.5-1.7-15.2 L-.2-13.9 2.3-14.3 Q3.7-12.9 2.7-10.6 L4.1-5.7 2.2-5 1.4-5.6-.9-4.5-1.4-5.4-4.7-5.5 Q-4.1-8-3.4-10.4 Z', hide, outline)
+  // A tunic wraps across one shoulder; the broken hem, cord, and folds stay legible when enlarged.
+  ink(ctx, 'M-3.7-14.5 Q-2.6-15.5-1.7-15.2 L-.2-13.9 2.3-14.3 Q3.7-12.9 2.7-10.6 L4.1-5.7 2.2-5 1.4-5.6-.9-4.5-1.4-5.4-4.7-5.5 Q-4.1-8-3.4-10.4 Z', tunic, outline)
   ink(ctx, 'M-3.3-14.5 Q-1.5-14.5-.7-13.4 L1.7-13.6 Q.6-12.6-1.2-12.3 Z', '#fef3c7')
   ink(ctx, 'M-3.4-10.4 Q-.3-9.4 2.8-10.6 L3-9.6 Q.1-8.8-3.7-9.5 Z', '#805f43')
   ink(ctx, 'M1.3-9.6 Q1.3-7.9 2-6.5 L.7-7.1 Z', '#bb965e')
+  if (human.hide) {
+    const fur = { rabbit: '#bfbbb0', deer: '#b99263', wolf: '#8b9490' }[human.hide]
+    ink(ctx, 'M-4.9 -13.6 Q-4.3 -15.1 -2.4 -15.2 Q-.2 -13.6 2.5 -14.6 L4.9 -12.8 L4 -10.2 L3.2 -10.9 L2.1 -9.5 L.4 -10.8 L-.5 -10.1 L-2 -11.2 L-4.6 -10.9 Z', fur, outline)
+  }
   ink(ctx, 'M-2.4-15.3 L-2-17 1-17.3 1.6-14.1 Q.1-12.9-2.4-15.3 Z', skin, outline, .6)
   if (variant === 2) {
     ink(ctx, 'M-2.5-21 Q-6-21.7-6-18.7 Q-5.7-17.1-6.2-15.8 Q-6.7-14-5.6-12.8 Q-6-14.5-4.7-15.6 Q-3.2-17-3.2-18.2 Z', hair, outline, .58)
@@ -40,14 +46,16 @@ function person(ctx: Ink, human: Human): void {
   dot(ctx, 1.9, -18.7, .38, .42, '#3c312b')
 }
 
-function deer(ctx: Ink): void {
+function deer(ctx: Ink, juvenile: boolean): void {
   const outline = '#51483e'
   dot(ctx, -.2, 0, 8.8, 1.5, 'rgba(42,49,41,.30)')
   ink(ctx, 'M-6.8-9.1 Q-5.8-7.1-6.5-5.2 L-8-1.1-6.5-.8-4.2-5.4-3-8.6 Z M2.2-7.8 Q3.9-4.4 3-1.2 L4.5-1 5.7-5.8 4.9-9 Z', '#9e8b76', outline)
   ink(ctx, 'M-7.4-8.8 Q-5.5-6.3-5.1-4.8 L-4.6-.7-3-.4-3.1-5.7-4-9 Z M.4-8.4 Q.6-5.8.8-4.4 L.2-.6 1.7-.5 2.7-4.5 3.2-8.9 Z', '#dbc7a5', outline)
   ink(ctx, 'M-8.2-10.9 Q-8.8-12.9-10.5-13.1 Q-10.5-11.1-8.6-9.4 Q-8.5-7.3-6.1-7.3 L-5.1-8.8 Q-1.4-6.6 2.2-7.6 Q5.6-8.1 6.3-11.8 L6.9-14.6 8.4-14.1 10.3-14.6 Q11.1-15.4 9.8-15.9 L8.3-16.7 Q7.8-17.7 6.5-17.7 L4.5-19.2 Q3.8-18.6 4.9-16.8 L1.8-12 Q.8-11.1-1.6-11.4 Q-6.3-13.4-8.2-10.9 Z', '#ccb899', outline)
   ink(ctx, 'M6.7-16.2 Q5.7-14.6 5.1-12 Q4.6-9.8 2.3-8.4 Q5.4-8.6 6.2-12.3 L6.9-14.8 8.3-14.5 10-15 Q8.7-15.1 6.7-16.2 Z', '#eee2c7')
-  ink(ctx, 'M5.3-17.6 Q4-19.1 3-21.8 L3.8-21.6 5.2-19.8 5.1-22.7 5.8-22.8 6.1-19.3 6.8-18.3 7.9-20.6 7.9-22.5 8.5-22 8.6-20.2 9.7-21.4 10.1-20.9 8.3-18.6 7.6-17.1 Z', '#625447')
+  if (!juvenile) {
+    ink(ctx, 'M5.3-17.6 Q4-19.1 3-21.8 L3.8-21.6 5.2-19.8 5.1-22.7 5.8-22.8 6.1-19.3 6.8-18.3 7.9-20.6 7.9-22.5 8.5-22 8.6-20.2 9.7-21.4 10.1-20.9 8.3-18.6 7.6-17.1 Z', '#625447')
+  }
   dot(ctx, -5.3, -10.8, .75, .4, '#e7d7b9')
   dot(ctx, -3.7, -10.4, .55, .35, '#e7d7b9')
   dot(ctx, -4.5, -9.6, .45, .3, '#e7d7b9')
@@ -83,11 +91,27 @@ function wolf(ctx: Ink): void {
 function animal(ctx: Ink, individual: Animal): void {
   if (individual.motion && Math.cos(individual.motion.heading) < 0) ctx.scale(-1, 1)
   if (individual.species === 'rabbit') rabbit(ctx)
-  else if (individual.species === 'deer') deer(ctx)
+  else if (individual.species === 'deer') deer(ctx, growthOfAnimal(individual) < 1)
   else wolf(ctx)
 }
 
 const berries = [[-3.9, -3.7], [-.6, -5.1], [2.7, -3.5], [.1, -2.1]] as const
+
+function seed(ctx: Ink): void {
+  // A germinating berry seed sits in a small earth furrow. Its fruit is still unknown.
+  dot(ctx, 0, 0.1, 4.7, 1.1, 'rgba(61,57,38,.22)')
+  ink(ctx, 'M-5 -.3 Q-3.4 -1.6 -1.3 -1.4 Q1.6 -2.1 4.9 -.4 Q2.9 .5 .4 .4 Q-2.2 .9 -5 -.3 Z', '#977c58', '#594f3c', .66)
+  ink(ctx, 'M-2.8 -1.3 Q-3.4 -3.4 -.8 -4.3 Q1.4 -4.7 2.8 -4.8 Q2.6 -2.5 .8 -1.4 Q-.9 -.4 -2.8 -1.3 Z', '#c19c60', '#645238', .70)
+  strokeInk(ctx, 'M-1.6 -1.9 Q-.6 -3.1 1 -3.6', '#e7ca8e', .62)
+}
+
+function sapling(ctx: Ink): void {
+  dot(ctx, 0, .2, 4.5, .95, 'rgba(41,51,40,.22)')
+  strokeInk(ctx, 'M-.7 .4 Q.1 -3.5 .2 -6.3', '#5a6342', .99)
+  ink(ctx, 'M-.1 -4.2 Q-4.1 -3.7 -5.3 -7.5 Q-2.1 -8.1 -.4 -6.1 Z', '#8ba06e', '#455d47', .76)
+  ink(ctx, 'M.1 -4.9 Q.7 -8.6 5.7 -8.5 Q4.6 -5.3 .1 -4.9 Z', '#a8b97c', '#455d47', .76)
+  strokeInk(ctx, 'M1.3 -6.2 L3.8 -7.4', '#d2d49a', .63)
+}
 
 function shrub(ctx: Ink, ripe: boolean, amber: boolean): void {
   dot(ctx, 0, .2, 5.7, 1, 'rgba(41,51,40,.24)')
@@ -109,14 +133,25 @@ export function humanUnit(human: Human, scale: number): number {
   return Math.max(.14, .68 / scale) * (.78 + .22 * Math.min(1, human.age / 18))
 }
 
-const animalUnit = (scale: number) => Math.max(.15, .63 / scale)
+function growthOfAnimal(animal: Animal): number {
+  const age = animal.age
+  return age === undefined ? 1 : Math.max(0, Math.min(1, age / maturityAge(animal.species)))
+}
+
+const animalUnit = (scale: number, growth = 1) => Math.max(.15, .63 / scale) * (.58 + .42 * growth)
+const saplingUnit = (unit: number, growth: number) => unit * (.73 + .27 * growth)
 const plantUnit = (scale: number) => Math.max(.105, .54 / scale)
+const remainsUnit = (scale: number) => Math.max(.15, .74 / scale)
 
 export interface MapHit {
   humanId?: string
   entityId?: string
+  animalId?: string
+  plantId?: string
+  remainsId?: string
   /** Ground contact of the tree whose illustrated crown or trunk was touched. */
-  treePoint?: Position
+  treePoint?: Position & { id: string }
+  treeId?: string
 }
 
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */
@@ -135,15 +170,29 @@ export function pickIllustration(world: World, point: Position, scale: number): 
   }
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i]
-    const unit = animalUnit(scale)
+    const growth = growthOfAnimal(animal)
+    const unit = animalUnit(scale, growth)
     const width = animal.species === 'rabbit' ? 6.5 : animal.species === 'wolf' ? 14 : 11
-    const height = animal.species === 'deer' ? 23 : 16
-    if (covers(animal, width * unit, height * unit)) return { entityId: animal.id }
+    const height = animal.species === 'deer' ? (growth < 1 ? 19.5 : 23) : 16
+    if (covers(animal, width * unit, height * unit)) return { entityId: animal.id, animalId: animal.id }
   }
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const plant = world.resources[i]
-    const unit = plantUnit(scale)
-    if (covers(plant, 7.5 * unit, 8.5 * unit)) return { entityId: plant.id }
+    const stage = plantStage(plant, world.elapsedSeconds)
+    const unit = stage === 'sapling' ? saplingUnit(plantUnit(scale), plantGrowth(plant, world.elapsedSeconds)) : plantUnit(scale)
+    const width = stage === 'seed' ? 5.2 : 7.5
+    const height = stage === 'seed' ? 5.0 : 8.8
+    if (covers(plant, width * unit, height * unit)) return { entityId: plant.id, plantId: plant.id }
+  }
+  const unit = remainsUnit(scale)
+  const bodies = world.remains ?? []
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    const body = bodies[i]
+    const halfWidth = body.species === 'rabbit' && !hasAvailableHide(body) ? 9 : 14
+    if (Math.abs(body.x - point.x) <= halfWidth * unit + margin &&
+        point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin) {
+      return { remainsId: body.sourceId }
+    }
   }
   return {}
 }
@@ -154,8 +203,8 @@ const personBox: SpriteBox = { left: -8, top: -25, width: 16, height: 28 }
 const animalBox: SpriteBox = { left: -16, top: -25, width: 32, height: 29 }
 const plantBox: SpriteBox = { left: -9, top: -10, width: 18, height: 13 }
 const remainsBox: SpriteBox = { left: -15, top: -10, width: 30, height: 16 }
-const paintPlant = (ctx: Ink, plant: Resource) =>
-  shrub(ctx, plant.regrowthRemaining <= 0, plant.kind === 'berry_safe')
+const paintBerries = (ctx: Ink, plant: Resource) => shrub(ctx, true, plant.kind === 'berry_safe')
+const paintLeaves = (ctx: Ink) => shrub(ctx, false, false)
 const remainsPaint = {
   fresh: (ctx: Ink, body: Remains) => paintRemains(ctx, body.species, 'fresh'),
   decaying: (ctx: Ink, body: Remains) => paintRemains(ctx, body.species, 'decaying'),
@@ -166,6 +215,7 @@ const remainsPaint = {
 export class EntityIllustrations {
   private readonly sprites = new Map<string, HTMLCanvasElement>()
   private density = 0
+  private bonesLayer?: { image: HTMLCanvasElement; source: Remains[]; painted: number; viewKey: string }
 
   private stamp<T extends Position>(
     ctx: Ink, entity: T, unit: number, box: SpriteBox, key: string, paint: (ink: Ink, entity: T) => void,
@@ -197,8 +247,39 @@ export class EntityIllustrations {
     }
   }
 
+  private drawPlant(ctx: Ink, plant: Resource, unit: number, time: number): void {
+    const stage = plantStage(plant, time)
+    if (stage === 'seed') {
+      this.stamp(ctx, plant, unit, plantBox, 'berry-seed', seed)
+      return
+    }
+    if (stage === 'sapling') {
+      const growth = plantGrowth(plant, time)
+      const size = saplingUnit(unit, growth)
+      const shrubWeight = Math.max(0, Math.min(1, (growth - .38) / .32))
+      const alpha = ctx.globalAlpha
+      if (shrubWeight < 1) {
+        ctx.globalAlpha = alpha * (1 - shrubWeight)
+        this.stamp(ctx, plant, size, plantBox, 'berry-sapling', sapling)
+      }
+      if (shrubWeight > 0) {
+        ctx.globalAlpha = alpha * shrubWeight
+        this.stamp(ctx, plant, size, plantBox, 'empty-shrub', paintLeaves)
+      }
+      ctx.globalAlpha = alpha
+      return
+    }
+    if (stage === 'ripe') this.stamp(ctx, plant, unit, plantBox, plant.kind, paintBerries)
+    else this.stamp(ctx, plant, unit, plantBox, 'empty-shrub', paintLeaves)
+  }
+
   private drawRemains(ctx: Ink, body: Remains, unit: number): void {
     const { decay, species } = body
+    const halfWidth = 0.045
+    if (species !== 'human' && decay >= BONES_DECAY_START + halfWidth) {
+      this.stamp(ctx, body, unit, remainsBox, `remains-${species}-bones`, remainsPaint.bones)
+      return
+    }
     const originalAlpha = ctx.globalAlpha
     const opacity = originalAlpha * Math.max(0, Math.min(1, (1 - decay) / 0.1))
     const draw = (stage: ReturnType<typeof decayStage>, alpha: number) => {
@@ -207,7 +288,6 @@ export class EntityIllustrations {
     }
     // Blend adjacent originals near the simulation's actual stage boundaries.
     const boundary = decay < (FRESH_DECAY_LIMIT + BONES_DECAY_START) / 2 ? FRESH_DECAY_LIMIT : BONES_DECAY_START
-    const halfWidth = 0.045
     if (Math.abs(decay - boundary) < halfWidth) {
       const progress = (decay - boundary + halfWidth) / (2 * halfWidth)
       draw(decayStage(boundary - halfWidth), 1 - progress)
@@ -216,12 +296,51 @@ export class EntityIllustrations {
       draw(decayStage(decay), 1)
     }
     ctx.globalAlpha = originalAlpha
+    if (hasAvailableHide(body)) this.stamp(ctx, body, unit, remainsBox, 'available-hide', paintLooseHide)
+  }
+
+  /** A long-lived world can have thousands of skeletons. Cache the settled group
+   * only beyond that ordinary sprite workload. Cap its backing store at 8 MiB. */
+  private drawSettled(ctx: Ink, bodies: Remains[], count: number, unit: number,
+    visible: (body: Remains) => boolean): number {
+    if (count < 512) return 0
+    const { width, height } = ctx.canvas
+    const m = ctx.getTransform()
+    const viewKey = [width, height, m.a, m.d, m.e, m.f, unit].join('/')
+    let cache = this.bonesLayer
+    if (!cache) {
+      cache = this.bonesLayer = { image: document.createElement('canvas'), source: bodies, painted: 0, viewKey: '' }
+    }
+    const ink = cache.image.getContext('2d')
+    if (!ink) return 0
+    if (cache.source !== bodies || cache.viewKey !== viewKey || count < cache.painted) {
+      const ratio = Math.min(1, Math.sqrt(2 * 1024 * 1024 / (width * height)))
+      const w = Math.max(1, Math.floor(width * ratio)), h = Math.max(1, Math.floor(height * ratio))
+      if (cache.image.width !== w) cache.image.width = w
+      if (cache.image.height !== h) cache.image.height = h
+      ink.resetTransform()
+      ink.clearRect(0, 0, w, h)
+      const sx = cache.image.width / width, sy = cache.image.height / height
+      ink.setTransform(sx * m.a, 0, 0, sy * m.d, sx * m.e, sy * m.f)
+      cache.source = bodies
+      cache.painted = 0
+      cache.viewKey = viewKey
+    }
+    for (let i = cache.painted; i < count; i++) {
+      if (visible(bodies[i])) this.drawRemains(ink, bodies[i], unit)
+    }
+    cache.painted = count
+    ctx.save()
+    ctx.resetTransform()
+    ctx.drawImage(cache.image, 0, 0, width, height)
+    ctx.restore()
+    return count
   }
 
   draw(ctx: Ink, world: World, scale: number): void {
     const animalSize = animalUnit(scale)
     const plantSize = plantUnit(scale)
-    const remainsSize = Math.max(.15, .74 / scale)
+    const remainsSize = remainsUnit(scale)
     const largestUnit = Math.max(animalSize, plantSize, .14, .68 / scale, world.remains?.length ? remainsSize : 0)
     const transform = ctx.getTransform()
     const physicalSize = largestUnit * Math.max(transform.a, transform.d)
@@ -238,23 +357,26 @@ export class EntityIllustrations {
       const right = (ctx.canvas.width - transform.e) / transform.a + 15 * remainsSize
       const top = -transform.f / transform.d - 6 * remainsSize
       const bottom = (ctx.canvas.height - transform.f) / transform.d + 10 * remainsSize
-      for (const body of world.remains) {
-        if (body.x >= left && body.x <= right && body.y >= top && body.y <= bottom) this.drawRemains(ctx, body, remainsSize)
+      const visible = (body: Remains) => body.x >= left && body.x <= right && body.y >= top && body.y <= bottom
+      const settled = this.drawSettled(ctx, world.remains, settledAnimalCount(world.remains), remainsSize, visible)
+      for (let i = settled; i < world.remains.length; i++) {
+        const body = world.remains[i]
+        if (visible(body)) this.drawRemains(ctx, body, remainsSize)
       }
     }
     for (const plant of world.resources) {
-      const key = plant.regrowthRemaining > 0 ? 'empty-shrub' : plant.kind
-      this.stamp(ctx, plant, plantSize, plantBox, key, paintPlant)
+      this.drawPlant(ctx, plant, plantSize, world.elapsedSeconds)
     }
     for (const individual of world.animals) {
       const facesLeft = individual.motion && Math.cos(individual.motion.heading) < 0
-      const key = facesLeft ? individual.species + '-left' : individual.species
-      this.stamp(ctx, individual, animalSize, animalBox, key, animal)
+      const growth = growthOfAnimal(individual)
+      const key = individual.species + (facesLeft ? '-left' : '') + (individual.species === 'deer' && growth < 1 ? '-fawn' : '')
+      this.stamp(ctx, individual, animalUnit(scale, growth), animalBox, key, animal)
     }
     for (const human of world.humans) {
       if (human.health <= 0) continue
       const variant = human.id.charCodeAt(human.id.length - 1) % people.length
-      const key = 'person-' + variant + (variant === 1 && human.age >= 18 ? '-beard' : '')
+      const key = 'person-' + variant + (variant === 1 && human.age >= 18 ? '-beard' : '') + (human.hide ?? '')
       this.stamp(ctx, human, humanUnit(human, scale), personBox, key, person)
     }
     ctx.restore()

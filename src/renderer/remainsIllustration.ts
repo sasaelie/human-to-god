@@ -5,6 +5,13 @@ import { dot, ink, strokeInk } from './atlasInk'
 type Stage = ReturnType<typeof decayStage>
 type Ink = CanvasRenderingContext2D
 
+/** A small folded pelt, with a notched fur edge distinct from a loose bone. */
+export function paintLooseHide(ctx: Ink): void {
+  ink(ctx, 'M5.5 2.8 L7.8 1.6 Q9.5 2.7 11 1.5 L13.6 2.8 L12.4 3.9 L13.1 5.2 L10.8 4.8 L9.5 5.7 L8.8 4.7 L6.4 5 L6.9 3.8 Z',
+    '#cdac78', '#67523e', 0.8)
+  strokeInk(ctx, 'M7.6 3.4 Q9.1 2.8 11 3.5', '#f0d7a2', 0.72)
+}
+
 // Each silhouette is drawn lying on its side, about a common ground position.
 const drawings = {
   human: {

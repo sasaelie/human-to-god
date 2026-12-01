@@ -1,8 +1,8 @@
-import type { Animal, Human, IslandId, Position, World } from '../../types/simulation'
+import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../../types/simulation'
+import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, crossesLand, graze, islandAt, maturityAge } from '../animalSociety'
 import { WILDLIFE } from '../constants'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
-import { traversableFraction } from '../terrainMovement'
 import { interceptBite } from '../toolSystem'
 
 export interface WildlifeBite {
@@ -11,23 +11,11 @@ export interface WildlifeBite {
   /** Actual loss after clamping the target's health to zero. */
   damage: number
   intercepted?: true
+  hideIntercepted?: true
 }
 
 type Random = () => number
 type Motion = NonNullable<Animal['motion']>
-
-function islandAt(world: World, x: number, y: number): IslandId | null {
-  const col = Math.floor(x)
-  const row = Math.floor(y)
-  if (col < 0 || row < 0 || col >= world.width || row >= world.height) return null
-  const tile = world.tiles[row * world.width + col]
-  return tile && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' ? tile.island : null
-}
-
-function crossesLand(world: World, from: Position, to: Position, island: IslandId): boolean {
-  return traversableFraction(world, from, to,
-    tile => tile.island === island && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') === 1
-}
 
 function closestVisible(
   world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
@@ -86,9 +74,11 @@ function withinReach(world: World, from: Position, to: Position, island: IslandI
 }
 
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
-export function updateWildlife(world: World, dt: number, random: Random): WildlifeBite[] {
+export function updateWildlife(world: World, dt: number, random: Random, emit?: WorldEventSink): WildlifeBite[] {
   const bites: WildlifeBite[] = []
-  if (!Number.isFinite(dt) || dt <= 0) return bites
+  if (!world.animals.length || !Number.isFinite(dt) || dt <= 0) return bites
+  advanceAnimalLife(world, dt)
+  const disturbed = breedingDue(world, dt) ? new Set<Animal>() : undefined
   const captured = new Set<Animal | Human>()
   const wolves = world.animals.filter(animal => animal.kind === 'predator')
   const prey = world.animals.filter(animal => animal.kind === 'prey')
@@ -96,14 +86,33 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
   const threats = [...wolves, ...world.humans]
 
   for (const wolf of wolves) {
-    const island = islandAt(world, wolf.x, wolf.y)
+    const island = islandAt(world, wolf)
     if (!island) continue
     const motion = prepareMotion(wolf, dt, random)
+    if ((wolf.age ?? maturityAge('wolf')) < maturityAge('wolf')) {
+      const parent = wolves.find(other => wolf.parentIds?.includes(other.id) &&
+        Math.hypot(wolf.x - other.x, wolf.y - other.y) < WILDLIFE.wolfSight && crossesLand(world, wolf, other, island))
+      if (parent) {
+        const distance = Math.hypot(parent.x - wolf.x, parent.y - wolf.y)
+        if (distance > 1) move(world, wolf, island, motion, Math.atan2(parent.y - wolf.y, parent.x - wolf.x),
+          Math.min(distance - 1, dt * WILDLIFE.chaseSpeed * 0.75))
+      } else {
+        move(world, wolf, island, motion, wanderHeading(motion, random), dt * WILDLIFE.patrolSpeed)
+      }
+      continue
+    }
     const target = closestVisible(world, wolf, island, quarry, WILDLIFE.wolfSight, captured)
     if (!target) {
+      if (wolf.signal?.kind === 'hunt') {
+        const dx = wolf.signal.x - wolf.x, dy = wolf.signal.y - wolf.y
+        move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.chaseSpeed))
+        continue
+      }
       move(world, wolf, island, motion, wanderHeading(motion, random), dt * WILDLIFE.patrolSpeed)
       continue
     }
+    disturbed?.add(wolf)
+    callConspecifics(world, wolf, island, target, wolves, captured, emit)
     const dx = target.x - wolf.x
     const dy = target.y - wolf.y
     if (!withinReach(world, wolf, target, island)) {
@@ -114,8 +123,11 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
     if (target.kind === 'human') {
       // Strength can withstand a lunge. A landed bite always carries the same force.
       if (random() >= 1 - WILDLIFE.maxDodgeChance * target.dna.strength) continue
+      const equippedHide = target.hide
       if (interceptBite(world, target)) {
-        bites.push({ predatorId: wolf.id, humanId: target.id, damage: 0, intercepted: true })
+        const bite: WildlifeBite = { predatorId: wolf.id, humanId: target.id, damage: 0, intercepted: true }
+        if (equippedHide && !target.hide) bite.hideIntercepted = true
+        bites.push(bite)
         continue
       }
       const damage = Math.min(target.health, WILDLIFE.biteDamage)
@@ -123,21 +135,28 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
       bites.push({ predatorId: wolf.id, humanId: target.id, damage })
     } else {
       captured.add(target)
+      wolf.breedingReserve = Math.min(1, (wolf.breedingReserve ?? 1) + 0.75)
     }
   }
 
   for (const animal of prey) {
     if (captured.has(animal)) continue
-    const island = islandAt(world, animal.x, animal.y)
+    const island = islandAt(world, animal)
     if (!island) continue
     const motion = prepareMotion(animal, dt, random)
     const threat = closestVisible(world, animal, island, threats, WILDLIFE.preySight)
     if (threat) {
-      const dx = animal.x - threat.x
-      const dy = animal.y - threat.y
+      disturbed?.add(animal)
+      callConspecifics(world, animal, island, threat, prey, captured, emit)
+    }
+    const danger = threat ?? animal.signal
+    if (danger) {
+      const dx = animal.x - danger.x
+      const dy = animal.y - danger.y
       const heading = dx === 0 && dy === 0 ? motion.heading : Math.atan2(dy, dx)
       move(world, animal, island, motion, heading, dt * WILDLIFE.preyFleeSpeed)
     } else {
+      graze(world, animal, dt)
       const heading = wanderHeading(motion, random)
       // A grazing animal pauses at each patch before drifting to the next one.
       if (motion.wanderRemaining < 1.5) move(world, animal, island, motion, heading, dt * WILDLIFE.grazeSpeed)
@@ -150,6 +169,7 @@ export function updateWildlife(world: World, dt: number, random: Random): Wildli
       return false
     })
   }
+  if (disturbed) breedAnimals(world, disturbed)
   return bites
 }
 
@@ -158,7 +178,7 @@ export function tryHuntPrey(world: World, hunter: Human, target: Animal, random:
   const human = world.humans.find(candidate => candidate.id === hunter.id)
   const preyIndex = world.animals.findIndex(candidate => candidate.id === target.id && candidate.kind === 'prey')
   if (!human || human.health <= 0 || preyIndex < 0) return false
-  const island = islandAt(world, human.x, human.y)
+  const island = islandAt(world, human)
   if (!island || !withinReach(world, human, world.animals[preyIndex], island)) return false
   const chance = WILDLIFE.huntBaseChance +
     WILDLIFE.huntStrengthWeight * human.dna.strength +

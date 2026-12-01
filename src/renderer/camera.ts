@@ -118,6 +118,7 @@ export function bindCamera(
   const options = { signal: controller.signal }
   const pointers = new Map<number, Position>()
   let tapOrigin: Position | undefined
+  let pendingTap: { point: Position; touch: boolean } | undefined
 
   function act(point: Position, touch: boolean): void {
     const { scale } = camera.view
@@ -139,6 +140,7 @@ export function bindCamera(
   }
 
   canvas.addEventListener('pointerdown', (event) => {
+    pendingTap = undefined
     if (event.button !== 0) return
     markKeyboardTarget(false)
     const point = position(event)
@@ -173,7 +175,7 @@ export function bindCamera(
   function release(event: PointerEvent): void {
     if (!pointers.delete(event.pointerId)) return
     if (event.type === 'pointerup' && tapOrigin && distance(position(event), tapOrigin) <= 6) {
-      act(position(event), event.pointerType === 'touch')
+      pendingTap = { point: position(event), touch: event.pointerType === 'touch' }
     }
     tapOrigin = undefined
     if (!pointers.size) delete canvas.dataset.dragging
@@ -181,10 +183,17 @@ export function bindCamera(
   canvas.addEventListener('pointerup', release, options)
   canvas.addEventListener('pointercancel', release, options)
   canvas.addEventListener('lostpointercapture', release, options)
+  // Opening a dialog on pointerup would let the following native click land on its controls.
+  canvas.addEventListener('click', () => {
+    const tap = pendingTap
+    pendingTap = undefined
+    if (tap) act(tap.point, tap.touch)
+  }, options)
 
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault()
     tapOrigin = undefined
+    pendingTap = undefined
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1
     const delta = clamp(event.deltaY * unit, -240, 240)
     camera.zoomBy(Math.exp(-delta * 0.0025), position(event))

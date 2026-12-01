@@ -1,4 +1,5 @@
 import type { Position, World } from '../types/simulation'
+import { forestRevision } from '../engine/forest'
 import type { MapBounds } from './camera'
 import { EntityIllustrations } from './entityIllustration'
 import { createFreshwaterIllustration } from './freshwaterIllustration'
@@ -68,6 +69,7 @@ export class CanvasRenderer {
     scaleX: number
     scaleY: number
     relief: boolean
+    forest: number
   }
 
   constructor(private readonly world: World) {
@@ -93,7 +95,7 @@ export class CanvasRenderer {
     this.paintSymbols = createLandscapeSymbols(world)
   }
 
-  pickTree(point: Position): Position | undefined {
+  pickTree(point: Position, relief = true): (Position & { id: string }) | undefined {
     const x = Math.floor(point.x), y = Math.floor(point.y)
     if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) return
     const tile = this.world.tiles[y * this.world.width + x]
@@ -103,7 +105,7 @@ export class CanvasRenderer {
     // The paths are expressed in the sprite's local units, independent of the cache transform.
     ctx.save()
     ctx.resetTransform()
-    const tree = this.paintSymbols.pickTree(ctx, point)
+    const tree = this.paintSymbols.pickTree(ctx, point, relief)
     ctx.restore()
     return tree
   }
@@ -154,7 +156,8 @@ export class CanvasRenderer {
     const w = Math.max(width, Math.min(4096, width + 2 * padX))
     const h = Math.max(height, Math.min(4096, height + 2 * padY))
     let cache = this.cache
-    if (!cache || cache.scaleX !== scaleX || cache.scaleY !== scaleY || cache.relief !== layers.relief ||
+    const forest = forestRevision(this.world)
+    if (!cache || cache.scaleX !== scaleX || cache.scaleY !== scaleY || cache.relief !== layers.relief || cache.forest !== forest ||
         this.surface.width !== w || this.surface.height !== h || x < cache.left || y < cache.top ||
         x + width > cache.left + w || y + height > cache.top + h) {
       if (this.surface.width !== w) this.surface.width = w
@@ -168,7 +171,7 @@ export class CanvasRenderer {
         left: left / scaleX, top: top / scaleY,
         right: (left + w) / scaleX, bottom: (top + h) / scaleY,
       }, layers.relief, scale)
-      cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief }
+      cache = this.cache = { left, top, scaleX, scaleY, relief: layers.relief, forest }
     } else if (dirty) {
       // Only repaint the cache pixels around new burn scars; a growing fire leaves
       // all other trees, contours and coastlines intact in the backing surface.

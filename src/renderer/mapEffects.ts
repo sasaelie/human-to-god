@@ -1,11 +1,18 @@
 import type { Human, World, WorldEvent } from '../types/simulation'
 import { humanUnit } from './entityIllustration'
 
-type Ink = CanvasRenderingContext2D
+type Ink = Pick<CanvasRenderingContext2D,
+  'arc' | 'beginPath' | 'closePath' | 'ellipse' | 'fill' | 'fillRect' | 'fillStyle' | 'globalAlpha' |
+  'lineCap' | 'lineJoin' | 'lineTo' | 'lineWidth' | 'moveTo' | 'restore' | 'save' | 'scale' |
+  'stroke' | 'strokeStyle' | 'translate'>
 const durationMs = 1500
 const queueLimit = 48
 const cyan = '#38bdf8'
 const gold = '#fbbf49'
+
+export function isDivineEffect(kind: WorldEvent['kind']): boolean {
+  return kind === 'teaching' || kind === 'lightning'
+}
 
 function ring(ctx: Ink, rx: number, ry: number): void {
   ctx.beginPath()
@@ -106,11 +113,23 @@ function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, pr
     }
     case 'teaching': {
       ctx.translate(0, -bodyHeight * .45)
+      const radius = Math.max(14, bodyHeight * .72) + 6 * progress
+      ctx.strokeStyle = '#79531f'
+      ctx.lineWidth = 3.8
+      ring(ctx, radius * .85, radius)
       ctx.strokeStyle = gold
-      const radius = Math.max(9, bodyHeight * .65) + 5 * progress
-      ring(ctx, radius * .8, radius)
-      ctx.globalAlpha *= .4
-      ring(ctx, radius * .8 + 3.5, radius + 3.5)
+      ctx.lineWidth = 2.2
+      ring(ctx, radius * .85, radius)
+      ctx.fillStyle = '#fff0bd'
+      ctx.beginPath()
+      ctx.moveTo(0, -radius - 6); ctx.lineTo(2, -radius - 2)
+      ctx.lineTo(5, -radius); ctx.lineTo(2, -radius + 2)
+      ctx.lineTo(0, -radius + 5); ctx.lineTo(-2, -radius + 2)
+      ctx.lineTo(-5, -radius); ctx.lineTo(-2, -radius - 2); ctx.closePath()
+      ctx.fill()
+      ctx.globalAlpha *= .5
+      ctx.lineWidth = 1.2
+      ring(ctx, radius * .85 + 4, radius + 4)
       break
     }
     case 'lightning': {
@@ -145,8 +164,16 @@ function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, pr
 export class MapEffects {
   private entries: { event: WorldEvent; start: number }[] = []
 
+  get hasRevelation(): boolean {
+    return this.entries.some(entry => entry.event.kind === 'teaching')
+  }
+
   add(event: WorldEvent, now: number): void {
-    if (this.entries.length >= queueLimit) this.entries.shift()
+    if (this.entries.length >= queueLimit) {
+      const passive = this.entries.findIndex(entry => !isDivineEffect(entry.event.kind))
+      if (passive < 0 && !isDivineEffect(event.kind)) return
+      this.entries.splice(Math.max(0, passive), 1)
+    }
     this.entries.push({ event: {
       ...event, from: { x: event.from.x, y: event.from.y },
       to: event.to && { x: event.to.x, y: event.to.y },
@@ -157,7 +184,7 @@ export class MapEffects {
     let kept = 0
     for (const entry of this.entries) {
       const progress = Math.max(0, now - entry.start) / durationMs
-      if (progress >= 1 || (!showSignals && entry.event.kind !== 'lightning')) continue
+      if (progress >= 1 || (!showSignals && !isDivineEffect(entry.event.kind))) continue
       this.entries[kept++] = entry
       paintEvent(ctx, entry.event, world, scale, reducedMotion ? 0.25 : progress)
     }

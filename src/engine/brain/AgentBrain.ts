@@ -19,6 +19,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly dna: Readonly<DNA>
   readonly fibresHere?: boolean
   readonly barkHere?: boolean
+  readonly hideSourceHere?: string
+  readonly hideKnowledge?: Readonly<Knowledge>
   readonly barkGuard?: boolean
   readonly guardKnowledge?: Readonly<Knowledge>
   readonly basket?: Readonly<{ berry?: BerryKind }>
@@ -35,6 +37,7 @@ export interface AgentPerception extends Readonly<Position> {
 export type ToolDecision =
   | { type: 'weave' }
   | { type: 'makeGuard' }
+  | { type: 'takeHide'; targetId: string }
   | { type: 'storeBerry'; targetId: string }
   | { type: 'eatStored' }
   | { type: 'discardStored' }
@@ -64,8 +67,8 @@ export interface WaterExperience {
 }
 
 export interface CraftExperience {
-  readonly action: 'weave' | 'makeGuard'
-  readonly kind: 'basket' | 'barkGuard'
+  readonly action: 'weave' | 'makeGuard' | 'takeHide'
+  readonly kind: 'basket' | 'barkGuard' | 'hide'
   readonly position: Readonly<Position>
   readonly capacityGained: 0 | 1
   readonly deltaEnergy: number
@@ -75,7 +78,7 @@ export interface CraftExperience {
 
 export interface GuardInterception {
   readonly action: 'intercept'
-  readonly kind: 'barkGuard'
+  readonly kind: 'barkGuard' | 'hide'
   readonly position: Readonly<Position>
   readonly intercepted: 1
   readonly deltaHealth: 0

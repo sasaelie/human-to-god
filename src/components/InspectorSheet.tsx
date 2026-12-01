@@ -7,8 +7,10 @@ import {
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
   Shield, ShoppingBasket, Sparkles, Sprout, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
-import type { TeachingKind } from '../engine/godPowers'
-import { HYDRATION } from '../engine/constants'
+import type { GodResult, TeachingKind } from '../engine/godPowers'
+import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
+import { animalNames, type FamilyDetails } from '../engine/family'
+import { FamilyPanel } from './FamilyPanel'
 import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory } from '../types/simulation'
 import './observation.css'
 
@@ -150,6 +152,16 @@ function KnowledgeRow({ name, icon: Icon, colour, entry }: {
 function KnowledgePanel({ human }: { human: Human }) {
   const berry = human.basket?.berry
   const contents = berry === 'berry_safe' ? '1 portion · baie ambrée' : '1 portion · baie pourpre'
+  const { belief } = human
+  let conviction = 'Aucune'
+  let origin = ''
+  if (belief) {
+    conviction = belief.confidence > 0 && belief.confidence < 0.01 ? '< 1 %' : percent(belief.confidence)
+    if (belief.source === 'revelation') origin = 'Révélation directe'
+    else if (belief.fromName) origin = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(belief.fromName)
+      ? `Témoignage d’${belief.fromName}` : `Témoignage de ${belief.fromName}`
+    else origin = 'Témoignage'
+  }
   return (
     <>
       <table className="obs-knowledge">
@@ -161,8 +173,16 @@ function KnowledgePanel({ human }: { human: Human }) {
           <KnowledgeRow name="Repos" icon={Moon} colour="#abc5cf" entry={human.restKnowledge ?? neutral} />
           <KnowledgeRow name="Vannerie" icon={ShoppingBasket} colour="#d4b87b" entry={human.craftKnowledge ?? neutral} />
           <KnowledgeRow name="Travail de l’écorce" icon={Shield} colour="#c6bd92" entry={human.guardKnowledge ?? neutral} />
+          <KnowledgeRow name="Usage des peaux" icon={PawPrint} colour="#c6ad90" entry={human.hideKnowledge ?? neutral} />
         </tbody>
       </table>
+      <dl className="obs-equipment" aria-label="Croyance">
+        <div>
+          <dt><Sparkles size={16} aria-hidden="true" />Croyance en une présence divine</dt>
+          <dd>{conviction}</dd>
+        </div>
+        {origin && <div><dt>Origine</dt><dd>{origin}</dd></div>}
+      </dl>
       <dl className="obs-equipment" aria-label="Équipement">
         <div>
           <dt><ShoppingBasket size={16} aria-hidden="true" />Panier</dt>
@@ -172,6 +192,8 @@ function KnowledgePanel({ human }: { human: Human }) {
           <dt><Shield size={16} aria-hidden="true" />Protection d’écorce</dt>
           <dd>{human.barkGuard ? 'Portée' : 'Aucune'}</dd>
         </div>
+        <div><dt><PawPrint size={16} aria-hidden="true" />Peau portée</dt>
+          <dd>{human.hide ? animalNames[human.hide] : 'Aucune'}</dd></div>
       </dl>
     </>
   )
@@ -202,16 +224,18 @@ function Journal({ logs }: { logs: string[] }) {
     <li key={`${index}-${text}`}>{text}</li>)}</ol>
 }
 
-const tabs = ['Savoirs', 'ADN', 'Mémoire', 'Journal'] as const
+const tabs = ['Savoirs', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
 type InspectorTab = (typeof tabs)[number]
 
 interface InspectorProps {
   human: Human
+  family: FamilyDetails
+  onInspect(id: string): void
   onClose(): void
-  onTeach(kind: TeachingKind): void
+  onTeach(kind: TeachingKind): Pick<GodResult, 'ok' | 'message'>
 }
 
-function InspectorContent({ human, onClose, onTeach }: InspectorProps) {
+function InspectorContent({ human, family, onInspect, onClose, onTeach }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
   const [teaching, setTeaching] = useState(false)
@@ -253,6 +277,7 @@ function InspectorContent({ human, onClose, onTeach }: InspectorProps) {
         <div className="obs-head-copy"><p className="obs-eyebrow">Fiche individuelle</p>
           <h2 id={`${id}-title`}>{human.name}</h2>
           <p className="obs-subtitle">{coordinate.format(human.age)} ans <span>·</span> Génération {human.generation}
+            {/^human-\d+$/.test(human.id) && <> <span>·</span> n°{human.id.slice(6)}</>}
             {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
           </p>
         </div>
@@ -281,12 +306,14 @@ function InspectorContent({ human, onClose, onTeach }: InspectorProps) {
               </div>
             </fieldset>
           </div>
+          {notice && <p className="obs-notice px-5 pt-1" role="alert">{notice}</p>}
           <footer className="obs-actions">
             <button type="button" className="obs-back" onClick={finishTeaching}><ChevronLeft size={15} />Retour</button>
             <button type="button" className="obs-primary" disabled={selected === null} onClick={() => {
               if (!selected) return
-              onTeach(selected)
-              setNotice(`Savoir transmis à ${human.name} · ${knowledgeTopics[selected].name}.`)
+              const result = onTeach(selected)
+              setNotice(result.message)
+              if (!result.ok) return
               setActiveTab('Savoirs')
               finishTeaching()
             }}><Sparkles aria-hidden="true" size={16} />Transmettre</button>
@@ -306,7 +333,13 @@ function InspectorContent({ human, onClose, onTeach }: InspectorProps) {
               className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
               {tab === activeTab && (
                 tab === 'Savoirs' ? <KnowledgePanel human={human} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
-                  tab === 'Mémoire' ? <Places memories={human.spatialMemory} /> : <Journal logs={human.logs} />
+                  tab === 'Famille' ? <>
+                    <FamilyPanel family={family} onInspect={onInspect} />
+                    <section className="natural-details"><h3>Reproduction</h3>
+                      <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
+                      {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
+                    </section>
+                  </> : tab === 'Mémoire' ? <Places memories={human.spatialMemory} /> : <Journal logs={human.logs} />
               )}
             </section>
           ))}

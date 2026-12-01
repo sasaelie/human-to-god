@@ -85,6 +85,14 @@ interface ToolOption {
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options: ToolOption[] = []
   const energy = clamp01(view.energy / 100)
+  if (view.hideSourceHere) {
+    const technique = view.hideKnowledge ?? unknown
+    options.push({
+      decision: { type: 'takeHide', targetId: view.hideSourceHere },
+      score: Math.max(0, technique.value) * technique.confidence * energy,
+      trialWeight: energy * (1 - 0.75 * technique.confidence),
+    })
+  }
   if (view.fibresHere && !view.basket) {
     const technique = view.craftKnowledge ?? unknown
     options.push({

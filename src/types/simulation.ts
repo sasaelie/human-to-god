@@ -63,12 +63,15 @@ export interface Human extends Entity {
   generation: number
   parentIds: [string, string] | null
   knowledge: Record<KnowledgeKind, Knowledge>
+  belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   spatialMemory: SpatialMemory[]
   logs: string[]
   /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */
   nextDecisionAt?: number
   nextSocialAt?: number
   basket?: { berry?: BerryKind }
+  hide?: Animal['species']
+  hideKnowledge?: Knowledge
   craftKnowledge?: Knowledge
   barkGuard?: boolean
   guardKnowledge?: Knowledge
@@ -88,7 +91,19 @@ export interface AnimalMotion {
   biteCooldown: number
 }
 
-export type Animal = Entity & { motion?: AnimalMotion } & (
+export type Animal = Entity & {
+  motion?: AnimalMotion
+  /** Years. Founders without recorded ages start at their species' age of maturity. */
+  age?: number
+  parentIds?: [string, string] | null
+  generation?: number
+  reproductionCooldown?: number
+  breedingReserve?: number
+  /** Absolute simulated times for the next call and the expiry of a received signal. */
+  nextSignalAt?: number
+  signal?: { kind: 'alarm' | 'hunt'; fromId: string; x: number; y: number; until: number }
+  logs?: string[]
+} & (
   | { kind: 'prey'; species: 'rabbit' | 'deer' }
   | { kind: 'predator'; species: 'wolf' }
 )
@@ -97,12 +112,19 @@ export interface Remains extends Position {
   sourceId: string
   species: 'human' | Animal['species']
   name?: string
-  /** Progress from death (0) to complete disappearance (1). */
+  hideTaken?: boolean
+  /** Progress from death (0) to finished decomposition (1). */
   decay: number
 }
 
 export interface Resource extends Entity {
   kind: BerryKind
+  parentIds?: [string, string] | null
+  generation?: number
+  /** Simulated germination time, retained after sprouting to distinguish seedlings from harvested adults. */
+  germinatesAt?: number
+  pollination?: { partnerId: string; at: number }
+  stressSignal?: { fromId: string; at: number }
   /** Simulation seconds left until the berries can be harvested again. */
   regrowthRemaining: number
 }
@@ -151,7 +173,30 @@ export interface IslandJournalEntry {
   humanId?: string
 }
 
+export interface FamilyRecord {
+  id: string
+  label: string
+  species: 'human' | Animal['species'] | BerryKind | 'oak' | 'alder'
+  parentIds: [string, string] | null
+  generation: number
+}
+
+export type TreeSpecies = 'oak' | 'alder'
+
+export interface ForestRecruit extends Position {
+  id: string
+  species: TreeSpecies
+  generation: number
+  parentIds: [string, string]
+  bornAt: number
+}
+
 export interface World {
+  /** Founding trees are reconstructed from the terrain and seed. */
+  forestRecruits?: ForestRecruit[]
+  forestPollen?: { fromId: string; toId: string; at: number }[]
+  forestStress?: { fromId: string; toId: string; at: number }[]
+  familyArchive?: FamilyRecord[]
   weatherControl?: WeatherControl
   /** Mean surface wetness, from dry (0) to saturated (1). */
   surfaceMoisture?: number

@@ -1,17 +1,9 @@
-import type { Biome, Position, World } from '../types/simulation'
-import { SeededRandom } from '../engine/random'
+import type { Position, World } from '../types/simulation'
+import { landscapeMarks, type LandscapeMark } from '../engine/forest'
 import type { MapBounds } from './camera'
 
 type Ink = CanvasRenderingContext2D
-type Model = 'oak' | 'alder' | 'ridge' | 'boulders' | 'grass' | 'snag'
-
-interface Mark {
-  model: Model
-  x: number
-  y: number
-  width: number
-  height: number
-}
+type Model = LandscapeMark['model'] | 'snag'
 
 const outlines = new Map<string, Path2D>()
 function outline(data: string): Path2D {
@@ -111,49 +103,12 @@ function sprite(model: Model, resolution: number): HTMLCanvasElement {
 }
 
 export function createLandscapeSymbols(world: World) {
-  const random = new SeededRandom(world.seed ^ 0x13a64861).next
-  const marks: Mark[] = []
-  const at = (x: number, y: number): Biome | undefined => {
-    if (x < 0 || x >= world.width || y < 0 || y >= world.height) return undefined
-    return world.tiles[Math.floor(y) * world.width + Math.floor(x)].biome
-  }
-  const tree = (x: number, y: number, size: number) => {
-    const model = random() < 0.38 ? 'alder' : 'oak'
-    marks.push({ model, x, y, width: size * (0.86 + random() * 0.32), height: size })
-  }
-  // Jitter entire groves rather than covering every forest tile with individual trees.
-  const spacing = 6.6
-  for (let row = 0; row < world.height; row += spacing) {
-    for (let col = 0; col < world.width; col += spacing) {
-      const x = col + (0.12 + 0.76 * random()) * spacing
-      const y = row + (0.12 + 0.76 * random()) * spacing
-      const biome = at(x, y)
-      if (biome === 'forest') {
-        tree(x, y, 3.4 + random() * 1.2)
-        const count = Math.floor(random() * 3)
-        for (let i = 0; i < count; i++) {
-          const angle = (i + random() * 0.8) * Math.PI
-          const px = x + Math.cos(angle) * (1.5 + random() * 0.9)
-          const py = y + Math.sin(angle) * 1.6
-          if (at(px, py) === 'forest') tree(px, py, 2.6 + random() * 1.2)
-        }
-      } else if (biome === 'rock') {
-        const model = random() > 0.35 ? 'ridge' : 'boulders'
-        const size = 4.3 + random() * 2.1
-        marks.push({ model, x, y, width: size * (0.89 + random() * 0.31), height: size })
-      } else if (biome === 'grass' && random() < 0.34) {
-        marks.push({ model: 'grass', x, y, width: 1.7 + random(), height: 2.2 + random() })
-      }
-    }
-  }
-
-  marks.sort((a, b) => a.y - b.y)
   const sprites = new Map<Model, Map<number, HTMLCanvasElement>>()
   function draw(ctx: Ink, relief: boolean, bounds: MapBounds, burned?: ReadonlySet<number>) {
     const matrix = ctx.getTransform()
     const scaleX = Math.hypot(matrix.a, matrix.b)
     const scaleY = Math.hypot(matrix.c, matrix.d)
-    for (const mark of marks) {
+    for (const mark of landscapeMarks(world)) {
       if (mark.y > bounds.bottom + 7) break
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
@@ -181,7 +136,8 @@ export function createLandscapeSymbols(world: World) {
     }
   }
 
-  function pickTree(ctx: Ink, point: Position): Position | undefined {
+  function pickTree(ctx: Ink, point: Position, relief: boolean): (Position & { id: string }) | undefined {
+    const marks = landscapeMarks(world)
     // Match the exact painted canopy and trunk in reverse order of occlusion.
     for (let i = marks.length - 1; i >= 0; i--) {
       const mark = marks[i]
@@ -192,16 +148,19 @@ export function createLandscapeSymbols(world: World) {
       if (Math.abs(x) > 80 || y < -100 || y > 5) continue
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
+      const burned = world.burnScars?.includes(cell)
+      if (!relief && !(burned && 'species' in mark)) continue
       if (mark.model === 'ridge' || mark.model === 'boulders') {
         if (ctx.isPointInPath(outline(silhouettes[mark.model]), x, y)) return
         continue
       }
-      if (world.burnScars?.includes(cell)) {
-        if (ctx.isPointInPath(outline(silhouettes.snag), x, y)) return
+      if (!('id' in mark)) continue
+      if (burned) {
+        if (ctx.isPointInPath(outline(silhouettes.snag), x, y)) return { x: mark.x, y: mark.y, id: mark.id }
         continue
       }
       if (ctx.isPointInPath(outline(silhouettes[mark.model]), x, y) || ctx.isPointInPath(outline(silhouettes.trunk), x, y)) {
-        return { x: mark.x, y: mark.y }
+        return { x: mark.x, y: mark.y, id: mark.id }
       }
     }
   }

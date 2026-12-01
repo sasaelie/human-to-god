@@ -1,12 +1,12 @@
 import {
-  BookOpenText, ChartNoAxesCombined, Circle, CircleAlert, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Flame, Focus,
-  FolderOpen, Hand, Heart, Hexagon, House, Keyboard, Layers3, Link2, Map, MapPin, Pause,
-  Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkle, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
+  BookOpenText, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Eye, Feather, Fingerprint, Flame, Focus,
+  FolderOpen, GitFork, Hand, Heart, Hexagon, House, Keyboard, Layers3, Map, MapPin, MessageCircle, Pause, PawPrint, Sprout, Trees,
+  Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities, mapWaters } from './MapLegend'
+import { mapBiomes, mapEntities, mapSignals, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -28,7 +28,7 @@ export interface GuideSection {
 }
 
 const powerTips = {
-  inspect: 'Touchez un humain pour ouvrir sa fiche. Un anneau cyan marque ses pieds.',
+  inspect: 'Touchez un humain, un animal, un buisson, un arbre ou une dépouille pour ouvrir sa fiche et retrouver sa famille.',
   spawn_human: 'Faites apparaître un adulte aux traits tirés au hasard. Il commence sans savoirs ni souvenirs.',
   spawn_prey: 'Faites apparaître un lapin ou un cerf. Observez sa réaction quand un humain ou un loup approche.',
   spawn_predator: 'Placez un loup près d’une proie ou d’un humain pour observer une poursuite.',
@@ -52,7 +52,9 @@ const entityTips = {
   Prédateur: 'Le loup poursuit instinctivement les proies et les humains. Une morsure fait perdre 25 points de santé.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
-  Dépouille: 'Les humains et les animaux morts restent au sol. Leur dépouille fraîche se décompose, puis les os apparaissent et finissent par disparaître. Le froid ralentit ce processus. Il suit le temps simulé et s’arrête en pause.',
+  Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
+  'Peau animale': 'Avant le stade des os, la fourrure brun clair près d’une dépouille animale indique une peau à prélever. Portée par un humain, elle arrête une morsure de loup puis se déchire.',
+  Ossements: 'Les os ivoire d’un animal restent sur le lieu de sa mort. Les ossements humains finissent par disparaître.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
 
 const waterTips = {
@@ -75,7 +77,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Agir depuis une fiche',
         items: [{
           label: 'Enseigner', icon: Sparkles, color: '#fbbf49',
-          text: 'Dans la fiche, choisissez Enseigner, puis les baies ambre, les baies pourpres, les proies ou les loups. Transmettre porte sa confiance à 100 %. Cet humain peut aussi découvrir les quatre savoirs par expérience ou les apprendre d’un autre habitant.',
+          text: 'Dans la fiche d’un humain, choisissez Enseigner, un sujet, puis Transmettre. La carte se centre sur lui et un halo doré marque la révélation. Sa confiance dans ce savoir atteint 100 %. La première révélation lui donne une conviction de 80 % en la présence divine.',
         }],
       },
     ],
@@ -104,7 +106,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
           { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée ou Espace agit au centre. Les touches + et − règlent le zoom.' },
-          { label: 'Calques', icon: Layers3, text: 'Activez Habitants et ressources pour inspecter un humain ou foudroyer une entité. Si ce calque est masqué, la foudre vise uniquement le terrain.' },
+          { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche humains, animaux, buissons et dépouilles. Relief affiche les silhouettes des chênes et des aulnes. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
         ],
       },
     ],
@@ -123,20 +125,31 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'En forêt, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
           { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge une entité bénéfique ou dangereuse. La confiance indique à quel point il se fie à ce jugement.' },
+          { label: 'Croyance en la présence divine', icon: Sparkles, text: 'La fiche distingue une révélation vécue d’un récit reçu. Un humain peut transmettre sa croyance lors d’une rencontre. Le destinataire reçoit 70 % de la conviction du témoin.' },
+          { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite des traits de ses parents avec de petites mutations et commence avec une mémoire vierge.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
           { label: 'Journal individuel', icon: Feather, text: 'Lisez les dix dernières entrées de cet humain pour distinguer une découverte personnelle, un échange ou une révélation.' },
         ],
       },
       {
-        title: 'Signaux sur la carte',
+        title: 'Observer la faune',
         items: [
-          { label: 'Micro-icônes', icon: Sparkles, text: 'Activez les micro-icônes dans la barre du haut pour voir les signaux pendant 1,5 seconde.' },
-          { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan apparaît quand un humain découvre quelque chose par expérience.' },
-          { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un point suit un lien bleu clair du donneur au receveur. Un savoir ou un lieu vient d’être partagé.' },
-          { label: 'Danger', icon: CircleAlert, color: '#ff7670', symbol: 'danger', text: 'Un point d’exclamation rouge signale une blessure, par exemple après une morsure ou des baies toxiques.' },
-          { label: 'Révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Un halo doré entoure l’humain qui vient de recevoir votre enseignement.' },
+          { label: 'Alertes et appels', icon: MessageCircle, text: 'Un lapin ou un cerf qui repère une menace alerte ses congénères proches. Un loup peut appeler les autres loups vers une proie repérée. La fiche de l’animal permet de retrouver ses derniers appels ou alertes.' },
+          { label: 'Naissance d’un petit', icon: PawPrint, text: 'Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils se rencontrent au calme. Il faut assez de nourriture et de place sur l’île. Les jeunes loups suivent leurs parents avant de chasser.' },
         ],
+      },
+      {
+        title: 'Observer les plantes',
+        items: [
+          { label: 'Chênes et aulnes', icon: Trees, text: 'Un chêne a une couronne arrondie, un aulne une silhouette plus étroite. Au printemps, le pollen peut passer entre deux adultes de la même espèce. Si le sol s’y prête, une pousse apparaît près de l’arbre qui le reçoit.' },
+          { label: 'Buissons à baies', icon: Sprout, text: 'Deux buissons mûrs de la même espèce peuvent donner une graine. Elle germe au bout de 20 secondes simulées. La jeune pousse donne ses premiers fruits 60 secondes plus tard.' },
+          { label: 'Signaux de stress', icon: MessageCircle, text: 'Dans cette simulation, un arbre touché par le feu ou un buisson dont les baies sont cueillies peut avertir un voisin de la même espèce. Le voisin suspend sa floraison pendant 18 secondes simulées. Sa fiche indique l’origine du signal.' },
+        ],
+      },
+      {
+        title: 'Signaux sur la carte',
+        items: mapSignals,
       },
     ],
   },

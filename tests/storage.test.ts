@@ -395,12 +395,14 @@ test('une sauvegarde en pause conserve chaque dépouille au stade et à la posit
   assert.deepEqual(resumed.clock, uninterrupted.clock)
 })
 
-test('une ancienne sauvegarde sans dépouilles conserve son journal sans reconstituer des morts', async t => {
+test('une ancienne sauvegarde conserve son journal et ses liens familiaux sans reconstituer des morts', async t => {
   const db = database(t)
   const writer = db.open()
   await writer.load()
   const world = generateWorld(62)
   world.journal = [{ at: 0, category: 'human', message: 'Élia est morte.', humanId: 'première-habitante' }]
+  world.humans[0].parentIds = ['première-habitante', 'premier-habitant']
+  world.humans[0].generation = world.maxGeneration = 2
   world.remains = []
   const clock = { speed: 0, remainder: 0 } as const
   await writer.save({ world, clock })
@@ -409,7 +411,17 @@ test('une ancienne sauvegarde sans dépouilles conserve son journal sans reconst
     const state: unknown = await raw.get('world', 'state')
     assert.ok(state && typeof state === 'object' && 'simulation' in state)
     assert.ok(state.simulation && typeof state.simulation === 'object')
-    Reflect.deleteProperty(state.simulation, 'remains')
+    for (const key of ['remains', 'familyArchive']) Reflect.deleteProperty(state.simulation, key)
+    assert.ok('animals' in state.simulation && Array.isArray(state.simulation.animals))
+    for (const animal of state.simulation.animals) {
+      for (const key of ['age', 'reproductionCooldown', 'parentIds', 'generation', 'breedingReserve', 'logs', 'signal', 'nextSignalAt']) {
+        Reflect.deleteProperty(animal, key)
+      }
+    }
+    assert.ok('humans' in state.simulation && Array.isArray(state.simulation.humans))
+    for (const human of state.simulation.humans) {
+      for (const key of ['belief', 'hide', 'hideKnowledge']) Reflect.deleteProperty(human, key)
+    }
     await raw.put('world', state, 'state')
   } finally { raw.close() }
   const reader = db.open()
@@ -417,6 +429,12 @@ test('une ancienne sauvegarde sans dépouilles conserve son journal sans reconst
   assert.ok(legacy)
   assert.deepEqual(legacy.world.remains ?? [], [])
   assert.deepEqual(legacy.world.journal, world.journal)
+  assert.deepEqual(legacy.world.familyArchive ?? [], [])
+  assert.deepEqual(legacy.world.humans[0].parentIds, world.humans[0].parentIds)
+  assert.equal(legacy.world.humans[0].belief, undefined)
+  assert.equal(legacy.world.humans[0].hide, undefined)
+  assert.equal(legacy.world.animals[0].generation ?? 1, 1)
+  assert.equal(legacy.world.animals[0].parentIds ?? null, null)
   legacy.world.remains = []
   await reader.save(legacy)
   assert.deepEqual((await db.open().load())?.world.remains, [])
@@ -435,13 +453,14 @@ test('une dépouille malformée est refusée avant écriture comme au chargement
   const invalidFields = [
     { sourceId: '' }, { sourceId: world.animals[0].id }, { sourceId: `human-${world.nextHumanId}`, species: 'human' },
     { name: null }, { species: 'prey' }, { x: -0.5 }, { y: world.height },
-    { decay: -0.1 }, { decay: 1 }, { decay: NaN },
+    { decay: -0.1 }, { decay: 1.01 }, { decay: 1, species: 'human' }, { decay: NaN },
+    { hideTaken: 'oui' }, { species: 'human', hideTaken: true },
   ]
   const invalidEntries = invalidFields.map(fields => [{ ...valid, ...fields }])
   for (const entries of [null, {}, [null], [valid, valid], ...invalidEntries]) {
     assert.equal(isValidWorld({ ...world, remains: entries }, world.tiles), false)
   }
-  world.remains = [{ ...valid, decay: 1 }]
+  world.remains = [{ ...valid, species: 'human', decay: 1 }]
   await assert.rejects(writer.save({ world, clock }), InvalidSaveError)
   assert.deepEqual((await db.open().load())?.world.remains, [valid])
 
@@ -453,4 +472,176 @@ test('une dépouille malformée est refusée avant écriture comme au chargement
     await raw.put('world', { ...state, simulation: { ...state.simulation, remains: [{ ...valid, decay: Infinity }] } }, 'state')
   } finally { raw.close() }
   await assert.rejects(db.open().load(), InvalidSaveError)
+})
+
+test('un squelette animal, une lignée éteinte, la croyance et la peau d’un humain survivent à la reprise', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(73)
+  const wolf = world.animals.find(animal => animal.species === 'wolf')
+  assert.ok(wolf)
+  world.animals = world.animals.filter(animal => animal.species !== 'wolf')
+  world.familyArchive = [
+    { id: 'mère-louve', label: 'Louve', species: 'wolf', parentIds: null, generation: 1 },
+    { id: 'père-loup', label: 'Loup', species: 'wolf', parentIds: null, generation: 1 },
+    { id: wolf.id, label: 'Dernier loup', species: 'wolf', parentIds: ['mère-louve', 'père-loup'], generation: 2 },
+  ]
+  world.remains = [{ sourceId: wolf.id, species: 'wolf', decay: 1, hideTaken: true, x: wolf.x, y: wolf.y }]
+  const human = world.humans[0]
+  human.hide = 'wolf'
+  human.hideKnowledge = { value: 0.6, confidence: 0.7 }
+  human.belief = { source: 'testimony', confidence: 0.56, fromId: 'témoin-ancien', fromName: 'Élia' }
+  world.humans[1].belief = { source: 'revelation', confidence: 0.8 }
+  const deer = world.animals.find(animal => animal.species === 'deer')
+  assert.ok(deer)
+  deer.age = 2.75
+  deer.generation = 2
+  deer.parentIds = ['ancêtre-cerf', 'ancêtre-biche']
+  deer.breedingReserve = 0.75
+  deer.reproductionCooldown = 18.5
+  deer.nextSignalAt = 8
+  deer.logs = ['A entendu un cri.']
+  deer.signal = { kind: 'alarm', fromId: 'animal-disparu', x: deer.x, y: deer.y, until: 7 }
+  const captured = structuredClone(world)
+  const clock = { speed: 0, remainder: TICK_SECONDS / 2 } as const
+  const write = writer.save({ world, clock })
+  world.familyArchive.pop()
+  human.belief.confidence = 0.1
+  await write
+
+  const reader = db.open()
+  const restored = await reader.load()
+  assert.ok(restored)
+  assert.deepEqual(restored.world, captured)
+  const simulation = new SimulationEngine(restored.world, undefined, restored.clock)
+  assert.equal(simulation.advance(300), 0)
+  assert.deepEqual(simulation.world.remains, captured.remains)
+  simulation.setSpeed(3)
+  simulation.advance(2.5)
+  await reader.save({ world: simulation.world, clock: simulation.clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.familyArchive, captured.familyArchive)
+  assert.deepEqual(resumed.world.remains?.find(body => body.sourceId === wolf.id), captured.remains?.[0])
+  assert.equal(resumed.world.humans.find(candidate => candidate.id === human.id)?.hide, 'wolf')
+  assert.deepEqual(resumed.clock, simulation.clock)
+})
+
+test('la validation distingue une identité archivée de sa dépouille et contrôle les nouveaux champs facultatifs', () => {
+  const world = generateWorld(74)
+  const saved = { id: 'ancien-lapin', label: 'Lapin', species: 'rabbit' as const, generation: 1, parentIds: null }
+  const register = [saved]
+  const { x, y } = world.humans[0]
+  const body = { sourceId: saved.id, species: saved.species, x, y, decay: 1 }
+  const valid = { ...world, familyArchive: register, remains: [body] }
+  assert.ok(isValidWorld(valid, world.tiles))
+  for (const changes of [
+    { familyArchive: [saved, saved] }, { familyArchive: [{ ...saved, id: world.humans[0].id }] },
+    { familyArchive: [{ ...saved, generation: 0 }] }, { familyArchive: [{ ...saved, label: '' }] },
+    { familyArchive: [{ ...saved, parentIds: [saved.id, 'autre'] }] }, { familyArchive: [{ ...saved, parentIds: ['même', 'même'] }] },
+    { remains: [{ ...body, species: 'wolf' }] },
+  ]) assert.equal(isValidWorld({ ...valid, ...changes }, world.tiles), false)
+  const person = world.humans[0]
+  for (const changes of [
+    { belief: { source: 'guess', confidence: 0.5 } }, { belief: { source: 'testimony', confidence: 2 } },
+    { belief: { source: 'testimony', confidence: 0.5, fromId: 7 } }, { hide: 'human' }, { hideKnowledge: {} },
+  ]) assert.equal(isValidWorld({ ...world, humans: [{ ...person, ...changes }] }, world.tiles), false)
+  const rabbit = world.animals.find(animal => animal.species === 'rabbit')
+  assert.ok(rabbit)
+  for (const changes of [
+    { generation: 1.5 }, { age: -1 }, { parentIds: [rabbit.id, 'autre'] }, { breedingReserve: 2 },
+    { reproductionCooldown: -1 }, { nextSignalAt: -1 }, { logs: Array(7).fill('Cri.') },
+    { signal: { kind: 'hunt', fromId: 'autre', x, y, until: 2 } },
+    { signal: { kind: 'alarm', fromId: 'autre', x: world.width, y, until: 2 } },
+  ]) assert.equal(isValidWorld({ ...world, animals: [{ ...rabbit, ...changes }] }, world.tiles), false)
+})
+
+test('une graine en pause conserve sa filiation et les signaux végétaux jusqu’à la germination', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(88)
+  const [mother, donor] = world.resources.filter(plant => plant.kind === 'berry_safe')
+  const cell = world.tiles.findIndex(tile => tile.island === 'main' && tile.biome === 'forest' && !tile.freshwater)
+  assert.ok(cell >= 0)
+  const x = cell % world.width + 0.5, y = Math.floor(cell / world.width) + 0.5
+  world.elapsedSeconds = 13
+  world.resources.push({
+    id: 'graine-sauvée', kind: 'berry_safe', x, y, parentIds: [mother.id, donor.id], generation: 2,
+    germinatesAt: 32, regrowthRemaining: 79,
+  })
+  mother.pollination = { partnerId: donor.id, at: 12 }
+  donor.pollination = { partnerId: mother.id, at: 12 }
+  donor.stressSignal = { fromId: 'ancien-buisson', at: 13 }
+  world.forestRecruits = [{ id: 'jeune-chêne', x, y, bornAt: 0, parentIds: ['tree-1', 'tree-2'], generation: 2, species: 'oak' }]
+  world.forestPollen = [{ fromId: 'tree-1', toId: 'tree-2', at: 12 }]
+  world.forestStress = [{ fromId: 'tree-3', toId: 'tree-4', at: 11 }]
+  world.familyArchive = [{ id: 'ancien-buisson', label: 'Buisson ambré', species: 'berry_safe', parentIds: null, generation: 1 }]
+  const recruit = world.forestRecruits[0]
+  const pollen = world.forestPollen[0]
+  for (const changes of [
+    { forestPollen: [{ ...pollen, toId: pollen.fromId }] }, { forestPollen: Array(13).fill(pollen) },
+    { forestStress: [{ ...pollen, at: -1 }] }, { forestStress: Array(25).fill(pollen) },
+    { forestRecruits: [{ ...recruit, parentIds: null }] }, { forestRecruits: [{ ...recruit, species: 'pine' }] },
+    { forestRecruits: [recruit, recruit] }, { remains: [{ sourceId: 'oak', species: 'oak', x, y, decay: 1 }] },
+    { resources: [{ ...mother, germinatesAt: -1 }] }, { resources: [{ ...mother, pollination: { partnerId: mother.id, at: 12 } }] },
+    { resources: [{ ...mother, stressSignal: { fromId: '', at: 13 } }] },
+  ]) assert.equal(isValidWorld({ ...world, ...changes }, world.tiles), false)
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const reader = db.open()
+  const loaded = await reader.load()
+  assert.ok(loaded)
+  assert.deepEqual(loaded.world, world)
+  const engine = new SimulationEngine(loaded.world, undefined, loaded.clock)
+  assert.equal(engine.advance(60), 0)
+  engine.setSpeed(1)
+  engine.advance(20)
+  const sprout = engine.world.resources.find(plant => plant.id === 'graine-sauvée')
+  assert.ok(sprout && sprout.regrowthRemaining > 0 && sprout.germinatesAt === 32)
+  assert.ok(engine.world.journal?.some(entry => entry.message.includes('graine-sauvée') && entry.message.includes('germé')))
+  await reader.save({ world: engine.world, clock: engine.clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.resources.find(plant => plant.id === sprout.id), sprout)
+  assert.deepEqual(resumed.world.forestRecruits, engine.world.forestRecruits)
+})
+
+test('une révélation ancienne est restaurée uniquement pour le témoin identifié, sans altérer un savoir naturel', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(93)
+  const [personal, island, natural] = world.humans
+  const recent = structuredClone(natural)
+  recent.id = `human-${world.nextHumanId++}`
+  recent.belief = { source: 'testimony', confidence: 0.42, fromId: personal.id, fromName: personal.name }
+  world.humans.push(recent)
+  const lesson = 'les loups sont dangereux'
+  personal.logs = [`A appris par révélation que ${lesson}.`]
+  island.logs = ['A exploré la prairie.']
+  natural.logs = ['A subi une morsure de loup et perdu 25 points de santé.']
+  recent.logs = [...personal.logs]
+  for (const human of world.humans) human.knowledge.predator = { value: -1, confidence: 1 }
+  world.journal = [
+    { at: 0, category: 'divine', message: `${island.name} sait désormais que ${lesson}.`, humanId: island.id },
+    { at: 0, category: 'divine', message: `${natural.name} sait désormais que ${lesson}.` },
+    { at: 0, category: 'human', message: `${natural.name} sait désormais que ${lesson}.`, humanId: natural.id },
+    { at: 0, category: 'divine', message: 'La foudre a frappé un arbre.', humanId: natural.id },
+  ]
+  const clock = { speed: 0, remainder: TICK_SECONDS / 2 } as const
+  await writer.save({ world, clock })
+  const reader = db.open()
+  const loaded = await reader.load()
+  assert.ok(loaded)
+  const direct = { confidence: 0.8, source: 'revelation' }
+  const expected = structuredClone(world)
+  expected.humans[0].belief = { confidence: 0.8, source: 'revelation' }
+  expected.humans[1].belief = { confidence: 0.8, source: 'revelation' }
+  assert.deepEqual(loaded.world.humans.map(human => human.belief), [direct, direct, undefined, recent.belief])
+  assert.deepEqual(loaded.world, expected)
+  assert.deepEqual(loaded.clock, clock)
+  await reader.save(loaded)
+  assert.deepEqual((await db.open().load())?.world, expected)
 })

@@ -1,6 +1,8 @@
 import type { Animal, GodPower, Human, KnowledgeKind, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
 import { nextSerial } from './entityIds'
+import { archiveDeath, individualLabel, remainsLabel } from './family'
+import { inspectTree } from './forest'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
@@ -11,7 +13,7 @@ export type TeachingKind = Exclude<KnowledgeKind, 'human'>
 type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string; terrainOnly?: boolean }
 export type GodCommand = MapCommand | { power: 'teach'; humanId: string; kind: TeachingKind } |
   { power: 'weather'; mode: WeatherControl }
-export type GodResult = { ok: boolean; message: string; humanId?: string; event?: WorldEvent }
+export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
 const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
@@ -26,7 +28,7 @@ const positionOf = ({ x, y }: Position): Position => ({ x, y })
 
 function targetAt(world: World, command: MapCommand): Entity | undefined {
   // In a tie, the entity painted last is on top. A renderer may also supply its exact hit.
-  const groups = command.power === 'inspect' ? [world.humans] : [world.resources, world.animals, world.humans]
+  const groups = [world.resources, world.animals, world.humans]
   let found: Entity | undefined
   let closest = command.radius
   for (const group of groups) {
@@ -73,6 +75,7 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
     message = 'Le buisson a disparu sous la foudre.'
     world.nextResourceId ??= nextSerial(world.resources, 'resource-')
     world.resources.splice(world.resources.indexOf(target), 1)
+    archiveDeath(world, target)
   }
   return {
     ok: true, message: fire ? `${message} La végétation brûle.` : message,
@@ -99,9 +102,13 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     const lesson = lessons[command.kind]
     human.knowledge[command.kind] = { value: lesson.value, confidence: 1 }
     human.nextDecisionAt = world.elapsedSeconds
+    if (human.belief?.source !== 'revelation') {
+      human.belief = { confidence: Math.max(0.8, human.belief?.confidence ?? 0), source: 'revelation' }
+      logHuman(human, 'A ressenti une présence divine lors de la révélation.')
+    }
     logHuman(human, `A appris par révélation que ${lesson.text}.`)
     return {
-      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson.text}.`,
+      ok: true, humanId: human.id, message: `${human.name} sait désormais que ${lesson.text} (confiance 100 %).`,
       event: { kind: 'teaching', from: positionOf(human), humanId: human.id },
     }
   }
@@ -114,9 +121,18 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     const target = command.terrainOnly || (command.power === 'smite' && !inside && command.targetId === undefined)
       ? undefined : targetAt(world, command)
     if (command.power === 'inspect') {
-      return target?.kind === 'human'
-        ? { ok: true, humanId: target.id, message: `Vous observez ${target.name}.` }
-        : { ok: false, message: 'Touchez un humain pour ouvrir sa fiche.' }
+      if (target?.kind === 'human') return { ok: true, humanId: target.id, message: `Vous observez ${target.name}.` }
+      if (target?.kind === 'prey' || target?.kind === 'predator') {
+        return { ok: true, animalId: target.id, message: `Vous observez ${individualLabel(target)}.` }
+      }
+      if (target) return { ok: true, plantId: target.id, message: `Vous observez ${individualLabel(target)}.` }
+      const body = command.targetId && world.remains?.find(body => body.sourceId === command.targetId)
+      if (body) return { ok: true, remainsId: body.sourceId, message: `Dépouille de ${remainsLabel(body)}.` }
+      if (command.targetId?.startsWith('tree-')) {
+        const tree = inspectTree(world, command.targetId)
+        if (tree) return { ok: true, plantId: tree.id, message: `Vous observez ${tree.label}.` }
+      }
+      return { ok: false, message: 'Touchez un individu ou une dépouille pour ouvrir sa fiche.' }
     }
     if (command.targetId !== undefined && !command.terrainOnly && !target) {
       return { ok: false, message: 'Cette cible a disparu.' }

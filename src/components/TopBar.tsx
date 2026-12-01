@@ -110,11 +110,12 @@ export function TopBar({
             <span className="god-journal-label">Journal</span>
           </button>
           <button
-            type="button" className="god-signals-button" aria-label="Micro-icônes"
-            aria-pressed={showSignals} title="Micro-icônes" onClick={onToggleSignals}
+            type="button" className="god-signals-button" aria-label="Signaux de la carte (micro-icônes)"
+            aria-pressed={showSignals} title={showSignals ? 'Masquer les micro-icônes sur la carte' : 'Afficher les micro-icônes sur la carte'}
+            onClick={onToggleSignals}
           >
             <Sparkles aria-hidden="true" size={17} />
-            <span>Micro-icônes</span>
+            <span className="god-signals-label">Signaux</span>
           </button>
           <button
             type="button" className="god-stats-button" aria-label="Statistiques de l’île"

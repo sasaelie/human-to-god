@@ -3,10 +3,11 @@ import {
 } from 'react'
 import type { IslandId, Position, World, WorldEvent } from '../types/simulation'
 import { climateOf, type Climate } from '../engine/climate'
+import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, type MapBounds, type MapView } from '../renderer/camera'
 import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
-import { drawKeyboardTarget, drawSelection, MapEffects } from '../renderer/mapEffects'
+import { drawKeyboardTarget, drawSelection, isDivineEffect, MapEffects } from '../renderer/mapEffects'
 import { drawWeather } from '../renderer/weatherIllustration'
 
 export type { MapHit } from '../renderer/entityIllustration'
@@ -96,6 +97,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let lastWeather: Climate['weather'] | undefined
     let drawnWaterVersion: number | undefined
     let drawnBurnVersion: number | undefined
+    let drawnForestVersion: number | undefined
     let hadFire = false
 
     function redraw(now: number): void {
@@ -112,6 +114,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       renderer.draw(ctx, layers, view.scale, motionPreference.matches)
       drawnWaterVersion = world.hydrologyVersion ?? 0
       drawnBurnVersion = world.burnRevision ?? 0
+      drawnForestVersion = forestRevision(world)
       hadFire = !!world.fires?.length
       lastWeather = climateOf(world).weather
       if (lastWeather !== 'clear') {
@@ -125,6 +128,10 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         if (human) drawSelection(ctx, human, view.scale)
       }
       if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities, motionPreference.matches)) schedule()
+      if (canvas.hasAttribute('data-revelation') && !effects.hasRevelation) {
+        canvas.removeAttribute('data-revelation')
+        labelsVisible = undefined
+      }
       ctx.restore()
       if (canvas.dataset.keyboardTarget === 'true') {
         ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
@@ -188,7 +195,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     controls.current = {
       refreshEntities() {
         if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0) ||
-            drawnBurnVersion !== (world.burnRevision ?? 0) || hadFire || world.fires?.length) {
+            drawnBurnVersion !== (world.burnRevision ?? 0) || drawnForestVersion !== forestRevision(world) || hadFire || world.fires?.length) {
           schedule()
           return
         }
@@ -196,7 +203,13 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         if (weather !== lastWeather || (weather !== 'clear' && !motionPreference.matches)) schedule()
       },
       showEvent(event) {
-        if (event.kind !== 'lightning' && !(current.current.showSignals && current.current.layers.entities)) return
+        if (!isDivineEffect(event.kind) && !(current.current.showSignals && current.current.layers.entities)) return
+        if (event.kind === 'teaching') {
+          canvas.setAttribute('data-revelation', '')
+          const view = camera.view
+          const from = { x: event.from.x * view.scale + view.offsetX, y: event.from.y * view.scale + view.offsetY }
+          camera.transform(from, { x: view.width * 0.53, y: view.height / 2 })
+        }
         effects.add(event, performance.now())
         schedule()
       },
@@ -210,9 +223,10 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const unbind = bindCamera(canvas, camera, schedule, (point, radius, scale) => {
       const { layers } = current.current
       const hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
-      if (layers.relief && !hit.entityId) {
+      if ((layers.relief || world.burnScars?.length) && !hit.entityId && !hit.remainsId) {
         renderer ??= new CanvasRenderer(world)
-        hit.treePoint = renderer.pickTree(point)
+        hit.treePoint = renderer.pickTree(point, layers.relief)
+        hit.treeId = hit.treePoint?.id
       }
       current.current.onTap?.(point, radius, hit)
     })
@@ -226,6 +240,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       unbind()
       observer.disconnect()
       window.cancelAnimationFrame(frame)
+      canvas.removeAttribute('data-revelation')
       controls.current = null
       invalidate.current = null
     }
@@ -242,7 +257,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       >
         L’archipel comprend l’île d’Auréa et deux îlots voisins.
       </canvas>
-      <div style={{ display: layers.labels ? 'block' : 'none', pointerEvents: 'none' }}>
+      <div className="island-names" style={{ display: layers.labels ? 'block' : 'none', pointerEvents: 'none' }}>
         {layout.labels.map((label) => (
           <span
             key={label.id}

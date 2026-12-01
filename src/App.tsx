@@ -4,6 +4,7 @@ import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/Gam
 import { CompassRose } from './components/CompassRose'
 import { GodDock } from './components/GodDock'
 import { InspectorSheet } from './components/InspectorSheet'
+import { NatureInspector, type NatureSubject } from './components/NatureInspector'
 import { IslandJournalSheet } from './components/IslandJournalSheet'
 import { WeatherSheet } from './components/WeatherSheet'
 import { IslandStatsModal } from './components/IslandStatsModal'
@@ -17,6 +18,8 @@ import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import { climateOf } from './engine/climate'
+import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
+import { inspectTree } from './engine/forest'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
@@ -30,8 +33,9 @@ function entityCounts(world: World) {
   }
 }
 
-type Observation = { kind: 'person'; human: Human } | { kind: 'stats'; stats: WorldStats }
-type ObservationTarget = { kind: 'person'; id: string } | { kind: 'stats' }
+type Observation = { kind: 'person'; human: Human; family: FamilyDetails } |
+  { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
+type ObservationTarget = { kind: 'person' | 'nature'; id: string } | { kind: 'stats' }
 
 interface GameProps {
   simulation: SimulationEngine
@@ -57,7 +61,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [islandPanel, setIslandPanel] = useState<'journal' | 'weather' | null>(null)
   const [journalEntries, setJournalEntries] = useState<readonly IslandJournalEntry[]>([])
-  const [notice, setNotice] = useState<{ text: string } | null>(null)
+  const [notice, setNotice] = useState<{ text: string; teaching?: boolean } | null>(null)
   const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
   const target = useRef<ObservationTarget | null>(null)
@@ -86,14 +90,44 @@ function Game({ simulation, restored, game }: GameProps) {
       setObservation({ kind: 'stats', stats: simulation.getStats() })
       return
     }
-    const human = world.humans.find((candidate) => candidate.id === watching.id && candidate.health > 0)
-    if (human) {
-      setObservation({ kind: 'person', human: structuredClone(human) })
-    } else {
-      closeObservation()
-      const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
-      setNotice({ text: body?.name ? `${body.name} a succombé. Sa dépouille repose sur place.` : 'Cet humain est mort.' })
+    if (watching.kind === 'person') {
+      const human = world.humans.find(candidate => candidate.id === watching.id && candidate.health > 0)
+      if (human) {
+        setObservation({ kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)) })
+      } else {
+        closeObservation()
+        const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
+        setNotice({ text: body?.name ? `${body.name} a succombé. Sa dépouille repose sur place.` : 'Cet humain est mort.' })
+      }
+      return
     }
+    const animal = world.animals.find(candidate => candidate.id === watching.id)
+    if (animal) {
+      setObservation({ kind: 'nature', subject: { kind: 'animal', animal: structuredClone(animal) }, family: familyDetails(world, animal.id, familyRecord(animal)) })
+      return
+    }
+    const shrub = world.resources.find(candidate => candidate.id === watching.id)
+    if (shrub) {
+      setObservation({ kind: 'nature', subject: { kind: 'shrub', plant: structuredClone(shrub), at: world.elapsedSeconds }, family: familyDetails(world, shrub.id, familyRecord(shrub)) })
+      return
+    }
+    if (watching.id.startsWith('tree-')) {
+      const tree = inspectTree(world, watching.id)
+      if (tree) {
+        const lookup = (id: string) => {
+          const entry = inspectTree(world, id)
+          return { id, label: entry?.label ?? id, status: !entry ? 'unknown' as const : entry.stage === 'dead' ? 'dead' as const : 'living' as const }
+        }
+        setObservation({ kind: 'nature', subject: { kind: 'tree', tree }, family: {
+          parents: (tree.parentIds ?? []).map(lookup), children: tree.children.map(lookup), hasRecord: true,
+        } })
+        return
+      }
+    }
+    const record = archivedIndividual(world, watching.id)
+    const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
+    if (!record && !body) { closeObservation(); return }
+    setObservation({ kind: 'nature', subject: { kind: 'deceased', id: watching.id, record, body: body && { ...body } }, family: familyDetails(world, watching.id, record) })
   }, [world, simulation, closeObservation])
 
   const updateScale = useCallback((next: MapView) => {
@@ -153,19 +187,25 @@ function Game({ simulation, restored, game }: GameProps) {
     setNotice(null)
   }
 
+  function inspectIndividual(id: string) {
+    target.current = { kind: world.humans.some(h => h.id === id && h.health > 0) ? 'person' : 'nature', id }
+    refreshObservation()
+  }
+
   function mapTap(point: Position, radius: number, hit: MapHit) {
     setShowWelcome(false)
-    if (power === 'inspect' && !layers.entities) {
-      setNotice({ text: 'Affichez le calque Habitants et ressources pour choisir une cible.' })
+    if (power === 'inspect' && !layers.entities && !hit.treeId) {
+      setNotice({ text: 'Touchez un arbre visible ou activez le calque Habitants et ressources.' })
       return
     }
-    const targetId = power === 'inspect' ? hit.humanId : power === 'smite' ? hit.entityId : undefined
+    const targetId = power === 'inspect' ? hit.entityId ?? hit.remainsId ?? hit.treeId : power === 'smite' ? hit.entityId : undefined
     // A miss between two sprites strikes the ground under the pointer.
     const terrainOnly = power === 'smite' && (!layers.entities || !targetId)
     const impact = terrainOnly && hit.treePoint ? hit.treePoint : point
     const result = game.onPower({ power, point: impact, radius, targetId, terrainOnly })
-    if (power === 'inspect' && result.ok && result.humanId) {
-      target.current = { kind: 'person', id: result.humanId }
+    const inspectedId = result.humanId ?? result.animalId ?? result.plantId ?? result.remainsId
+    if (power === 'inspect' && result.ok && inspectedId) {
+      target.current = { kind: result.humanId ? 'person' : 'nature', id: inspectedId }
       setNotice(null)
     } else {
       setNotice({ text: result.message })
@@ -176,11 +216,16 @@ function Game({ simulation, restored, game }: GameProps) {
   }
 
   function teach(kind: TeachingKind) {
-    if (target.current?.kind !== 'person') return
+    if (target.current?.kind !== 'person') return { ok: false, message: 'Aucun humain sélectionné.' }
     const result = game.onPower({ power: 'teach', humanId: target.current.id, kind })
-    setNotice({ text: result.message })
-    refreshObservation()
-    canvas.current?.refreshEntities()
+    setNotice({ text: result.message, teaching: result.ok })
+    if (result.ok) {
+      closeObservation()
+      setIslandPanel(null)
+      setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
+      window.requestAnimationFrame(() => canvas.current?.focusMap())
+    }
+    return result
   }
 
   function changeWeather(mode: WeatherControl) {
@@ -232,7 +277,10 @@ function Game({ simulation, restored, game }: GameProps) {
         population={counts.humans}
         showSignals={showSignals}
         onSpeedChange={changeSpeed}
-        onToggleSignals={() => setShowSignals((previous) => !previous)}
+        onToggleSignals={() => {
+          setShowSignals(!showSignals)
+          setNotice({ text: showSignals ? 'Micro-icônes masquées.' : 'Micro-icônes affichées.' })
+        }}
         onStats={openStats}
         onJournal={openJournal}
         onWeather={() => { setMoisture(world.surfaceMoisture ?? 0); setIslandPanel('weather') }}
@@ -278,12 +326,13 @@ function Game({ simulation, restored, game }: GameProps) {
           onZoomIn={() => canvas.current?.zoomIn()}
           onZoomOut={() => canvas.current?.zoomOut()}
         />
-        <div className={'map-notice' + (message ? ' visible' : '')} role="status">
+        <div className={notice?.teaching ? 'sr-only' : 'map-notice' + (message ? ' visible' : '')} role="status">
           {message}
         </div>
         <GodDock active={power} onSelect={selectPower} />
       </main>
       <footer className="status-bar">
+        {notice?.teaching && <p className="map-notice visible teaching-notice" aria-hidden="true">{notice.text}</p>}
         <div className="counts">
           <span title="Faune présente">
             <PawPrint />
@@ -316,9 +365,15 @@ function Game({ simulation, restored, game }: GameProps) {
         <InspectorSheet
           key={observation.human.id}
           human={observation.human}
+          family={observation.family}
+          onInspect={inspectIndividual}
           onClose={closeObservation}
           onTeach={teach}
         />
+      )}
+      {observation?.kind === 'nature' && (
+        <NatureInspector key={target.current?.kind === 'nature' ? target.current.id : undefined}
+          subject={observation.subject} family={observation.family} onInspect={inspectIndividual} onClose={closeObservation} />
       )}
       {observation?.kind === 'stats' && (
         <IslandStatsModal stats={observation.stats} onClose={closeObservation} />

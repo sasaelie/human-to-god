@@ -118,7 +118,7 @@ test('deux loups visant le même lapin ne laissent qu’une dépouille et resten
   assert.equal(world.remains?.length, 1)
 })
 
-test('après la capture du dernier numéro d’une ancienne partie, une nouvelle proie garde une identité distincte, même après disparition des os', () => {
+test('après la capture du dernier numéro d’une ancienne partie, une nouvelle proie garde une identité distincte du squelette permanent', () => {
   const world = island(), rabbit = animal('animal-57', 'rabbit')
   world.humans = []
   world.animals = [animal('animal-1', 'wolf'), rabbit]
@@ -126,8 +126,8 @@ test('après la capture du dernier numéro d’une ancienne partie, une nouvelle
   const engine = new SimulationEngine(world, idle)
   engine.advance(TICK_SECONDS)
   bodyOf(world, rabbit)
-  for (let second = 0; world.remains?.length && second < 1000; second++) engine.advance(1)
-  assert.equal(world.remains?.length ?? 0, 0)
+  for (let second = 0; bodyOf(world, rabbit).decay < 1 && second < 1000; second++) engine.advance(1)
+  assert.equal(bodyOf(world, rabbit).decay, 1)
   assert.ok(engine.usePower({ power: 'spawn_prey', point: centre, radius: 0 }).ok)
   const newborn = world.animals.find(candidate => candidate.kind === 'prey')
   assert.ok(newborn && Number(newborn.id.slice('animal-'.length)) > 57)

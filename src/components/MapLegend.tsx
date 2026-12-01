@@ -2,18 +2,26 @@ import { useState } from 'react'
 import {
   Bone,
   BookOpen,
+  Circle,
+  CircleAlert,
   ChevronDown,
   ChevronUp,
   CircleDot,
   CircleHelp,
   Droplets,
   Hexagon,
+  Link2,
   PersonStanding,
   Rabbit,
   PawPrint,
   Cherry,
+  Shirt,
+  Skull,
+  Sparkle,
+  Sparkles,
   Spline,
   Waves,
+  type LucideIcon,
 } from 'lucide-react'
 
 export const mapBiomes = [
@@ -31,7 +39,9 @@ export const mapEntities = [
   { title: 'Prédateur', color: '#eb8d7d', icon: PawPrint },
   { title: 'Baie ambre', color: '#f59e0b', icon: Cherry },
   { title: 'Baie pourpre', color: '#b785e1', icon: Cherry },
-  { title: 'Dépouille', color: '#e4d7b6', icon: Bone },
+  { title: 'Dépouille', color: '#b8a58d', icon: Skull },
+  { title: 'Peau animale', color: '#cba376', icon: Shirt },
+  { title: 'Ossements', color: '#e4d7b6', icon: Bone },
 ] as const
 
 export const mapWaters = [
@@ -41,7 +51,23 @@ export const mapWaters = [
   { title: 'Mer salée', color: '#8bb2d0', icon: Waves },
 ] as const
 
-const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités']] as const
+interface SignalKey {
+  label: string
+  icon: LucideIcon
+  color: string
+  symbol?: 'discovery' | 'transmission' | 'danger' | 'teaching'
+  text: string
+}
+
+export const mapSignals: readonly SignalKey[] = [
+  { label: 'Signaux de la carte', icon: Sparkles, color: '#79d3f4', text: 'Touchez Signaux dans la barre du haut pour afficher ou masquer les micro-icônes de découverte, de transmission et de blessure.' },
+  { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan marque une découverte par expérience.' },
+  { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un lien bleu suit un témoignage humain, un appel entre animaux ou le transport de pollen entre deux arbres.' },
+  { label: 'Blessure', icon: CircleAlert, color: '#ff7670', symbol: 'danger', text: 'Un point d’exclamation rouge indique une perte de santé.' },
+  { label: 'Révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Votre enseignement déclenche un halo doré de 1,5 seconde, même en pause ou lorsque les micro-icônes sont masquées.' },
+]
+
+const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités'], ['signals', 'Signaux']] as const
 
 export function MapLegend({ onGuide }: { onGuide: () => void }) {
   const [open, setOpen] = useState(
@@ -49,7 +75,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
   )
   const [tab, setTab] = useState<typeof legendTabs[number][0]>('terrain')
   return (
-    <aside className={'legend glass' + (open ? ' is-open' : '')}>
+    <aside className={'legend glass' + (open ? ' is-open' : '')} data-tab={tab}>
       <button
         type="button"
         className="legend-title"
@@ -68,7 +94,16 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
               <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{title}</button>
             ))}
           </div>
-          <ul className="legend-rows">
+          {tab === 'signals' ? <ul className="legend-signals">
+            {mapSignals.map(({ label, color, icon: Icon, symbol, text }) => (
+              <li key={label}>
+                <span aria-hidden="true" className="guide-icon legend-signal-icon" data-symbol={symbol} style={{ color }}>
+                  {symbol ? <span className="guide-symbol" /> : <Icon size={17} />}
+                </span>
+                <div><strong>{label}</strong><p>{text}</p></div>
+              </li>
+            ))}
+          </ul> : <ul className="legend-rows">
             {tab === 'terrain'
               ? mapBiomes.map(([title, color]) => (
                   <li key={title}>
@@ -82,7 +117,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                     <span>{title}</span>
                   </li>
                 ))}
-          </ul>
+          </ul>}
           <button type="button" className="legend-guide-link" aria-haspopup="dialog" onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })
             onGuide()

@@ -12,6 +12,7 @@ import { emptyKnowledge } from './systems/physiologySystem'
 import { HYDRATION, PHYSIOLOGY } from './constants'
 import { initializeHydrology } from './hydrology'
 import { emptyWaterKnowledge } from './brain/waterKnowledge'
+import { crossesLand, maturityAge } from './animalSociety'
 
 const WIDTH = 240
 const HEIGHT = 154
@@ -222,5 +223,33 @@ export function generateWorld(
     nextResourceId: resources.length + 1, randomState: generator.state,
   }
   initializeHydrology(world)
+  // Extend the historical founder groups after generating terrain, water and resources. A
+  // separate stream keeps old map coordinates and the simulation's initial RNG unchanged.
+  const herds = new SeededRandom(worldSeed ^ 0x7d348ec1)
+  const anchors = [...animals]
+  for (const founder of anchors) {
+    const phase = herds.next() * TAU
+    const maturity = maturityAge(founder.species)
+    founder.age = maturity + herds.next() * maturity
+    founder.reproductionCooldown = 2 + herds.next() * 5
+    for (let k = 0; k < 3; k++) {
+      const angle = phase + k * TAU / 3
+      let point: Position = { x: founder.x, y: founder.y }
+      for (const distance of [2.4, 1.65, 0.35]) {
+        const offset = orient({ x: Math.cos(angle) * distance, y: Math.sin(angle) * distance })
+        const candidate = { x: founder.x + offset.x, y: founder.y + offset.y }
+        if (!crossesLand(world, founder, candidate, 'main')) continue
+        point = candidate
+        break
+      }
+      const start = {
+        id: `animal-${animals.length + 1}`, ...point, age: maturity + herds.next() * maturity,
+        reproductionCooldown: 2 + herds.next() * 9,
+      }
+      animals.push(founder.species === 'wolf' ? { ...start, kind: 'predator', species: 'wolf' }
+        : { ...start, kind: 'prey', species: founder.species })
+    }
+  }
+  world.nextAnimalId = animals.length + 1
   return world
 }

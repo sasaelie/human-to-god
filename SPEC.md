@@ -14,7 +14,7 @@ Toute décision d’un humain passe par l’interface `AgentBrain`. Le cerveau r
 
 La carte procédurale comporte une île principale centrale et deux îlots proches. Les six terrains sont l’eau profonde, l’eau peu profonde, le sable, l’herbe de plaine, la forêt et les rochers. L’eau profonde est infranchissable en V1 et sépare les îlots de l’île principale.
 
-Au démarrage, trois humains aux connaissances vierges, des baies des deux espèces et quelques proies peuplent l’île principale. Le message discret « Mode Dieu actif — touchez un humain pour observer son apprentissage » disparaît au premier toucher.
+Au démarrage, trois humains aux connaissances vierges, des baies des deux espèces, huit lapins, huit cerfs et quatre loups peuplent l’île principale. Le message discret « Mode Dieu actif — touchez un humain pour observer son apprentissage » disparaît au premier toucher.
 
 | Entité | Règles physiques |
 | --- | --- |
@@ -23,7 +23,7 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 | `prey` | Le lapin ou le cerf broute et fuit à l’approche d’une autre entité. Une chasse réussie réduit la faim de 60 points. La probabilité de succès dépend de `strength` et de `speed`. |
 | `predator` | Le loup patrouille et chasse les proies et les humains à proximité. Sa morsure coûte 25 points de santé. |
 
-À la mort d’un humain ou d’un animal, sa dépouille reste au sol à l’endroit du décès. D’abord fraîche, elle se décompose et laisse des os qui finissent par disparaître. Le froid ralentit cette évolution. La décomposition suit le temps simulé, y compris pendant le rattrapage hors ligne, et s’arrête en pause.
+À la mort d’un humain ou d’un animal, sa dépouille reste au sol à l’endroit du décès. D’abord fraîche, elle se décompose et laisse des os. Les squelettes animaux persistent sur la carte. Les ossements humains finissent par disparaître. Le froid ralentit la décomposition, qui suit le temps simulé, y compris pendant le rattrapage hors ligne, et s’arrête en pause. Un humain à portée d’une dépouille de lapin, de cerf ou de loup peut prélever une peau avant le stade des os. Chaque animal fournit au plus une peau. Portée par un humain, elle arrête une morsure de loup puis se déchire.
 
 ## Eaux intérieures et saisons
 
@@ -31,7 +31,13 @@ Au démarrage, trois humains aux connaissances vierges, des baies des deux espè
 
 Le printemps, l’été, l’automne et l’hiver suivent l’horloge de l’île. Température et humidité déterminent le temps clair, la pluie ou la neige. Une année correspond à une année de vieillissement humain. La pause fige le climat. L’accélération et le rattrapage hors ligne suivent le même calendrier.
 
-La faune réagit à son environnement par espèce. Lapins et cerfs broutent et fuient les menaces proches. Les loups patrouillent, poursuivent une cible et mordent à portée. L’apprentissage individuel et la transmission culturelle concernent les humains.
+La faune réagit à son environnement par espèce. Lapins et cerfs broutent et fuient les menaces proches. Lorsqu’un individu repère un humain ou un loup, il peut alerter ses congénères à portée qui fuient le lieu signalé. Les loups patrouillent, poursuivent une cible et mordent à portée. Un loup peut appeler les loups proches vers la dernière position d’une cible qu’il a vue. Ces signaux temporaires circulent au sein d’une espèce, sur une même terre accessible. L’apprentissage individuel et la transmission culturelle concernent les humains.
+
+Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils sont proches et au calme, avec assez de réserves et d’habitat sur leur île. Les herbivores reconstituent leurs réserves en broutant et les loups en capturant des proies. La reproduction tient compte du lien de parenté, du délai depuis la dernière naissance et, pour les loups, du nombre de proies. Les jeunes loups suivent leurs parents avant de chasser.
+
+Les chênes et les aulnes fondateurs retrouvent les emplacements et les silhouettes de l’atlas à partir de la graine. Chaque printemps, deux arbres adultes d’une même espèce sur terre continue, distants d’au plus douze cases, peuvent échanger du pollen. Sur un emplacement libre voisin du receveur, une pousse peut prendre racine. Elle conserve ses deux parents et mûrit en deux années simulées. Le monde conserve au plus 24 arbres de semis et les douze échanges de pollen les plus récents. Le feu laisse du bois mort consultable. Dans cette règle de simulation simplifiée, un arbre qui brûle peut transmettre un signal de stress à un voisin de la même espèce, qui suspend sa floraison pendant 18 secondes simulées.
+
+Les buissons mûrs de même espèce peuvent échanger du pollen à douze cases au plus sur une même terre. Une graine issue de deux parents peut germer près du buisson receveur après 20 secondes simulées. Les premiers fruits apparaissent 60 secondes plus tard. Lors d’une cueillette, un signal de stress peut également suspendre la floraison d’un buisson voisin de la même espèce pendant 18 secondes. Les fiches donnent la filiation et les échanges connus de chaque plante.
 
 La foudre peut enflammer les arbres et les herbes. Le feu consomme le combustible sur place, blesse les habitants exposés et peut gagner une parcelle voisine. L’eau et la roche nue interrompent sa progression. Les précipitations mouillent progressivement la surface de l’île. Quand elles cessent, le terrain sèche avec le temps, plus vite par temps chaud. Un sol humide freine le feu. Les précipitations atténuent les flammes et les zones brûlées restent visibles sur la carte.
 
@@ -58,6 +64,7 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches p
 - **Renforcement.** Après une interaction, la récompense tient compte des variations de santé, de faim ou, pour une boisson, de soif. Une perte de santé pénalise l’expérience, une baisse de faim la valorise. L’expérience met à jour la valeur du type rencontré et augmente la confiance.
 - **Mémoire spatiale.** `spatialMemory` conserve au plus douze souvenirs, avec oubli progressif. Un souvenir comporte `kind` (`food`, `water` ou `danger`), `x`, `y`, `timestamp` et `strength`.
 - **Culture.** Lors d’une rencontre à courte distance, un tirage lié à la sociabilité peut transférer une connaissance ou un souvenir spatial de l’individu le plus confiant vers l’autre. La confiance transmise subit une légère atténuation.
+- **Croyance.** La première révélation donne à l’humain ciblé une conviction de 80 % en la présence divine. Lors d’une rencontre, un autre humain peut recevoir ce témoignage avec 70 % de la conviction du témoin. La croyance s’acquiert au cours de la vie. La fiche distingue l’expérience directe du récit transmis.
 - **Journal.** `logs` conserve les dix dernières découvertes et décisions en français. Le journal peut ainsi indiquer « A goûté une baie pourpre et perdu 30 points de santé » et « A appris de Kael que les loups sont dangereux ».
 
 Un humain peut expérimenter avec les fibres végétales et découvrir un panier de cueillette. Il peut y garder une portion de baies pour la manger plus tard. Le fruit conserve ses effets comestibles ou toxiques. Un autre essai peut donner une protection d’écorce. Portée par l’humain, elle intercepte une morsure de loup puis casse. Les deux techniques peuvent être apprises et partagées séparément.
@@ -70,7 +77,7 @@ Sur l’île principale comme sur chacun des deux îlots, les cinq pouvoirs de p
 
 | Commande | Action |
 | --- | --- |
-| `inspect` | Outil sélectionné par défaut. Toucher un humain ouvre sa fiche. |
+| `inspect` | Outil sélectionné par défaut. Toucher un humain, un animal, un buisson, un arbre ou une dépouille ouvre sa fiche. La filiation indique la génération, les parents et les descendants connus. |
 | `spawn_human` | Fait apparaître au point touché un humain ignorant doté d’un ADN aléatoire. |
 | `spawn_prey` | Fait apparaître une proie. |
 | `spawn_predator` | Fait apparaître un prédateur. |
@@ -109,7 +116,7 @@ Le **Guide de jeu** s’ouvre depuis l’accueil, le bouton **?** ou la **Légen
 
 Les surfaces du HUD emploient `rgba(15, 23, 42, 0.72)`, un flou d’arrière-plan de 12 px et une bordure de 1 px en `rgba(255, 255, 255, 0.12)`. Le doré `#F59E0B` identifie les pouvoirs divins et le cyan `#38BDF8` l’apprentissage. Inter sert aux libellés et JetBrains Mono aux chiffres, notamment l’âge, l’ADN, la population et les scores.
 
-Les badges sur la carte durent 1,5 seconde et peuvent être masqués. Une découverte produit un signal cyan, une transmission une onde ou un lien discret, une blessure ou un danger un signal rouge, un enseignement divin un halo doré. La fiche individuelle s’ouvre en panneau inférieur et regroupe les jauges, l’ADN, les savoirs, le journal et l’action Enseigner. Le panneau des statistiques présente les moyennes d’ADN, la génération maximale et les savoirs de la population.
+Dans la barre supérieure, le bouton **Signaux**, marqué d’une étoile à quatre branches avec un petit plus et un cercle, affiche ou masque les micro-icônes de découverte, de transmission et de blessure. **Légende → Signaux** reprend le même symbole et explique les marqueurs. Pendant 1,5 seconde, une découverte produit une étoile cyan, un échange humain, un appel animal ou une pollinisation entre arbres un lien bleu, et une blessure un point d’exclamation rouge. Après un enseignement manuel, la caméra se centre sur l’humain et un halo doré le désigne pendant 1,5 seconde, même en pause ou lorsque les micro-icônes sont masquées. La fiche individuelle s’ouvre en panneau inférieur. Celle d’un humain regroupe les jauges, l’ADN, les savoirs, le journal et l’action Enseigner. Le panneau des statistiques présente les moyennes d’ADN, la génération maximale et les savoirs de la population.
 
 ## Architecture cible
 

@@ -10,6 +10,7 @@ const forgettingThreshold = 0.04
 export const socialRadius = 2.5
 const socialCooldown = 5
 const testimonyRetention = 0.9
+const beliefRetention = 0.7
 
 const topics = {
   berry_safe: 'les baies ambre',
@@ -24,6 +25,7 @@ const knowledgeKinds = Object.keys(topics) as LearningKind[]
 const techniques = [
   { field: 'craftKnowledge', topic: 'la vannerie' },
   { field: 'guardKnowledge', topic: 'la protection d’écorce' },
+  { field: 'hideKnowledge', topic: 'la préparation des peaux' },
 ] as const
 
 const places: Record<SpatialMemory['kind'], string> = {
@@ -79,6 +81,7 @@ export function logHuman(human: Human, text: string, world?: World): void {
 
 type Share =
   | { type: 'knowledge'; subject: LearningKind; confidence: number; gain: number }
+  | { type: 'belief'; confidence: number; gain: number }
   | { type: 'craft'; technique: typeof techniques[number]; value: number; confidence: number; gain: number }
   | { type: 'location'; memory: SpatialMemory; gain: number }
 
@@ -105,11 +108,22 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
     const gain = strength - (recipient.spatialMemory[index]?.strength ?? 0)
     if (gain > (best?.gain ?? 0)) best = { type: 'location', memory, gain }
   }
+  if (donor.belief && recipient.belief?.source !== 'revelation') {
+    const confidence = donor.belief.confidence * beliefRetention
+    const gain = confidence - (recipient.belief?.confidence ?? 0)
+    if (gain > (best?.gain ?? 0)) best = { type: 'belief', confidence, gain }
+  }
   return best
 }
 
 function passOn(world: World, donor: Human, recipient: Human, share: Share): boolean {
   const source = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(donor.name) ? `d’${donor.name}` : `de ${donor.name}`
+  if (share.type === 'belief') {
+    recipient.belief = { confidence: share.confidence, source: 'testimony', fromId: donor.id, fromName: donor.name }
+    logHuman(recipient, `A entendu ${donor.name} témoigner d’une présence divine.`, world)
+    logHuman(donor, `A parlé de la présence divine à ${recipient.name}.`)
+    return true
+  }
   if (share.type === 'location') {
     // Keep the observation time of the original witness through every retelling.
     if (!remember(recipient, share.memory)) return false

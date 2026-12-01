@@ -1,0 +1,202 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import { maturityAge } from '../src/engine/animalSociety'
+import { individualLabel } from '../src/engine/family'
+import { createFounder, generateWorld } from '../src/engine/mapGenerator'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
+import type { Animal, World, WorldEvent } from '../src/types/simulation'
+
+const speciesNames = { rabbit: 'lapin', deer: 'cerf', wolf: 'loup' } as const
+
+function grassland(): World {
+  const width = 50, height = 11
+  return {
+    width, height, elapsedSeconds: 0, seed: 1, randomState: 1, nextHumanId: 1, maxGeneration: 1,
+    tiles: Array.from({ length: width * height }, () => ({ biome: 'grass', island: 'main', elevation: 0.3 })),
+    humans: [], animals: [], resources: [], islands: [{ id: 'main', name: 'Prairie', x: 25.5, y: 5.5 }],
+  }
+}
+
+function animal(species: Animal['species'], serial: number, x: number): Animal {
+  const base = { id: `animal-${serial}`, x, y: 5.5, motion: { heading: 0, biteCooldown: 0, wanderRemaining: 3 } }
+  return species === 'wolf' ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
+}
+
+test('les groupes fondateurs restent sur leur île dans les deux orientations et donnent plusieurs générations sans intervention', () => {
+  const world = generateWorld(42), portrait = generateWorld(42, 'portrait')
+  assert.deepEqual(world.animals.slice(0, 5).map(a => [a.x, a.y]),
+    [[86.5, 68.5], [146.5, 83.5], [108.5, 103.5], [138.5, 52.5], [162.5, 63.5]])
+  assert.deepEqual(portrait.animals.map(a => [a.id, a.x, a.y]), world.animals.map(a => [a.id, a.y, a.x]))
+  assert.deepEqual(['rabbit', 'deer', 'wolf'].map(species => world.animals.filter(a => a.species === species).length), [8, 8, 4])
+  for (const a of world.animals) {
+    const tile = world.tiles[Math.floor(a.y) * world.width + Math.floor(a.x)]
+    assert.equal(tile.island, 'main')
+    assert.notEqual(tile.freshwater, 'lake')
+    assert.ok(!a.parentIds && (a.reproductionCooldown ?? 0) > 0)
+  }
+  const engine = new SimulationEngine(generateWorld(38)), generations = { rabbit: 1, deer: 1, wolf: 1 }
+  engine.setSpeed(10)
+  for (let second = 0; second < 450; second++) {
+    engine.advance(0.1)
+    for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
+  }
+  assert.ok(generations.rabbit >= 3 && generations.deer >= 3 && generations.wolf >= 3)
+})
+
+for (const species of ['rabbit', 'deer'] as const) {
+  test(`un ${speciesNames[species]} averti fuit une menace hors de sa vue sans alerter une autre espèce`, () => {
+    const world = grassland()
+    const caller = animal(species, 1, 13.5), listener = animal(species, 2, 19.5)
+    const other = animal(species === 'rabbit' ? 'deer' : 'rabbit', 3, 19.5)
+    world.animals = [caller, listener, other]
+    world.humans = [createFounder('human-1', 'Ayo', { x: 9.5, y: 5.5 }, () => 0.5)]
+    const events: WorldEvent[] = []
+    updateWildlife(world, 0.05, () => 0.5, event => events.push(event))
+    assert.ok(listener.x > 19.5)
+    assert.equal(listener.signal?.kind, 'alarm')
+    assert.equal(listener.signal?.fromId, caller.id)
+    assert.deepEqual([other.signal, other.x], [undefined, 19.5])
+    assert.equal(events.filter(event => event.kind === 'transmission').length, 1)
+    assert.ok(listener.logs?.some(line => line.includes(individualLabel(caller))))
+    assert.ok(world.journal?.some(line => line.message.includes(individualLabel(listener))))
+    // Repeated sightings do not repeat the journal or extend the signal indefinitely.
+    world.elapsedSeconds += 0.05
+    updateWildlife(world, 0.05, () => 0.5, event => events.push(event))
+    assert.equal(events.length, 1)
+    world.humans = []
+    world.elapsedSeconds = 5
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.equal(listener.signal, undefined)
+  })
+}
+
+test('ni un bras de mer ni une trop grande distance ne laissent passer l’alarme', () => {
+  const world = grassland()
+  world.animals = [animal('deer', 1, 13.5), animal('deer', 2, 18.5), animal('deer', 3, 25.5)]
+  world.humans = [createFounder('human-1', 'Ayo', { x: 8.5, y: 5.5 }, () => 0.5)]
+  for (let y = 0; y < world.height; y++) world.tiles[y * world.width + 16] = { biome: 'deep_water', island: null, elevation: -1 }
+  updateWildlife(world, 0.05, () => 0.5)
+  assert.ok(world.animals.every(a => !a.signal))
+  assert.equal(world.journal, undefined)
+})
+
+test('un loup suit le point de chasse entendu sans voir lui-même la proie', () => {
+  const world = grassland()
+  const caller = animal('wolf', 1, 14.5), listener = animal('wolf', 2, 22.5)
+  world.animals = [caller, listener, animal('deer', 3, 5.5)]
+  updateWildlife(world, 0.05, () => 0.5)
+  assert.equal(listener.signal?.kind, 'hunt')
+  assert.equal(listener.signal?.x, 5.5)
+  assert.ok(listener.x < 22.5)
+  assert.ok(caller.logs?.some(line => line.includes('chasse')))
+})
+
+for (const species of ['rabbit', 'deer', 'wolf'] as const) {
+  test(`reproduction du ${speciesNames[species]} avec filiation, dépense des réserves et repos reproductif`, () => {
+    const world = grassland()
+    const first = animal(species, 1, 8.5), second = animal(species, 8, 8.8)
+    world.animals = [first, second]
+    if (species === 'wolf') world.animals.push(animal('deer', 3, 40.5), animal('rabbit', 4, 45.5))
+    const engine = new SimulationEngine(world)
+    engine.advance(0.05)
+    const child = world.animals.find(a => a.parentIds)
+    assert.ok(child)
+    assert.equal(child.id, 'animal-9')
+    assert.deepEqual(child.parentIds, [first.id, second.id])
+    assert.deepEqual([child.species, child.generation, child.age, child.breedingReserve], [species, 2, 0, 0])
+    assert.ok((first.age ?? 0) >= maturityAge(species))
+    assert.equal(first.breedingReserve, 0.25)
+    assert.ok((second.reproductionCooldown ?? 0) > 0)
+    assert.ok(world.journal?.some(entry => entry.message.includes(individualLabel(child))))
+    const checkpoint = structuredClone(world)
+    engine.setSpeed(0)
+    engine.advance(60)
+    assert.deepEqual(world, checkpoint)
+    const restored = new SimulationEngine(structuredClone(world))
+    restored.setSpeed(10)
+    restored.advance(0.2)
+    engine.setSpeed(1)
+    engine.advance(2)
+    assert.deepEqual(restored.world, world)
+    assert.equal(world.animals.filter(a => a.parentIds).length, 1)
+    assert.ok((child.age ?? 0) > 0)
+    assert.equal(species === 'wolf' ? first.breedingReserve === 0.25 : (first.breedingReserve ?? 0) > 0.25, true)
+  })
+}
+
+test('les jeunes, parents, frères et demi-frères ne se reproduisent pas ensemble', () => {
+  for (const reason of ['young', 'parent', 'halfSibling', 'hungry'] as const) {
+    const world = grassland(), first = animal('deer', 1, 4), second = animal('deer', 2, 5)
+    if (reason === 'young') first.age = 0
+    if (reason === 'hungry') second.breedingReserve = 0.25
+    if (reason === 'parent') second.parentIds = [first.id, 'animal-3']
+    if (reason === 'halfSibling') { first.parentIds = ['animal-3', 'animal-4']; second.parentIds = ['animal-3', 'animal-5'] }
+    world.animals = [first, second]
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.equal(world.animals.length, 2, reason)
+  }
+})
+
+test('la capacité d’habitat et les proies disponibles limitent les naissances', () => {
+  for (const species of ['rabbit', 'wolf'] as const) {
+    const world = grassland()
+    world.animals = [animal(species, 1, 5), animal(species, 2, 6)]
+    if (species === 'rabbit') for (const tile of world.tiles) tile.biome = 'rock'
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.equal(world.animals.length, 2)
+  }
+})
+
+test('un groupe dense au plafond démographique produit une seule alerte collective', () => {
+  const world = grassland()
+  world.animals = Array.from({ length: 350 }, (_, i) => animal('rabbit', i + 1, 15.5))
+  const founder = createFounder('human-1', 'Ayo', { x: 10.5, y: 5.5 }, () => 0.5)
+  world.humans = [founder]
+  const events: WorldEvent[] = []
+  for (let tick = 0; tick < 40; tick++) {
+    updateWildlife(world, 0.05, () => 0.5, event => events.push(event))
+    world.elapsedSeconds += 0.05
+  }
+  assert.equal(world.animals.length, 350)
+  assert.equal(events.length, 1)
+  assert.equal(world.journal?.filter(entry => entry.message.includes('alarme')).length, 1)
+  assert.ok(world.animals.every(a => a.logs?.length === 1))
+})
+
+test('un louveteau près de sa proie rejoint son parent puis chasse dès sa maturité', () => {
+  const world = grassland(), pup = animal('wolf', 1, 15.5), parent = animal('wolf', 2, 19)
+  parent.motion = { heading: 0, biteCooldown: 5, wanderRemaining: 3 }
+  pup.age = 0
+  pup.parentIds = [parent.id, 'animal-3']
+  const prey = animal('rabbit', 4, 15.3)
+  world.animals = [pup, parent, prey]
+  updateWildlife(world, 0.05, () => 0.5)
+  assert.ok(world.animals.includes(prey))
+  assert.ok(pup.x > 15.5)
+  pup.age = maturityAge('wolf') - 0.0001
+  pup.breedingReserve = 0.1
+  updateWildlife(world, 0.05, () => 0.5)
+  assert.ok(!world.animals.includes(prey))
+  assert.equal(pup.breedingReserve, 0.85)
+})
+
+for (const [species, years] of [['rabbit', 6], ['deer', 16], ['wolf', 12]] as const) {
+  test(`un ${speciesNames[species]} arrivé à son âge limite laisse sa dépouille avant toute reproduction`, () => {
+    const world = grassland(), elder = animal(species, 7, 5), mate = animal(species, 8, 5)
+    elder.age = years - 0.0005
+    elder.parentIds = ['animal-1', 'animal-2']
+    elder.generation = 2
+    world.animals = [elder, mate]
+    if (species === 'wolf') world.animals.push(animal('deer', 9, 40), animal('rabbit', 10, 35))
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.ok(!world.animals.includes(elder))
+    assert.ok(!world.animals.some(a => a.parentIds?.includes(elder.id)))
+    assert.deepEqual(world.remains?.map(body => [body.sourceId, body.species, body.x, body.y, body.decay]),
+      [[elder.id, species, 5, 5.5, 0]])
+    assert.deepEqual(world.familyArchive?.find(record => record.id === elder.id)?.parentIds, elder.parentIds)
+    assert.ok(world.journal?.some(entry => entry.message.includes(individualLabel(elder)) && entry.message.includes('vieillesse')))
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.equal(world.remains?.length, 1)
+  })
+}

@@ -1,37 +1,21 @@
 import type { FireCell, Position, Tile, World } from '../types/simulation'
 import { logHuman, remember } from './brain/cognitiveMemory'
+import { isBurned, markBurned } from './burnScars'
 import { climateOf } from './climate'
 import { reserveSerial } from './entityIds'
+import { archiveDeath } from './family'
+import { releaseTreeStress } from './forest'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
+
+export { isBurned } from './burnScars'
 
 const maxActive = 96
 const fuelPerSecond = 0.1
 const offsets = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const
-const scarCache = new WeakMap<World, { source?: number[]; revision?: number; cells: Set<number> }>()
-
-function scarIndex(world: World) {
-  let index = scarCache.get(world)
-  if (!index || index.source !== world.burnScars || index.revision !== world.burnRevision) {
-    index = { source: world.burnScars, revision: world.burnRevision, cells: new Set(world.burnScars) }
-    scarCache.set(world, index)
-  }
-  return index
-}
-
-export function isBurned(world: World, cell: number): boolean {
-  return !!world.burnScars?.length && scarIndex(world).cells.has(cell)
-}
 
 function charGround(world: World, cell: number): void {
-  const index = scarIndex(world)
-  if (index.cells.has(cell)) return
-  const scars = world.burnScars ??= []
-  scars.push(cell)
-  world.burnRevision = (world.burnRevision ?? 0) + 1
-  index.cells.add(cell)
-  index.source = scars
-  index.revision = world.burnRevision
+  if (markBurned(world, cell)) releaseTreeStress(world, cell)
 }
 
 const cellOf = (world: World, point: Position) => Math.floor(point.y) * world.width + Math.floor(point.x)
@@ -102,6 +86,7 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
     if (heat.has(cellOf(world, plant))) {
       world.nextResourceId = reserveSerial(world.nextResourceId ?? 1, plant.id, 'resource-')
       world.resources.splice(i, 1)
+      archiveDeath(world, plant)
     }
   }
   let casualties = 0

@@ -7,6 +7,7 @@ import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
 import { climateOf, updateSurfaceMoisture } from './climate'
 import { updateFire } from './fireSystem'
+import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
 import { SeededRandom } from './random'
 import { updateRemains } from './remains'
@@ -98,8 +99,9 @@ export class SimulationEngine {
       updateRemains(this.world, TICK_SECONDS, climate.temperature)
       updateSurfaceMoisture(this.world, climate, TICK_SECONDS)
       updateResources(this.world, TICK_SECONDS)
+      updateForest(this.world, TICK_SECONDS, emit)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
-      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next)
+      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit)
       learnFromBites(this.world, bites, this.brain, emit)
       for (const human of this.world.humans) {
         if (human.health <= 0) continue

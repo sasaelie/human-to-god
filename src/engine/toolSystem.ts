@@ -3,6 +3,7 @@ import type { CraftExperience, EntityExperience, ToolDecision } from './brain/Ag
 import { logHuman } from './brain/cognitiveMemory'
 import { isBurned } from './fireSystem'
 import { recordIslandEvent } from './islandJournal'
+import { hideWithinReach } from './remains'
 import { eatBerryPortion, harvestBerry } from './systems/resourceSystem'
 
 const weavingEffort = 6
@@ -22,12 +23,22 @@ function logTool(world: World, human: Human, phrase: string): void {
   recordIslandEvent(world, 'human', `${human.name} ${phrase}`, human.id)
 }
 
-/** An equipped guard is spent only after an attack actually reaches its owner. */
+const hideNames = { rabbit: 'lapin', deer: 'cerf', wolf: 'loup' } as const
+
+/** The outer bark guard takes the impact first; only the item actually struck is spent. */
 export function interceptBite(world: World, human: Human): boolean {
-  if (!human.barkGuard) return false
-  delete human.barkGuard
-  logTool(world, human, 'a évité une morsure de loup grâce à son brassard d’écorce, qui s’est brisé.')
-  return true
+  if (human.barkGuard) {
+    delete human.barkGuard
+    logTool(world, human, 'a évité une morsure de loup grâce à son brassard d’écorce, qui s’est brisé.')
+    return true
+  }
+  if (human.hide) {
+    const species = human.hide
+    delete human.hide
+    logTool(world, human, `a évité une morsure de loup grâce à sa peau de ${hideNames[species]}, qui s’est déchirée.`)
+    return true
+  }
+  return false
 }
 
 /** Recheck inventory, effort and the local environment when the brain's intent arrives. */
@@ -36,6 +47,26 @@ export function useTool(
 ): CraftExperience | EntityExperience | undefined {
   if (human.health <= 0 || !world.humans.includes(human)) return
   const basket = human.basket
+  if (decision.type === 'takeHide') {
+    const effort = 4
+    if (human.energy < effort || typeof decision.targetId !== 'string') return
+    const body = hideWithinReach(world, human, decision.targetId)
+    if (!body) return
+    const technique = human.hideKnowledge
+    const mastery = technique ? Math.max(0, technique.value) * technique.confidence : 0
+    const success = random() < 0.65 + 0.30 * mastery
+    human.energy -= effort
+    human.activity = 'acting'
+    if (success) {
+      body.hideTaken = true
+      human.hide = body.species
+      logTool(world, human, `a prélevé une peau de ${hideNames[body.species]} et l’a passée sur ses épaules.`)
+    } else {
+      logTool(world, human, `a essayé de détacher une peau de ${hideNames[body.species]}, sans y parvenir.`)
+    }
+    return { action: 'takeHide', kind: 'hide', position: { x: body.x, y: body.y },
+      capacityGained: success ? 1 : 0, deltaEnergy: -effort, deltaHealth: 0, deltaHunger: 0 }
+  }
   if (decision.type === 'weave' || decision.type === 'makeGuard') {
     const weaving = decision.type === 'weave'
     const effort = weaving ? weavingEffort : guardEffort

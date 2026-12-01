@@ -1,0 +1,121 @@
+import { useId, type ReactNode } from 'react'
+import { Bone, Leaf, PawPrint } from 'lucide-react'
+import type { Animal, FamilyRecord, Remains, Resource } from '../types/simulation'
+import type { TreeDetails } from '../engine/forest'
+import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
+import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
+import { decayStage } from '../engine/remains'
+import { maturityAge } from '../engine/animalSociety'
+import { CloseObservation, ObservationDialog } from './InspectorSheet'
+import { FamilyPanel } from './FamilyPanel'
+
+export type NatureSubject = { kind: 'animal'; animal: Animal } |
+  { kind: 'shrub'; plant: Resource; at: number } | { kind: 'tree'; tree: TreeDetails } |
+  { kind: 'deceased'; id: string; body?: Remains; record?: FamilyRecord }
+
+const stages = { fresh: 'Dépouille fraîche', decaying: 'En décomposition', bones: 'Ossements' } as const
+const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
+
+function AnimalDetails({ animal }: { animal: Animal }) {
+  const maturity = maturityAge(animal.species)
+  const age = animal.age ?? maturity
+  const reserve = Math.round((animal.breedingReserve ?? 1) * 100)
+  return <>
+    <section className="natural-details"><h3>Reproduction</h3>
+      <dl>
+        <div><dt>Âge</dt><dd>{number.format(age)} ans · {age < maturity ? 'Juvénile' : 'Adulte'}</dd></div>
+        <div><dt>Réserves</dt><dd>{reserve} %</dd></div>
+        {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Repos après naissance</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
+      </dl>
+      <p>La maturité arrive à {number.format(maturity)} {maturity <= 1 ? 'an' : 'ans'}. Deux adultes de la même espèce peuvent avoir un petit à moins de trois cases de distance, avec au moins 75 % de réserves chacun, au calme et si leur île peut le nourrir.</p>
+    </section>
+    <section className="natural-details"><h3>Communication</h3>
+      {animal.logs?.length ? <ol className="obs-journal">{animal.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol> :
+        <p>Aucun échange observé pour le moment.</p>}
+    </section>
+  </>
+}
+
+function BodyDetails({ body }: { body: Remains }) {
+  const stage = decayStage(body.decay)
+  return <section className="natural-details"><h3>Sur le terrain</h3>
+    <dl><div><dt>État</dt><dd>{stages[stage]}</dd></div>
+      {body.species !== 'human' && <div><dt>Peau</dt><dd>{body.hideTaken ? 'Déjà prélevée' : stage === 'bones' ? 'Décomposée' : 'Disponible'}</dd></div>}
+    </dl>
+    {body.species !== 'human' && <p>{stage === 'bones' ? 'Le squelette reste à cet endroit.' :
+      !body.hideTaken ? 'Un humain qui explore cette dépouille peut en prélever la peau et la porter.' : 'La dépouille poursuit sa décomposition.'}</p>}
+  </section>
+}
+
+const plantStages = { seed: 'Graine en terre', sapling: 'Jeune pousse', regrowing: 'Baies en croissance', ripe: 'Baies mûres' } as const
+function ShrubDetails({ plant, at }: { plant: Resource; at: number }) {
+  const alert = plant.stressSignal
+  return <><section className="natural-details"><h3>Reproduction</h3>
+    <dl><div><dt>État</dt><dd>{plantStages[plantStage(plant, at)]}</dd></div></dl>
+    <p>Deux buissons mûrs de la même espèce peuvent échanger du pollen. Leur graine peut germer sur un terrain favorable à proximité.</p>
+    {plant.pollination && <p>Dernière pollinisation avec {speciesLabel(plant.kind, plant.pollination.partnerId)} à {number.format(plant.pollination.at)} s.</p>}
+  </section>
+    <section className="natural-details"><h3>Communication</h3>
+      <p>{alert ? `Signal de stress de ${speciesLabel(plant.kind, alert.fromId)} à ${number.format(alert.at)} s.` : 'Aucun signal de stress reçu.'}</p>
+      {alert && at < alert.at + SHRUB_STRESS_SECONDS && <p>La floraison est suspendue pour {Math.ceil(alert.at + SHRUB_STRESS_SECONDS - at)} s.</p>}
+    </section>
+  </>
+}
+
+export function NatureInspector({ subject, family, onClose, onInspect }: {
+  subject: NatureSubject; family: FamilyDetails; onClose(): void; onInspect(id: string): void
+}) {
+  const title = useId()
+  let name: string, generation: number | undefined, eyebrow: string
+  let details: ReactNode
+  let Icon = Leaf
+  switch (subject.kind) {
+    case 'animal':
+      name = individualLabel(subject.animal)
+      generation = subject.animal.generation ?? 1
+      eyebrow = 'Faune de l’archipel'
+      Icon = PawPrint
+      details = <AnimalDetails animal={subject.animal} />
+      break
+    case 'shrub':
+      name = individualLabel(subject.plant)
+      generation = subject.plant.generation ?? 1
+      eyebrow = 'Flore de l’archipel'
+      details = <ShrubDetails plant={subject.plant} at={subject.at} />
+      break
+    case 'tree': {
+      const { tree } = subject
+      name = tree.label
+      generation = tree.generation
+      eyebrow = 'Forêt de l’archipel'
+      const stage = { adult: 'Arbre adulte', sapling: 'Jeune pousse', dead: 'Bois mort' } as const
+      details = <section className="natural-details"><h3>{stage[tree.stage]}</h3>
+        <p>Au printemps, deux arbres adultes de la même espèce peuvent échanger du pollen et donner naissance à une pousse.</p>
+        {tree.logs.length > 0 && <ol className="obs-journal">{tree.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
+      </section>
+      break
+    }
+    case 'deceased':
+      name = subject.record?.label ?? (subject.body ? remainsLabel(subject.body) : subject.id)
+      generation = subject.record?.generation
+      eyebrow = 'Individu décédé'
+      Icon = Bone
+      details = subject.body && <BodyDetails body={subject.body} />
+      break
+  }
+  return <ObservationDialog variant="inspector" titleId={title} onClose={onClose}>
+    <header className="obs-head">
+      <span className="obs-seal"><Icon aria-hidden="true" /></span>
+      <div className="obs-head-copy"><p className="obs-eyebrow">{eyebrow}</p>
+        <h2 id={title}>{name}</h2>
+        {generation && <p className="obs-subtitle">Génération {generation}</p>}
+      </div>
+      <CloseObservation onClose={onClose} />
+    </header>
+    <div className="obs-scroll obs-tabpanel natural-profile">
+      {details}
+      <h3 className="family-heading">Famille</h3>
+      <FamilyPanel family={family} onInspect={onInspect} />
+    </div>
+  </ObservationDialog>
+}
