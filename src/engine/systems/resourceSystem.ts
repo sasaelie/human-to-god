@@ -14,6 +14,7 @@ const pollenRest = 120
 const pollenRange = 12
 const seedDelay = 20
 const firstFruitDelay = 60
+
 export function plantGrowth(plant: Resource, elapsed: number): number {
   return plant.germinatesAt === undefined ? 1 : Math.max(0, Math.min(1, (elapsed - plant.germinatesAt) / firstFruitDelay))
 }
@@ -26,8 +27,11 @@ export function plantStage(plant: Resource, elapsed: number): 'seed' | 'sapling'
 
 const seedOffsets = [[3, 0], [3, 2], [1, 3], [-2, 3], [-3, 1], [-3, -2], [0, -3], [2, -3]] as const
 
-const islandCapacities = new WeakMap<Tile[], {
-  hydrology?: number; burn?: number; limits: Record<IslandId, number>
+const islandCapacities = new WeakMap<World, {
+  tiles: Tile[]
+  hydrology?: number
+  burn?: number
+  limits: Record<IslandId, number>
 }>()
 
 function soil(world: World, cell: number): boolean {
@@ -37,8 +41,8 @@ function soil(world: World, cell: number): boolean {
 
 // The terrain is static between a spring placement and a fire. Count its supporting area once per revision.
 function habitatLimits(world: World): Record<IslandId, number> {
-  const cached = islandCapacities.get(world.tiles)
-  if (cached && cached.hydrology === world.hydrologyVersion && cached.burn === world.burnRevision) return cached.limits
+  const cached = islandCapacities.get(world)
+  if (cached?.tiles === world.tiles && cached.hydrology === world.hydrologyVersion && cached.burn === world.burnRevision) return cached.limits
   const limits = { main: 0, northwest: 0, southeast: 0 }
   for (let cell = 0; cell < world.tiles.length; cell++) {
     const island = world.tiles[cell].island
@@ -47,7 +51,7 @@ function habitatLimits(world: World): Record<IslandId, number> {
   for (const island of ['main', 'northwest', 'southeast'] as const) {
     limits[island] = Math.min(42, Math.ceil(limits[island] / 10))
   }
-  islandCapacities.set(world.tiles, { hydrology: world.hydrologyVersion, burn: world.burnRevision, limits })
+  islandCapacities.set(world, { tiles: world.tiles, hydrology: world.hydrologyVersion, burn: world.burnRevision, limits })
   return limits
 }
 
@@ -146,6 +150,7 @@ export function updateResources(world: World, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0 || !world.resources.length) return
   let cursor = world.elapsedSeconds
   const end = cursor + dt
+  if (end <= cursor || !Number.isSafeInteger(Math.floor(end / pollenInterval))) return
   // Flowering is scheduled in simulated time; neither a frame nor an agent's random draw triggers it.
   const firstPulse = (Math.floor((cursor + 1e-8) / pollenInterval) + 1) * pollenInterval
   if (firstPulse > end + 1e-8) {
