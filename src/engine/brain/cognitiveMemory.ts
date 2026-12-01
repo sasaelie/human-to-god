@@ -35,6 +35,8 @@ const techniques = [
 
 const places: Record<SpatialMemory['kind'], string> = {
   food: 'un lieu de nourriture', danger: 'un lieu dangereux', water: 'un point d’eau',
+  coldRelief: 'un lieu où son froid s’est atténué', heatRelief: 'un lieu où sa chaleur s’est atténuée',
+  coldStress: 'un lieu où son froid s’est accentué', heatStress: 'un lieu où sa chaleur s’est accentuée',
 }
 
 function stronger(a: SpatialMemory, b: SpatialMemory): boolean {
@@ -46,6 +48,14 @@ function memorySlot(memories: SpatialMemory[], incoming: SpatialMemory): number 
   const nearby = memories.findIndex(memory => memory.kind === incoming.kind &&
     Math.hypot(memory.x - incoming.x, memory.y - incoming.y) <= mergeRadius)
   if (nearby >= 0) return stronger(incoming, memories[nearby]) ? nearby : -1
+  // A persistent front can produce the same sensation at every step. Keep room for other kinds of evidence.
+  if (incoming.kind !== 'food' && incoming.kind !== 'water' && incoming.kind !== 'danger') {
+    const sameKind = memories.filter(memory => memory.kind === incoming.kind)
+    if (sameKind.length >= 2) {
+      const weaker = stronger(sameKind[0], sameKind[1]) ? sameKind[1] : sameKind[0]
+      return stronger(incoming, weaker) ? memories.indexOf(weaker) : -1
+    }
+  }
   if (memories.length < memoryLimit) return memories.length
   let weakest = 0
   for (let i = 1; i < memories.length; i++) {
@@ -145,13 +155,14 @@ function passOn(world: World, donor: Human, recipient: Human, share: Share): boo
   }
   if (share.type === 'craft') {
     const { field, topic } = share.technique
-    recipient[field] = { value: share.value, confidence: share.confidence }
+    recipient[field] = { ...donor[field], value: share.value, confidence: share.confidence }
     logHuman(recipient, `A reçu ${source} un savoir sur ${topic}.`, world)
     logHuman(donor, `A partagé avec ${recipient.name} son expérience de ${topic}.`)
     return true
   }
-  const value = readKnowledge(donor, share.subject).value
-  writeKnowledge(recipient, share.subject, { value, confidence: share.confidence })
+  const entry = readKnowledge(donor, share.subject)
+  const value = entry.value
+  writeKnowledge(recipient, share.subject, { ...entry, confidence: share.confidence })
   const meaning = value < 0 ? 'présentent un danger' :
     value > 0 ? 'peuvent être bénéfiques' : 'semblent sans effet'
   const topic = topics[share.subject]

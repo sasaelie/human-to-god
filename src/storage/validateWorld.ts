@@ -1,3 +1,4 @@
+import { measuredKnowledgeFields } from '../types/simulation'
 import type { Tile, World } from '../types/simulation'
 import { animalSpecies, isAnimalSpecies, isPredatorSpecies, isPreySpecies, treeSizes, treeSpeciesKinds } from '../types/simulation'
 import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
@@ -10,6 +11,7 @@ import { SALT_SOLUBILITY_KG_PER_KG_WATER } from '../types/chemistry'
 import { boneYields, MATERIAL_HAND_LIMIT, MATERIAL_PART_LIMIT, MAX_PART_MASS } from '../engine/materials'
 import { MAX_ASTEROIDS, MAX_TSUNAMIS, MAX_WAVE_RANGE, MIN_CRATER_RADIUS, MAX_CRATER_RADIUS,
   MIN_CRATER_DEPTH, MAX_CRATER_DEPTH, waveRange, WAVE_STEP_SECONDS } from '../engine/disasterTerrain'
+import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engine/climate'
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
 import { guideResponses } from '../types/apparitionMemory'
 
@@ -58,7 +60,8 @@ function list(value: unknown, check: Check, limit = Infinity): boolean {
 }
 
 function knowledge(value: unknown): boolean {
-  return record(value) && between(value.value, -1, 1) && between(value.confidence, 0, 1)
+  return record(value) && between(value.value, -1, 1) && between(value.confidence, 0, 1) &&
+    measuredKnowledgeFields.every(field => value[field] === undefined || between(value[field], 0, 1))
 }
 
 function validMaterialKnowledge(entries: unknown): boolean {
@@ -137,6 +140,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
+  const thermalIndex = (value: unknown) => between(value, -100, 100)
+  if (!optional(person.thermalLoad, thermalIndex) || !optional(person.previousThermalLoad, thermalIndex)) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
@@ -157,8 +162,10 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!record(dna) || !traits.every(trait => between(dna[trait], 0.1, 1))) return false
   if (!record(table) || !topics.every(topic => knowledge(table[topic]))) return false
   if (!list(person.spatialMemory, memory => record(memory) && inside(memory) &&
-      (memory.kind === 'food' || memory.kind === 'danger' || memory.kind === 'water') &&
-      nonNegative(memory.timestamp) && between(memory.strength, 0, 1), 12)) return false
+      (memory.kind === 'food' || memory.kind === 'danger' || memory.kind === 'water' ||
+       memory.kind === 'coldRelief' || memory.kind === 'coldStress' || memory.kind === 'heatRelief' || memory.kind === 'heatStress') &&
+      nonNegative(memory.timestamp) && optional(memory.observedAir, air => between(air, -100, 100)) &&
+      optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
   if (!list(person.logs, text, 10)) return false
 
   const activity = person.activity
@@ -307,6 +314,10 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
     translations.add(key)
     return true
   }, wordbookLimit))) return false
+  const bands = (values: unknown, maximum: number) => Array.isArray(values) && values.length === GROUND_CLIMATE_BANDS &&
+    list(values, entry => between(entry, 0, maximum), GROUND_CLIMATE_BANDS)
+  if (!optional(world.groundClimate, ground => record(ground) && bands(ground.snowCm, MAX_SNOW_CM) &&
+      bands(ground.soilMoisture, 1))) return false
   if (!optional(world.surfaceMoisture, moisture => between(moisture, 0, 1)) ||
       !optional(world.weatherControl, mode => mode === 'natural' || mode === 'wet' || mode === 'dry') ||
       !optional(world.burnRevision, uint32)) return false
@@ -315,6 +326,16 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
   if (!optional(world.forestPollen, trace => list(trace, forestSignal, 12)) ||
       !optional(world.forestStress, trace => list(trace, forestSignal, 24))) return false
   const cellIndex = (id: unknown) => finite(id) && Number.isInteger(id) && id >= 0 && id < cellCount
+  if (!optional(world.waveGround, ground => {
+    if (!record(ground) || !between(ground.elapsed, 0, WAVE_GROUND_INTERVAL)) return false
+    const seen = new Set<number>()
+    return list(ground.cells, patch => {
+      if (!record(patch) || !finite(patch.cell) || !cellIndex(patch.cell) || seen.has(patch.cell) ||
+          !between(patch.snowCm, 0, MAX_SNOW_CM) || !between(patch.soilMoisture, 0, 1)) return false
+      seen.add(patch.cell)
+      return true
+    }, cellCount)
+  })) return false
   if (!optional(world.burnScars, scars => Array.isArray(scars) && list(scars, cellIndex, cellCount) &&
       new Set(scars).size === scars.length)) return false
   const burning = new Set<number>()

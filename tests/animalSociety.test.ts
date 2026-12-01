@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { inspectAnimalBreeding, maturityAge, wolfHunger, wolfSeeksFood } from '../src/engine/animalSociety'
+import { courtshipHeading, inspectAnimalBreeding, maturityAge, wolfHunger, wolfSeeksFood } from '../src/engine/animalSociety'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { individualLabel } from '../src/engine/family'
@@ -27,6 +27,20 @@ function animal(species: Animal['species'], serial: number, x: number): Animal {
   const base = { id: `animal-${serial}`, x, y: 5.5, motion: { heading: 0, biteCooldown: 0, wanderRemaining: 3 } }
   return isPredatorSpecies(species) ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
 }
+
+test('un animal adulte au calme peut se rapprocher d’un partenaire local, sans percevoir au-delà d’un chenal', () => {
+  const world = grassland()
+  const observer = animal('deer', 1, 10.5), partner = animal('deer', 2, 5.5)
+  const strangers = [animal('wolf', 3, 11.5), animal('deer', 4, 25.5)]
+  assert.equal(courtshipHeading(world, observer, 'main', strangers), undefined)
+  assert.equal(courtshipHeading(world, observer, 'main', [partner]), Math.PI)
+  for (const constraint of [{ age: 0.1 }, { breedingReserve: 0.4 }, { reproductionCooldown: 2 },
+    { parentIds: [observer.id, 'animal-7'] as [string, string] }]) {
+    assert.equal(courtshipHeading(world, observer, 'main', [{ ...partner, ...constraint }]), undefined)
+  }
+  world.tiles[5 * world.width + 8] = { island: null, biome: 'deep_water', elevation: -1 }
+  assert.equal(courtshipHeading(world, observer, 'main', [partner]), undefined)
+})
 
 test('face à 92 humains, deux loups cessent de mordre après leur repas puis rechassent quand la faim revient', () => {
   const world = grassland()

@@ -41,7 +41,7 @@ test('un humain expérimente le prélèvement, apprend du résultat et porte une
   applyDecision(world, human, action, brain, () => 0)
   assert.equal(human.hide, 'deer')
   assert.equal(body.hideTaken, true)
-  assert.ok((human.hideKnowledge?.value ?? 0) > 0)
+  assert.ok((human.hideKnowledge?.value ?? 0) < 0 && (human.hideKnowledge?.fluency ?? 0) > 0)
   assert.ok(human.logs.some(line => line.includes('peau de cerf')))
   const second = createFounder('human-2', 'Iris', position, () => 0.5)
   world.humans.push(second)
@@ -60,7 +60,7 @@ test('un humain expérimente le prélèvement, apprend du résultat et porte une
   assert.equal(next.hideTaken, false)
   delete human.hide
   world.humans = [human]
-  assert.deepEqual(brain.decide(perceive(world, human), () => 0.99), retry)
+  assert.notDeepEqual(brain.decide(perceive(world, human), () => 0.99), retry, 'le prélèvement seul ne démontre aucune protection')
 })
 
 test('la décomposition, la distance et les obstacles interdisent un prélèvement devenu impossible', () => {

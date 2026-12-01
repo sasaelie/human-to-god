@@ -1,7 +1,7 @@
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome } from '../types/materials'
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
-import { climateOf, SEASON_SECONDS } from './climate'
+import { climateOf, SEASON_SECONDS, supportsFiberGrowth } from './climate'
 import { BONES_DECAY_START } from './constants'
 import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource } from './forest'
 import { availableShrubFiber, harvestShrubFiber } from './systems/resourceSystem'
@@ -139,8 +139,7 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
     const time = (season + 0.5) * SEASON_SECONDS
     const climate = climateOf(world, time)
     const windfall = climate.windKph >= 25
-    const growth = (climate.season === 'spring' || climate.season === 'summer') && climate.temperature > 5 &&
-      (climate.weather === 'rain' || (world.surfaceMoisture ?? 0) > 0.2)
+    const growth = climate.season === 'spring' || climate.season === 'summer'
     if (!windfall && !growth) continue
     const random = new SeededRandom(world.seed ^ Math.imul(season + 1, 0x10ee3a5b)).next
     const stock = world.objects.filter(object => object.location.kind === 'ground' && object.parts.length === 1)
@@ -163,7 +162,8 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
     if (growth) {
       for (let trial = 0; trial < 24; trial++) {
         const cell = Math.floor(random() * world.tiles.length), tile = world.tiles[cell]
-        if (!tile.island || tile.freshwater || (tile.biome !== 'grass' && tile.biome !== 'forest') || isBurned(world, cell)) continue
+        if (!tile.island || tile.freshwater || (tile.biome !== 'grass' && tile.biome !== 'forest') ||
+            isBurned(world, cell) || !supportsFiberGrowth(world, cell, climate)) continue
         const spot = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
         if (canProduce('fiber', spot)) depositMaterial(world, 'fiber', spot, undefined, `terrain-${cell}`)
         break

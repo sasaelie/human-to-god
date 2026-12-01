@@ -49,6 +49,14 @@ test('la vannerie peut être découverte en forêt et une technique acquise chan
   depositMaterial(experienced.world, 'fiber', experienced.human)
   applyDecision(experienced.world, experienced.human, trial, brain, () => 0.2)
   assert.deepEqual(experienced.human.basket, {})
+  const firstTrial = experienced.human.craftKnowledge
+  assert.ok(firstTrial && firstTrial.fluency === 1 && firstTrial.value < 0, 'fabriquer a demandé un effort')
+  const plant = shrub(experienced.world, 'berry_safe')
+  experienced.human.hunger = 75
+  applyDecision(experienced.world, experienced.human, { type: 'storeBerry', targetId: plant.id }, brain, exploit)
+  assert.deepEqual(experienced.human.craftKnowledge, firstTrial, 'mettre une baie en réserve ne nourrit personne')
+  experienced.human.x = 8.5
+  applyDecision(experienced.world, experienced.human, { type: 'eatStored' }, brain, exploit)
   const acquired = experienced.human.craftKnowledge
   assert.ok(acquired && acquired.value > 0 && acquired.confidence > 0)
   human.craftKnowledge = { ...acquired }
@@ -168,7 +176,7 @@ test('le brassard est une expérience distincte et protège contre une seule mor
   assert.equal(human.craftKnowledge, undefined)
   assert.equal(human.energy, 92)
   const technique = human.guardKnowledge
-  assert.ok(technique && technique.value > 0)
+  assert.ok(technique && technique.fluency === 1 && technique.value < 0)
 
   world.animals.push({ kind: 'predator', species: 'wolf', id: 'loup', x: human.x, y: human.y })
   assert.deepEqual(updateWildlife(world, TICK_SECONDS, exploit), [])
@@ -179,6 +187,7 @@ test('le brassard est une expérience distincte et protège contre une seule mor
   assert.equal(human.health, 100)
   assert.equal(human.barkGuard, undefined)
   assert.ok((human.guardKnowledge?.confidence ?? 0) > technique.confidence)
+  assert.ok((human.guardKnowledge?.value ?? 0) > 0, 'la première interception rend la protection utile')
   assert.deepEqual(human.knowledge.predator, { value: 0, confidence: 0 }, 'aucune blessure à attribuer au loup')
   assert.ok(world.journal?.some(entry => entry.humanId === human.id && /brassard.*brisé/.test(entry.message)))
   const bite = updateWildlife(world, WILDLIFE.biteCooldown, () => 0)

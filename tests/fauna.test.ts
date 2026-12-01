@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { advanceAnimalLife, breedAnimals, graze, inspectAnimalBreeding } from '../src/engine/animalSociety'
 import { markBurned } from '../src/engine/burnScars'
 import { inAnimalHabitat } from '../src/engine/fauna'
-import { availableForage, pruneForage } from '../src/engine/forage'
+import { availableForage, pruneForage, takeForage } from '../src/engine/forage'
+import { updateSurfaceMoisture } from '../src/engine/climate'
 import { applyGodPower } from '../src/engine/godPowers'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
@@ -139,4 +140,17 @@ test('une foule conserve les égalités, la visibilité et les déplacements ent
   wolf.motion.biteCooldown = 0
   world.tiles[5 * world.width + 10].freshwater = 'lake'
   assert.equal(updateWildlife(world, 0.05, () => 0).length, 0)
+})
+
+test('la neige couvre le fourrage restant, puis le dégel le rend à nouveau accessible', () => {
+  const world = generateWorld(371)
+  const cell = world.tiles.findIndex(tile => tile.island !== null && tile.biome === 'grass' && !tile.freshwater)
+  assert.ok(cell >= 0)
+  const spot = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
+  assert.equal(takeForage(world, spot, 0.2), 0.2)
+  updateSurfaceMoisture(world, { season: 'winter', weather: 'snow', temperature: -10 }, 12)
+  assert.equal(availableForage(world, spot), 0)
+  assert.equal(takeForage(world, spot, 1), 0)
+  updateSurfaceMoisture(world, { season: 'spring', weather: 'clear', temperature: 24 }, 20)
+  assert.equal(availableForage(world, spot), 0.8)
 })

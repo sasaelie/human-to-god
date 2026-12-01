@@ -5,6 +5,7 @@ import { EntityIllustrations } from './entityIllustration'
 import { createFreshwaterIllustration } from './freshwaterIllustration'
 import { BurnedGround, drawFire } from './fireIllustration'
 import { drawCraters, drawFallingAsteroids, drawTsunamis } from './disasterIllustration'
+import { GroundWeatherIllustration } from './groundWeatherIllustration'
 import { createLandscapeSymbols } from './landscapeSymbols'
 import { terrainContour } from './terrainContours'
 import { createTerrainIllustration } from './terrainIllustration'
@@ -56,6 +57,7 @@ function ocean(ctx: Ink, bounds: MapBounds, world: World): void {
 
 export class CanvasRenderer {
   private readonly entities = new EntityIllustrations()
+  readonly groundWeather: GroundWeatherIllustration
   private readonly coast: Path2D
   private readonly depths: { path: Path2D; color: string }[]
   private readonly paintTerrain: (ctx: Ink) => void
@@ -75,6 +77,7 @@ export class CanvasRenderer {
   }
 
   constructor(private readonly world: World) {
+    this.groundWeather = new GroundWeatherIllustration(world)
     const paths = new Map<number, Path2D>()
     const contour = (level: number): Path2D => {
       const previous = paths.get(level)
@@ -204,6 +207,7 @@ export class CanvasRenderer {
     ctx.resetTransform()
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
+    this.groundWeather.draw(ctx)
     const active = this.world.tsunamis?.length || this.world.fires?.length || this.world.fallingAsteroids?.length
     const bounds = active ? { left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY } : undefined
     if (bounds && this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)

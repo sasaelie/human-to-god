@@ -17,14 +17,14 @@ import { NavigationGuide } from './components/NavigationGuide'
 import type { GuideSectionId } from './components/guideContent'
 import { TopBar } from './components/TopBar'
 import { worldAgeYears } from './engine/time'
-import type { MapPower, TeachingKind } from './engine/godPowers'
+import { isChargeablePower, type MapPower, type TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import { inspectAnimalBreeding } from './engine/animalSociety'
 import { availableForage } from './engine/forage'
 import { inAnimalHabitat } from './engine/fauna'
-import { climateOf } from './engine/climate'
+import { climateOf, localAirTemperature, snowDepthAt, soilMoistureAt } from './engine/climate'
 import { availableShrubFiber } from './engine/systems/resourceSystem'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
@@ -57,6 +57,13 @@ interface GameProps {
   game: ReturnType<typeof useWorldSession>
 }
 
+function weatherReadings(world: World) {
+  return {
+    moisture: Math.round((world.surfaceMoisture ?? 0) * 100) / 100,
+    maxSnowCm: Math.round(Math.max(0, ...(world.groundClimate?.snowCm ?? [])) * 10) / 10,
+  }
+}
+
 function Game({ simulation, restored, game }: GameProps) {
   const { world, speed } = simulation
   const { catchUp, returnSummary, onFrame } = game
@@ -70,7 +77,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [angelOrigin, setAngelOrigin] = useState<Position | null>(null)
   const [choices, setChoices] = useState(initialChoices)
   const [climate, setClimate] = useState(() => climateOf(world))
-  const [moisture, setMoisture] = useState(world.surfaceMoisture ?? 0)
+  const [groundReadings, setGroundReadings] = useState(() => weatherReadings(world))
   const [ageYears, setAgeYears] = useState(() => worldAgeYears(world.elapsedSeconds))
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
@@ -104,7 +111,8 @@ function Game({ simulation, restored, game }: GameProps) {
     setAgeYears(worldAgeYears(at))
     const next = climateOf(world, at)
     setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
-      previous.temperature === next.temperature && previous.windKph === next.windKph ? previous : next)
+      previous.temperature === next.temperature && previous.windKph === next.windKph &&
+      previous.relativeHumidity === next.relativeHumidity ? previous : next)
     const watching = target.current
     if (!watching) return
     if (watching.kind === 'stats') {
@@ -151,7 +159,10 @@ function Game({ simulation, restored, game }: GameProps) {
           const name = world.humans.find(person => person.id === id)?.name ?? archivedIndividual(world, id)?.label
           if (name) contacts[id] = name
         }
+        const cell = cellAt(world, human)
         setObservation({
+          nearbyClimate: { localDegrees: localAirTemperature(world, cell, next.temperature), snowCm: snowDepthAt(world, cell),
+            moisture: soilMoistureAt(world, cell), airHumidity: next.relativeHumidity },
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
           canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at,
           wordbook: world.wordbook?.slice(), initialTab: watching.initialTab,
@@ -234,7 +245,10 @@ function Game({ simulation, restored, game }: GameProps) {
       lastHUD = time
       refreshCounts()
       refreshSnapshot()
-      if (islandPanel === 'weather') setMoisture(Math.round((world.surfaceMoisture ?? 0) * 100) / 100)
+      if (islandPanel === 'weather') {
+        const readings = weatherReadings(world)
+        setGroundReadings(previous => previous.moisture === readings.moisture && previous.maxSnowCm === readings.maxSnowCm ? previous : readings)
+      }
       if (islandPanel === 'journal') {
         const entries = world.journal ?? []
         setJournalEntries(previous => previous.at(-1) === entries.at(-1) ? previous : entries.slice())
@@ -264,7 +278,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function selectPower(next: MapPower) {
     setAngelOrigin(null)
-    if (next === 'smite' || next === 'asteroid' || next === 'tsunami') {
+    if (isChargeablePower(next)) {
       setChoices(previous => previous.phenomenon === next ? previous : { ...previous, phenomenon: next })
     }
     if (next === 'spawn_human' || next === 'spawn_angel' || next === 'spawn_dread') {
@@ -312,7 +326,7 @@ function Game({ simulation, restored, game }: GameProps) {
     const impact = terrainOnly && hit.treePoint ? hit.treePoint : point
     const placement = { point: impact, radius, targetId, terrainOnly }
     const result = power === 'spawn_angel' && angelOrigin ? game.onPower({ ...placement, power, point: angelOrigin, destination: point }) :
-      power === 'smite' ? game.onPower({ ...placement, power, charge }) :
+      isChargeablePower(power) ? game.onPower({ ...placement, power, charge }) :
       power === 'spawn_tree' ? game.onPower({ ...placement, power, treeSpecies: choices.tree, treeSize: choices.treeSize }) :
       power === 'spawn_prey' ? game.onPower({ ...placement, power, species: choices.prey }) :
       power === 'spawn_predator' ? game.onPower({ ...placement, power, species: choices.predator }) :
@@ -420,7 +434,7 @@ function Game({ simulation, restored, game }: GameProps) {
         }}
         onStats={openStats}
         onJournal={openJournal}
-        onWeather={() => { setMoisture(world.surfaceMoisture ?? 0); setIslandPanel('weather') }}
+        onWeather={() => { setGroundReadings(weatherReadings(world)); setIslandPanel('weather') }}
         onHelp={() => setGuideSection('pouvoirs')}
         onGame={() => setMenuOpen(true)}
         hasSaveError={game.status === 'error'}
@@ -435,7 +449,8 @@ function Game({ simulation, restored, game }: GameProps) {
           selectedId={selectedId}
           inspecting={power === 'inspect'}
           angelOrigin={angelOrigin}
-          lightningMode={power === 'smite' ? choices.lightning : undefined}
+          chargePower={isChargeablePower(power) ? power : undefined}
+          chargeMode={choices.chargeMode}
           showSignals={showSignals}
         />
         <div className="map-vignette" aria-hidden="true" />
@@ -493,7 +508,7 @@ function Game({ simulation, restored, game }: GameProps) {
         </div>
       </footer>
       {islandPanel === 'weather' && (
-        <WeatherSheet climate={climate} moisture={moisture} mode={world.weatherControl ?? 'natural'}
+        <WeatherSheet climate={climate} {...groundReadings} mode={world.weatherControl ?? 'natural'}
           onChange={changeWeather} onClose={() => setIslandPanel(null)} />
       )}
       {islandPanel === 'journal' && (
@@ -514,6 +529,7 @@ function Game({ simulation, restored, game }: GameProps) {
           onSpeak={speak}
           canopyCover={observation.canopyCover}
           objectCover={observation.objectCover}
+          nearbyClimate={observation.nearbyClimate}
           at={observation.at}
           family={observation.family}
           onInspect={inspectIndividual}

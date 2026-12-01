@@ -1,6 +1,6 @@
 import { isFlooded } from './disasterTerrain'
 import type { Human, World } from '../types/simulation'
-import type { WeatherConditions } from './climate'
+import { localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
 import { materialShelterAt } from './materials'
 
@@ -60,27 +60,79 @@ export function coverAt(world: World, x: number, y: number): number {
   return 1 - (1 - canopy) * (1 - shelter)
 }
 
-/** Advance body wetness and return the fraction of normal sleep recovery over this interval. */
-export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): number {
+export const THERMAL_STRAIN_DAMAGE = 55
+
+export interface BodyExposure {
+  restEfficiency: number
+  heat: number
+  cold: number
+  healthLoss: number
+}
+
+// Active fires are sparse. Compute their radiant field once per ground cell per tick.
+const radiantFields = new WeakMap<World, { at: number; fires: World['fires']; heat: Map<number, number> }>()
+
+function radiantHeat(world: World, cell: number): number {
+  const fires = world.fires
+  if (!fires?.length) return 0
+  let field = radiantFields.get(world)
+  if (!field || field.at !== world.elapsedSeconds || field.fires !== fires) {
+    field = { at: world.elapsedSeconds, fires, heat: new Map() }
+    for (const flame of fires) {
+      const fx = flame.cell % world.width, fy = Math.floor(flame.cell / world.width)
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const x = fx + dx, y = fy + dy
+          if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue
+          const index = y * world.width + x
+          const radiant = 27 * flame.intensity / (1 + dx * dx + dy * dy)
+          field.heat.set(index, Math.max(radiant, field.heat.get(index) ?? 0))
+        }
+      }
+    }
+    radiantFields.set(world, field)
+  }
+  return field.heat.get(cell) ?? 0
+}
+
+/** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
+export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): BodyExposure {
   const cover = coverAt(world, human.x, human.y)
   const wind = (climate.windKph ?? 0) * (1 - cover)
   const cell = Math.floor(human.y) * world.width + Math.floor(human.x)
   const tile = world.tiles[cell]
+  const air = localAirTemperature(world, cell, climate.temperature)
+  const humidity = (climate.relativeHumidity ?? (climate.weather === 'clear' ? 50 : 85)) / 100
   const wading = isFlooded(world, cell) || tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
     tile?.freshwater === 'river' || tile?.freshwater === 'lake'
+  const snow = snowDepthAt(world, cell)
   let change: number // Percentage points of body wetness per simulated second.
   if (wading) change = 18
-  else if (climate.weather === 'rain') change = 5 * (1 - cover)
-  else if (climate.weather === 'snow') change = 1.4 * (1 - cover)
-  else change = -(0.8 + 0.12 * Math.max(0, climate.temperature) + 0.055 * wind)
+  else if (climate.weather !== 'clear') change = (air <= SNOW_THRESHOLD_C ? 1.4 : 5) * (1 - cover)
+  else change = -(0.8 + 0.12 * Math.max(0, air) + 0.055 * wind) * (1.45 - humidity)
 
   const before = human.wetness ?? 0
   const after = Math.max(0, Math.min(100, before + change * seconds))
   human.wetness = after
-  if (human.activity !== 'sleeping') return 1
-  // Use the time at either bound as well as the interval spent getting wetter or drier.
-  const transition = Math.min(seconds, Math.abs((after - before) / change))
+  const transition = change ? Math.min(seconds, Math.abs((after - before) / change)) : 0
   const meanWetness = after + (before - after) * 0.5 * (transition / seconds)
-  const cold = Math.max(0, Math.min(1, (16 - climate.temperature) / 22))
-  return 1 - cold * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))
+  const coldAir = Math.max(0, Math.min(1, (16 - air) / 22))
+  const hotAir = Math.max(0, Math.min(1, (air - 18) / 15))
+  const sunlight = climate.weather === 'clear' ? (1 - cover) * (1 + 6 * hotAir) : 0
+  // Wind and a wet body amplify cold loss. Humid heat limits evaporative cooling.
+  const windLoss = Math.min(1, wind / 36) * (5 * coldAir + 2 * hotAir)
+  const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
+  const clothing = human.hide ? 3.5 : 0
+  const work = human.moveDirection && human.activity === 'acting' ? 2 : 0
+  const exchange = air + sunlight + work + clothing + radiantHeat(world, cell) + 5 * humidity * hotAir
+    - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)
+  const target = Math.max(-100, Math.min(100, 4.5 * Math.max(0, exchange - 28) - 3.1 * Math.max(0, 12 - exchange)))
+  const previous = human.thermalLoad ?? 0
+  const decay = Math.exp(-0.15 * seconds)
+  human.thermalLoad = target + (previous - target) * decay
+  const mean = target + (previous - target) * (1 - decay) / (0.15 * seconds)
+  const heat = Math.max(0, mean) / 100, cold = Math.max(0, -mean) / 100
+  const healthLoss = Math.max(0, Math.abs(mean) - THERMAL_STRAIN_DAMAGE) * 0.013 * seconds
+  const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
+  return { restEfficiency, heat, cold, healthLoss }
 }

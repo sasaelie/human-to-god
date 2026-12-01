@@ -1,20 +1,19 @@
 import { ChevronUp, Feather, Ghost, Orbit, Waves, Droplets, PawPrint, Rabbit, ScanEye, Sprout, Trees, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
-import type { MapPower } from '../engine/godPowers'
+import { chargeablePowers, type ChargeablePower, type MapPower } from '../engine/godPowers'
 import { fauna } from '../engine/fauna'
 import { treeSizeNames, treeSpeciesNames } from '../engine/forest'
 import { preySpecies as prey, predatorSpecies as predators, treeSpeciesKinds as trees, treeSizes as sizes,
   type BerryKind, type PredatorSpecies, type PreySpecies, type TreeSize, type TreeSpecies } from '../types/simulation'
-import type { LightningMode } from '../renderer/camera'
+import type { ChargeMode } from '../renderer/camera'
 
-const phenomena = ['smite', 'asteroid', 'tsunami'] as const
 const presences = ['spawn_human', 'spawn_dread', 'spawn_angel'] as const
-const chargeNames = { hold: 'Appui prolongé', half: '50 % · au toucher', full: '100 % · au toucher' } satisfies Record<LightningMode,string>
+const chargeNames = { hold: 'Appui prolongé', half: '50 % · au toucher', full: '100 % · au toucher' } satisfies Record<ChargeMode,string>
 const berries = { berry_safe: 'Baies ambre', berry_toxic: 'Baies pourpres' } satisfies Record<BerryKind, string>
 
 export interface SpawnChoices {
-  phenomenon: typeof phenomena[number]
+  phenomenon: ChargeablePower
   presence: typeof presences[number]
-  lightning: LightningMode
+  chargeMode: ChargeMode
   prey: PreySpecies
   predator: PredatorSpecies
   tree: TreeSpecies
@@ -23,7 +22,7 @@ export interface SpawnChoices {
   flora: 'spawn_food' | 'spawn_tree'
 }
 export const initialChoices: SpawnChoices = {
-  phenomenon: 'smite', presence: 'spawn_human', lightning: 'hold',
+  phenomenon: 'smite', presence: 'spawn_human', chargeMode: 'hold',
   prey: 'rabbit', predator: 'wolf', tree: 'oak', treeSize: 'adult', berry: 'berry_safe', flora: 'spawn_food',
 }
 
@@ -64,7 +63,7 @@ const mainTools = mapPowerTools.filter(tool => !(tool.power === 'spawn_tree' ||
 export function GodDock({ active, choices, onSelect, onChange, placingAngel, onCancelAngel }: GodDockProps) {
   const flora = active === 'spawn_tree' || active === 'spawn_food'
   const animal = active === 'spawn_prey' || active === 'spawn_predator'
-  const phenomenon = phenomena.find(item => item === active)
+  const phenomenon = chargeablePowers.find(item => item === active)
   const presence = presences.find(item => item === active)
   function changeSpecies(value: string) {
     if (active === 'spawn_prey') {
@@ -103,14 +102,14 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
       {(presence || phenomenon) && <div className="spawn-options intervention-options glass" role="group" aria-label="Réglages du pouvoir">
         {phenomenon && <label>Phénomène à provoquer
           <select aria-label="Phénomène à provoquer" value={phenomenon} onChange={event => {
-            const next = phenomena.find(item => item === event.target.value)
+            const next = chargeablePowers.find(item => item === event.target.value)
             if (next) onChange({ ...choices, phenomenon: next }, next)
-          }}>{phenomena.map(power => <option key={power} value={power}>{mapPowerTools.find(tool => tool.power === power)?.label}</option>)}</select>
+          }}>{chargeablePowers.map(power => <option key={power} value={power}>{mapPowerTools.find(tool => tool.power === power)?.label}</option>)}</select>
         </label>}
-        {active === 'smite' && <label>Charge de la foudre
-          <select aria-label="Charge de la foudre" value={choices.lightning} onChange={event => {
+        {phenomenon && <label>Charge du phénomène
+          <select aria-label="Charge du phénomène" value={choices.chargeMode} onChange={event => {
             const next = event.target.value
-            if (next === 'hold' || next === 'half' || next === 'full') onChange({ ...choices, lightning: next }, 'smite')
+            if (next === 'hold' || next === 'half' || next === 'full') onChange({ ...choices, chargeMode: next }, phenomenon)
           }}>{Object.entries(chargeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
         </label>}
         {presence && <label>Présence à placer
@@ -121,9 +120,10 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
         </label>}
         {placingAngel && <button className="cancel-placement" type="button" onClick={onCancelAngel}>Annuler le placement</button>}
         {active !== 'spawn_human' && <p className="intervention-tip" role="status">{
-          active === 'smite' ? (choices.lightning === 'hold' ? 'Maintenez puis relâchez pour frapper. Glissez pour annuler.' : 'Touchez le point à frapper.') :
-          active === 'tsunami' ? 'Touchez la mer pour lancer la vague.' :
-          active === 'asteroid' ? 'Touchez le point d’impact souhaité.' :
+          phenomenon && choices.chargeMode === 'hold' ? (
+            phenomenon === 'tsunami' ? 'Maintenez en mer puis relâchez. Glissez pour annuler.' :
+              'Maintenez sur le point d’impact puis relâchez. Glissez pour annuler.'
+          ) : phenomenon ? (phenomenon === 'tsunami' ? 'Touchez la mer pour lancer la vague.' : 'Touchez le point d’impact.') :
           active === 'spawn_angel' ? (placingAngel ? '2/2 · Désignez la destination du signe.' : '1/2 · Touchez le lieu d’apparition de l’ange.') :
           'Touchez le lieu d’apparition de la silhouette.'
         }</p>}

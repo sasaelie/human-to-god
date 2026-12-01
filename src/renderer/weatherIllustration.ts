@@ -1,14 +1,15 @@
-import type { Climate } from '../engine/climate'
+import { localAirTemperature, SNOW_THRESHOLD_C, type Climate } from '../engine/climate'
+import type { World } from '../types/simulation'
 import type { MapView } from './camera'
 
 /** Project a seeded field of drops through the map camera, drawing in CSS pixels. */
-export function drawWeather(ctx: CanvasRenderingContext2D, view: MapView, weather: Climate['weather'],
-  seed: number, elapsed: number, reducedMotion: boolean): void {
-  if (weather === 'clear') return
-  const rain = weather === 'rain'
-  const time = reducedMotion ? 0 : elapsed
+export function drawWeather(ctx: CanvasRenderingContext2D, view: MapView, climate: Climate,
+  world: World, reducedMotion: boolean): void {
+  if (climate.weather === 'clear') return
+  const rain = climate.weather === 'rain'
+  const time = reducedMotion ? 0 : world.elapsedSeconds
   // Fade between two world-space densities as the camera zooms. Even a desktop
-  // overview needs only a few hundred marks, batched into at most two paths.
+  // overview needs only a few hundred marks, batched by precipitation type and density.
   const spacing = Math.max(50, Math.sqrt(view.width * view.height / 220))
   const octave = Math.log2(spacing / view.scale)
   const level = Math.floor(octave)
@@ -31,30 +32,36 @@ export function drawWeather(ctx: CanvasRenderingContext2D, view: MapView, weathe
     const maxCol = Math.ceil((view.width - shiftX) / cell)
     const minRow = Math.floor(-shiftY / cell) - 1
     const maxRow = Math.ceil((view.height - shiftY) / cell)
-    ctx.globalAlpha = opacity * (rain ? 0.52 : 0.80)
-    ctx.beginPath()
+    const rainfall = new Path2D()
+    const snowfall = new Path2D()
     for (let row = minRow; row <= maxRow; row++) {
       for (let col = minCol; col <= maxCol; col++) {
-        let bits = seed ^ Math.imul(row, 668265263) ^ Math.imul(col, 374761393) ^ Math.imul(level + layer, 0x9e3779b1)
+        let bits = world.seed ^ Math.imul(row, 668265263) ^ Math.imul(col, 374761393) ^ Math.imul(level + layer, 0x9e3779b1)
         bits = Math.imul(bits ^ (bits >>> 13), 1274126177)
         bits ^= bits >>> 16
         let x = shiftX + (col + (bits & 1023) / 1024) * cell
         const y = shiftY + (row + ((bits >>> 10) & 1023) / 1024) * cell
         const size = ((bits >>> 20) & 255) / 255
-        if (rain) {
+        const wx = Math.floor((x - view.offsetX) / view.scale)
+        const wy = Math.floor((y - view.offsetY) / view.scale)
+        const inWorld = wx >= 0 && wy >= 0 && wx < world.width && wy < world.height
+        const localRain = rain && (!inWorld || localAirTemperature(world, wy * world.width + wx, climate.temperature) > SNOW_THRESHOLD_C)
+        if (localRain) {
           const length = 4.5 + 6 * size
-          ctx.moveTo(x, y)
-          ctx.lineTo(x - length * 0.29, y + length)
+          rainfall.moveTo(x, y)
+          rainfall.lineTo(x - length * 0.29, y + length)
         } else {
           const radius = 0.8 + size * 1.05
           x += 2.8 * Math.sin(time * 0.54 + (bits >>> 24))
-          ctx.moveTo(x + radius, y)
-          ctx.arc(x, y, radius, 0, Math.PI * 2)
+          snowfall.moveTo(x + radius, y)
+          snowfall.arc(x, y, radius, 0, Math.PI * 2)
         }
       }
     }
-    if (rain) ctx.stroke()
-    else ctx.fill()
+    ctx.globalAlpha = opacity * 0.52
+    ctx.stroke(rainfall)
+    ctx.globalAlpha = opacity * 0.80
+    ctx.fill(snowfall)
   }
   ctx.restore()
 }

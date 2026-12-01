@@ -33,6 +33,7 @@
 .obs-equipment dt { font-weight: 500; font-size: .83rem; }
 .obs-equipment dd { color: var(--obs-muted); font-size: .79rem; }
 .obs-equipment dt svg { color: #d4b87b; }
+.weather-extremes { color: #e8c78f; font-size: .79rem; margin: 3px 0 0; }
 .island-weather-readings { display: grid; flex: none; gap: 6px; padding: 10px 20px; margin: 0; color: var(--obs-muted); border-bottom: 1px solid var(--obs-edge); }
 .island-weather-readings > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .island-weather-readings dt { display: flex; align-items: center; gap: 6px; font-size: .82rem; }
@@ -108,6 +109,8 @@
 .family-relations button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; text-align: left; border-bottom: 1px solid var(--obs-edge); }
 .family-relations button small { margin-left: auto; color: var(--obs-muted); }
 .family-relations button svg { flex: none; color: var(--obs-cyan); }
+.obs-thermal dd { font-family: var(--mono); }
+.obs-thermal dl div { padding-block: 3px; }
 .natural-details dl { margin: 6px 0 9px; }
 .natural-details dl div { display: flex; justify-content: space-between; gap: 8px; }
 .natural-details dd { margin: 0; color: var(--obs-cyan); }
@@ -119,6 +122,7 @@
 .obs-knowledge { width: 100%; border-collapse: collapse; text-align: left; font-size: .82rem; }
 .obs-knowledge thead th { color: var(--obs-muted); font-size: .70rem; font-weight: 500; padding: 4px 0 7px; }
 .obs-knowledge tbody th { font-weight: 400; }
+.obs-knowledge tbody th small { display: block; margin: 3px 4px 3px 25px; color: var(--obs-muted); font: .71rem/1.35 Inter, sans-serif; }
 .obs-knowledge tbody th span { display: flex; align-items: center; gap: 9px; }
 .obs-knowledge tbody tr + tr, .obs-places li + li, .obs-holders > div + div { border-top: 1px solid #bfd0bf13; }
 .obs-knowledge tbody tr:last-child { border-color: var(--obs-edge); }

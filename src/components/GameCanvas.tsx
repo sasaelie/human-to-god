@@ -2,10 +2,11 @@ import {
   forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef,
 } from 'react'
 import type { IslandId, Position, World, WorldEvent } from '../types/simulation'
+import type { ChargeablePower } from '../engine/godPowers'
 import { climateOf, type Climate } from '../engine/climate'
 import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
-import { bindCamera, Camera, lightningCharge, type LightningMode, type LightningPress, type MapBounds, type MapView } from '../renderer/camera'
+import { bindCamera, Camera, chargeAt, type ChargeMode, type ChargePress, type MapBounds, type MapView } from '../renderer/camera'
 import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
 import { drawKeyboardTarget, drawSelection, isDivineEffect, MapEffects } from '../renderer/mapEffects'
 import { drawApparitions, pickApparition } from '../renderer/apparitionIllustration'
@@ -31,7 +32,8 @@ interface GameCanvasProps {
   layers: MapLayers
   selectedId?: string
   showSignals: boolean
-  lightningMode?: LightningMode
+  chargePower?: ChargeablePower
+  chargeMode: ChargeMode
   angelOrigin?: Position | null
   inspecting: boolean
   onZoomChange?: (percent: number) => void
@@ -61,7 +63,7 @@ function mapLayout(world: World) {
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { world, layers, selectedId, showSignals, inspecting, lightningMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
+  { world, layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const meter = useRef<HTMLDivElement>(null)
@@ -69,15 +71,15 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
   const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
-  const current = useRef({ layers, selectedId, showSignals, inspecting, lightningMode, angelOrigin, onZoomChange, onViewChange, onTap })
+  const current = useRef({ layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
 
   useLayoutEffect(() => {
-    current.current = { layers, selectedId, showSignals, inspecting, lightningMode, angelOrigin, onZoomChange, onViewChange, onTap }
-  }, [layers, selectedId, showSignals, inspecting, lightningMode, angelOrigin, onZoomChange, onViewChange, onTap])
+    current.current = { layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }
+  }, [layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap])
 
   useLayoutEffect(() => { invalidate.current?.() }, [layers, selectedId, showSignals, angelOrigin])
-  useLayoutEffect(() => { cancelInput.current?.() }, [lightningMode])
+  useLayoutEffect(() => { cancelInput.current?.() }, [chargePower, chargeMode])
 
   useImperativeHandle(ref, () => ({
     focusMap: () => canvasRef.current?.focus({ preventScroll: true }),
@@ -109,16 +111,16 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let hadDisaster = false
     let previewFrame = 0
 
-    function preview(press?: LightningPress) {
+    function preview(press?: ChargePress) {
       window.cancelAnimationFrame(previewFrame)
       const element = meter.current
       if (!element) return
       element.hidden = !press
       if (!press) return
-      element.style.left = press.point.x + 'px'
-      element.style.top = press.point.y + 'px'
+      element.style.left = `clamp(28px, ${press.point.x}px, calc(100% - 28px))`
+      element.style.top = `max(38px, ${press.point.y}px)`
       const draw = (now: number) => {
-        const value = lightningCharge(press, now)
+        const value = chargeAt(press, now)
         const percent = String(Math.round(value * 100))
         if (element.getAttribute('aria-valuenow') !== percent) {
           element.setAttribute('aria-valuenow', percent)
@@ -148,11 +150,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       drawnForestVersion = forestRevision(world)
       hadFire = !!world.fires?.length
       hadDisaster = !!(world.tsunamis?.length || world.fallingAsteroids?.length)
-      lastWeather = climateOf(world).weather
+      const climate = climateOf(world)
+      lastWeather = climate.weather
       if (lastWeather !== 'clear') {
         ctx.save()
         ctx.setTransform(ratioX, 0, 0, ratioY, 0, 0)
-        drawWeather(ctx, view, lastWeather, world.seed, world.elapsedSeconds, motionPreference.matches)
+        drawWeather(ctx, view, climate, world, motionPreference.matches)
         ctx.restore()
       }
       if (layers.entities && selectedId) {
@@ -238,7 +241,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
           return
         }
         const { weather } = climateOf(world)
-        if (weather !== lastWeather || (weather !== 'clear' && !motionPreference.matches)) schedule()
+        if (renderer?.groundWeather.needsRedraw() || weather !== lastWeather || (weather !== 'clear' && !motionPreference.matches)) schedule()
       },
       showEvent(event) {
         if (!isDivineEffect(event.kind) && !(current.current.showSignals && current.current.layers.entities)) return
@@ -275,7 +278,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         hit.apparitionId = pickApparition(world, point, scale, !!(foreground || hit.treeId))
       }
       current.current.onTap?.(point, radius, hit, charge)
-    }, { mode: () => current.current.lightningMode, preview })
+    }, { mode: () => current.current.chargePower && current.current.chargeMode, preview })
     cancelInput.current = binding.cancel
     window.addEventListener('resize', resize)
     motionPreference.addEventListener('change', schedule)
@@ -301,13 +304,13 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         ref={canvasRef}
         className="terrain-canvas"
         tabIndex={0}
-        aria-label="Carte de l’archipel. Déplacez la vue avec les flèches et ajustez le viseur avec Maj et les flèches. Entrée utilise le pouvoir choisi au centre. Pour charger la foudre, maintenez Espace puis relâchez. Échap annule. Plus et moins règlent le zoom. Début recentre la carte."
+        aria-label="Carte de l’archipel. Déplacez la vue avec les flèches et ajustez le viseur avec Maj et les flèches. Entrée utilise le pouvoir choisi au centre. Pour charger la foudre, un astéroïde ou un tsunami, maintenez Espace puis relâchez. Échap annule. Plus et moins règlent le zoom. Début recentre la carte."
         style={{ display: 'block', width: '100%', height: '100%', touchAction: 'none', backgroundColor: '#1B3B4B' }}
       >
         L’archipel comprend l’île d’Auréa et deux îlots voisins.
       </canvas>
-      <div ref={meter} hidden role="progressbar" aria-label="Charge de la foudre en cours"
-        aria-valuemin={0} aria-valuemax={100} className="lightning-meter" />
+      <div ref={meter} hidden role="progressbar" aria-label="Charge du phénomène en cours"
+        aria-valuemin={0} aria-valuemax={100} className="charge-meter" />
       <div className="island-names" style={{ display: layers.labels ? 'block' : 'none', pointerEvents: 'none' }}>
         {layout.labels.map((label) => (
           <span

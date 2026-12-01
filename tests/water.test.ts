@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { climateAt, SEASON_SECONDS } from '../src/engine/climate'
+import { nearbyDrinkSites } from '../src/engine/hydrology'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
@@ -120,4 +121,18 @@ test('un témoin transmet un lieu où boire et son savoir sur la mer à un autre
   const opinion = student.waterKnowledge?.salt_water
   assert.ok(opinion && opinion.value < 0 && opinion.confidence > 0)
   assert.ok(opinion.confidence < (human.waterKnowledge?.salt_water.confidence ?? 0))
+})
+
+test('les fronts salins superposés conservent le même point visible en cas d’égalité et le perdent au retrait', () => {
+  const { world, human } = waterTrial()
+  world.tiles = world.tiles.map(() => ({ biome: 'grass', elevation: 0.1, island: 'main' }))
+  const left = 7 * world.width + 6, right = left + 2
+  const wave = { x: 7.5, y: 7.5, charge: 1, startedAt: 0, step: 1, visited: [left, right] }
+  world.tsunamis = [{ ...wave, front: [right, left] }, { ...wave, front: [left] }]
+  const nearest = () => nearbyDrinkSites(world, human, 2)
+  assert.deepEqual(nearest(), [{ kind: 'salt_water', x: 8.5, y: 7.5 }])
+  world.tsunamis[0].front = [left]
+  assert.deepEqual(nearest(), [{ kind: 'salt_water', x: 6.5, y: 7.5 }])
+  delete world.tsunamis
+  assert.deepEqual(nearest(), [])
 })

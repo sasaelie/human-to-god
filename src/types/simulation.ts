@@ -58,9 +58,18 @@ export function isAnimalSpecies(value: unknown): value is AnimalSpecies {
 export type KnowledgeKind = BerryKind | AnimalKind | 'human'
 export type PracticalKind = 'rest' | 'basket' | 'barkGuard' | 'hide'
 
+export const measuredKnowledgeFields = ['hungerRelief', 'thirstRelief', 'energyRelief', 'healthRelief', 'fluency'] as const
+
 export interface Knowledge {
   value: number
   confidence: number
+  /** Relative relief measured in firsthand trials, or reported in testimony. Older saves only store value. */
+  hungerRelief?: number
+  thirstRelief?: number
+  energyRelief?: number
+  healthRelief?: number
+  /** Success at producing a tool is independent of its later usefulness. */
+  fluency?: number
 }
 
 export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person'
@@ -81,8 +90,12 @@ export interface HumanLanguage {
 }
 
 export interface SpatialMemory extends Position {
-  kind: 'food' | 'danger' | 'water'
+  kind: 'food' | 'danger' | 'water' | 'coldRelief' | 'coldStress' | 'heatRelief' | 'heatStress'
   timestamp: number
+  /** Air temperature felt at this location when thermal evidence was formed. */
+  observedAir?: number
+  /** Learned reliability for a bodily change. Strength also incorporates forgetting over time. */
+  thermalConfidence?: number
   strength: number
 }
 
@@ -100,6 +113,10 @@ export interface Human extends Entity {
   thirst?: number
   /** Moisture on the body from 0 (dry) to 100 (soaked); missing in older worlds. */
   wetness?: number
+  /** A game index of body strain, from severe cold (-100) through comfort (0) to severe heat (+100). */
+  thermalLoad?: number
+  /** Last bodily sensation used to compare successive decision intervals. */
+  previousThermalLoad?: number
   waterKnowledge?: Record<WaterKind, Knowledge>
   energy: number
   dna: DNA
@@ -300,7 +317,15 @@ export interface TsunamiWave extends FallingAsteroid {
   visited: number[]
 }
 
+export interface WaveGroundCell {
+  cell: number
+  soilMoisture: number
+  snowCm: number
+}
+
 export interface World {
+  /** Local departures from background climate after seawater crosses dry land. */
+  waveGround?: { cells: WaveGroundCell[]; elapsed: number }
   apparitions?: DivineApparition[]
   nextApparitionId?: number
   fallingAsteroids?: FallingAsteroid[]
@@ -325,6 +350,8 @@ export interface World {
   forestStress?: { fromId: string; toId: string; at: number }[]
   familyArchive?: FamilyRecord[]
   weatherControl?: WeatherControl
+  /** Compressed climatic zones: three altitude bands each in open terrain and forest. */
+  groundClimate?: { snowCm: number[]; soilMoisture: number[] }
   /** Mean surface wetness, from dry (0) to saturated (1). */
   surfaceMoisture?: number
   fires?: FireCell[]

@@ -149,6 +149,22 @@ function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | '
   if (animal.signal) return 'signal'
 }
 
+/** On a calm roaming interval an adult can detect a receptive conspecific within the same local range as its calls. */
+export function courtshipHeading(world: World, animal: Animal, island: IslandId, peers: readonly Animal[]): number | undefined {
+  if (personalBarrier(animal)) return
+  let nearest: Animal | undefined
+  let best = lifeHistory[animal.species].signalRange ** 2
+  for (const peer of peers) {
+    if (peer === animal || peer.species !== animal.species || related(animal, peer) || personalBarrier(peer)) continue
+    const square = (peer.x - animal.x) ** 2 + (peer.y - animal.y) ** 2
+    if (square > best || !crossesLand(world, animal, peer, island)) continue
+    if (square <= pairRange ** 2) return
+    nearest = peer
+    best = square
+  }
+  if (nearest) return Math.atan2(nearest.y - animal.y, nearest.x - animal.x)
+}
+
 function capacityFor(world: World, island: IslandId, species: Species, count: Record<Species, number>) {
   const limits = lifeHistory[species]
   const habitat = 2 + Math.floor(habitatArea(world, species, island) / limits.habitatPerAnimal)

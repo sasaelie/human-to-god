@@ -182,6 +182,24 @@ function indexFor(world: World): WaterIndex {
   return index
 }
 
+// The wave replaces its front on every advance. Index only the dry-land cells reached by that front.
+const waveDrinkSites = new WeakMap<number[], Map<number, number[]>>()
+
+function waveBins(world: World, front: number[], cols: number): Map<number, number[]> {
+  const known = waveDrinkSites.get(front)
+  if (known) return known
+  const bins = new Map<number, number[]>()
+  for (const cell of front) {
+    if (ocean(world.tiles[cell])) continue
+    const key = binAt(cols, cell % world.width, Math.floor(cell / world.width))
+    const local = bins.get(key)
+    if (local) local.push(cell)
+    else bins.set(key, [cell])
+  }
+  waveDrinkSites.set(front, bins)
+  return bins
+}
+
 /** Each result locates an actual water tile. Impassable water is observed from its near bank. */
 export function nearbyDrinkSites(world: World, position: Position, radius: number): DrinkSite[] {
   if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
@@ -218,11 +236,21 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
   }
   // Saline inundation temporarily masks springs and makes flooded low ground a water site.
   if (world.tsunamis?.length) {
-    for (let y = Math.max(0, Math.floor(position.y - radius)); y <= Math.min(world.height - 1, Math.floor(position.y + radius)); y++) {
-      for (let x = Math.max(0, Math.floor(position.x - radius)); x <= Math.min(world.width - 1, Math.floor(position.x + radius)); x++) {
-        const cell = y * world.width + x
-        if (!ocean(world.tiles[cell]) && isFlooded(world, cell)) consider({ kind: 'salt_water', x: x + 0.5, y: y + 0.5 })
+    const candidates: number[] = []
+    for (const wave of world.tsunamis) {
+      const bins = waveBins(world, wave.front, index.cols)
+      for (let by = minY; by <= maxY; by++) {
+        for (let bx = minX; bx <= maxX; bx++) {
+          const local = bins.get(by * index.cols + bx)
+          if (local) candidates.push(...local)
+        }
       }
+    }
+    // Preserve row-major tie order when different fronts or bins reach equally near sites.
+    candidates.sort((a, b) => a - b)
+    for (let i = 0; i < candidates.length; i++) {
+      const cell = candidates[i]
+      if (cell !== candidates[i - 1]) consider({ kind: 'salt_water', x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 })
     }
   }
   const sites: DrinkSite[] = []

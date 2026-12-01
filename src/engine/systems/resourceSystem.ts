@@ -1,5 +1,5 @@
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
-import { climateOf, SEASON_SECONDS } from '../climate'
+import { climateOf, SEASON_SECONDS, supportsFiberGrowth, type Climate } from '../climate'
 import { RESOURCES } from '../constants'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
@@ -148,18 +148,17 @@ function pollinate(world: World, at: number): void {
 }
 
 function grow(world: World, dt: number, at: number): void {
-  let fiberGrowth: number | undefined
+  let climate: Climate | undefined
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const bush = world.resources[i]
     if (bush.fiberReserveKg !== undefined && bush.fiberReserveKg < SHRUB_FIBER_CAPACITY_KG &&
         plantGrowth(bush, at) >= 1 && soil(world, Math.floor(bush.y) * world.width + Math.floor(bush.x))) {
-      if (fiberGrowth === undefined) {
-        const climate = climateOf(world, at)
-        const growing = (climate.season === 'spring' || climate.season === 'summer') && climate.temperature > 5 &&
-          (climate.weather === 'rain' || (world.surfaceMoisture ?? 0) > 0.2)
-        fiberGrowth = growing ? dt * SHRUB_FIBER_CAPACITY_KG / SEASON_SECONDS : 0
+      climate ??= climateOf(world, at)
+      const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
+      if (supportsFiberGrowth(world, cell, climate)) {
+        const gain = dt * SHRUB_FIBER_CAPACITY_KG / SEASON_SECONDS
+        bush.fiberReserveKg = Math.min(SHRUB_FIBER_CAPACITY_KG, bush.fiberReserveKg + gain)
       }
-      bush.fiberReserveKg = Math.min(SHRUB_FIBER_CAPACITY_KG, bush.fiberReserveKg + fiberGrowth)
     }
     if (bush.regrowthRemaining > 0) bush.regrowthRemaining = remainingSeconds(bush.regrowthRemaining, dt)
     if (bush.germinatesAt === undefined || at + 1e-8 < bush.germinatesAt ||

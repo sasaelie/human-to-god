@@ -1,6 +1,6 @@
 import type { NeuralContext, NeuralEpisode, NeuralKind, NeuralMemory } from '../../types/neural'
 import type { Position } from '../../types/simulation'
-import { PHYSIOLOGY } from '../constants'
+import { survivalReward } from './survivalReward'
 import type { Experience } from './AgentBrain'
 import { materialGestures } from '../../types/materialPractice'
 
@@ -11,7 +11,8 @@ const inputs = 6, hidden = 8
 const inputStride = inputs + 1, outputStride = hidden + 1 // The last weight of each row is its bias.
 const initialKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human', 'fresh_water', 'salt_water',
   'basket', 'barkGuard', 'hide', 'rest'] as const satisfies readonly NeuralKind[]
-const kinds: readonly NeuralKind[] = [...initialKinds, ...materialGestures]
+const materialKinds: readonly NeuralKind[] = [...initialKinds, ...materialGestures]
+const kinds: readonly NeuralKind[] = [...materialKinds, 'coldExposure', 'heatExposure']
 const weightLimit = 4
 const clamp = (x: number, limit = 1): number => Math.max(-limit, Math.min(limit, x))
 
@@ -68,18 +69,6 @@ function updateWeights(memory: NeuralMemory, sample: NeuralEpisode, rate: number
     memory.inputWeights[start + inputs] = clamp(memory.inputWeights[start + inputs] + hiddenStep, weightLimit)
   }
   memory.outputWeights[row + hidden] = clamp(memory.outputWeights[row + hidden] + step, weightLimit)
-}
-
-function outcome(experience: Experience): number {
-  // Targets are measured changes. The identity of a resource or an animal never sets its reward.
-  if ('capacityGained' in experience) return clamp(experience.capacityGained + experience.deltaEnergy / 50)
-  if (experience.action === 'intercept') return experience.intercepted
-  if (experience.action === 'rest') return clamp(experience.deltaEnergy / PHYSIOLOGY.sleepEnergyPerSecond)
-  // For a gesture the target describes a perceptible effect, discounted by real effort.
-  // The policy weighs that prediction with curiosity rather than treating it as nourishment or health.
-  if (experience.action === 'manipulate') return clamp(Number(experience.changed) + experience.deltaEnergy / 20)
-  const hydration = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
-  return clamp(experience.deltaHealth / 30 - experience.deltaHunger / 60 + hydration)
 }
 
 function distanceSquared(input: readonly number[], context: NeuralContext): number {
@@ -153,7 +142,7 @@ function insertEpisode(list: NeuralEpisode[], sample: NeuralEpisode, limit: numb
 
 export function trainNeuralMemory(previous: NeuralMemory | undefined, context: NeuralContext, experience: Experience): NeuralMemory {
   const memory = previous ? cloneNeuralMemory(previous) : emptyMemory()
-  const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: outcome(experience),
+  const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: survivalReward(experience),
     position: { x: experience.position.x, y: experience.position.y } }
   if (!isNeuralContext(context) || !Number.isFinite(sample.reward)) return memory
   while (memory.outputWeights.length < kinds.length * outputStride) memory.outputWeights.push(0)
@@ -225,7 +214,7 @@ export function isNeuralMemory(value: unknown, at = Infinity, inside?: (point: P
   return record(value) && value.version === 1 && between(value.learned, 0, Number.MAX_SAFE_INTEGER) &&
     Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at, inside) &&
     episodes(value.retained, Math.min(mediumLimit, value.learned), at, inside) && weights(value.inputWeights, hidden * inputStride) &&
-    (weights(value.outputWeights, kinds.length * outputStride) || (weights(value.outputWeights, initialKinds.length * outputStride) &&
-      [...value.recent as NeuralEpisode[], ...value.retained as NeuralEpisode[]].every(sample =>
-        initialKinds.some(kind => kind === sample.kind))))
+    (weights(value.outputWeights, kinds.length * outputStride) || [initialKinds, materialKinds].some(legacy =>
+      weights(value.outputWeights, legacy.length * outputStride) &&
+      [...value.recent as NeuralEpisode[], ...value.retained as NeuralEpisode[]].every(sample => legacy.some(kind => kind === sample.kind))))
 }

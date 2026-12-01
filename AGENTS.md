@@ -6,6 +6,8 @@ Lorsqu’une demande risque d’imposer à un humain une conclusion ou une strat
 
 Une révélation divine est un choix explicite du joueur. Conserver la distinction entre un savoir reçu et une conséquence vécue, y compris dans le journal et l’apprentissage neuronal.
 
+La survie donne un sens aux expériences. Pour une nouvelle action ou un nouveau phénomène, identifier ce que l’habitant peut réellement percevoir, quelle jauge change, au bout de combien de temps et dans quelles conditions. Un geste agréable à un humain transi peut être pénible à un autre qui a déjà chaud. Mesurer les effets sur le corps, laisser l’habitant essayer, puis vérifier sur des parties jouées que son expérience peut changer un choix ultérieur. La pensée affichée doit correspondre à la décision prise et aux souvenirs accessibles à cet individu.
+
 ## Cohérence de la simulation
 
 Quand le joueur signale une incohérence, retiens le principe qui la révèle et applique-le aux mécaniques voisines. Un os retiré d’un squelette, une branche tombée ou une pierre ramassée suivent les mêmes règles de position, de transport et de dépôt. Pars des propriétés des objets et des gestes possibles pour déterminer les effets d’une combinaison. Les humains peuvent en découvrir les usages par leurs essais.

@@ -4,6 +4,7 @@ import type { World, WorldEvent } from '../src/types/simulation'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { ASTEROID_FALL_SECONDS, cellAt, isFlooded, terrainElevationAt, WAVE_STEP_SECONDS } from '../src/engine/disasterTerrain'
+import { fuelWetnessAt, snowDepthAt, soilMoistureAt, updateSurfaceMoisture } from '../src/engine/climate'
 import { updateDisasters } from '../src/engine/disasters'
 import { nearbyDrinkSites } from '../src/engine/hydrology'
 import { takeForage } from '../src/engine/forage'
@@ -140,4 +141,63 @@ test('la charge étend les conséquences de la foudre sans affecter une victime 
     assert.equal(world.animals[1].health, undefined)
     assert.equal(result.event?.charge ?? 0, charge)
   }
+})
+
+test('charger l’astéroïde élargit et approfondit le cratère au même lieu', () => {
+  const craters = [0, 0.5, 1].map(charge => {
+    const world = shore(), engine = new SimulationEngine(world, still)
+    assert.ok(engine.usePower({ power: 'asteroid', point: upland, radius: 0, charge }).ok)
+    step(world, ASTEROID_FALL_SECONDS)
+    const crater = world.craters?.[0]
+    assert.ok(crater)
+    return crater
+  })
+  for (const [i, crater] of craters.entries()) {
+    if (i === 0) continue
+    assert.ok(crater.radius > craters[i - 1].radius)
+    assert.ok(crater.depth > craters[i - 1].depth)
+  }
+})
+
+test('selon la charge, le même tsunami franchit des terrasses côtières de plus en plus hautes', () => {
+  for (const [charge, limit] of [[0, 2], [0.5, 3], [1, 4]]) {
+    const world = shore(), engine = new SimulationEngine(world, still)
+    for (const [index, tile] of world.tiles.entries()) {
+      const x = index % world.width
+      if (x >= 2) tile.elevation = [0.05, 0.25, 0.5][x - 2] ?? 0.8
+    }
+    assert.ok(engine.usePower({ power: 'tsunami', point: sea, radius: 0, charge }).ok)
+    const wave = world.tsunamis?.[0]
+    assert.ok(wave)
+    step(world, 20)
+    assert.equal(Math.max(...wave.visited.map(index => index % world.width)), limit)
+  }
+})
+
+
+test('après le retrait, seule la terre atteinte reste mouillée et sa neige doit retomber', () => {
+  const world = shore(), engine = new SimulationEngine(world, still)
+  const flooded = cellAt(world, coast), sheltered = cellAt(world, upland)
+  const cold = { season: 'winter', weather: 'snow', temperature: -5, relativeHumidity: 90 } as const
+  const clear = { season: 'winter', weather: 'clear', temperature: -5, relativeHumidity: 50 } as const
+  const hot = { season: 'summer', weather: 'clear', temperature: 38, relativeHumidity: 20, windKph: 20 } as const
+  updateSurfaceMoisture(world, cold, 4)
+  const before = snowDepthAt(world, sheltered)
+  assert.ok(before > 4)
+  assert.ok(engine.usePower({ power: 'tsunami', point: sea, radius: 0, charge: 1 }).ok)
+  step(world, 12)
+  assert.equal(isFlooded(world, flooded), false)
+  assert.equal(snowDepthAt(world, flooded), 0)
+  assert.equal(snowDepthAt(world, sheltered), before)
+  assert.equal(soilMoistureAt(world, flooded), 1)
+  assert.equal(soilMoistureAt(world, sheltered), 0)
+  assert.equal(fuelWetnessAt(world, flooded), 1)
+  updateSurfaceMoisture(world, clear, 1)
+  assert.equal(snowDepthAt(world, flooded), 0)
+  updateSurfaceMoisture(world, cold, 1)
+  assert.ok(snowDepthAt(world, flooded) > 0 && snowDepthAt(world, flooded) < snowDepthAt(world, sheltered))
+  for (let second = 0; second < 50; second++) updateSurfaceMoisture(world, hot, 1)
+  assert.equal(snowDepthAt(world, flooded), 0)
+  assert.equal(soilMoistureAt(world, flooded), 0)
+  assert.equal(fuelWetnessAt(world, flooded), 0)
 })

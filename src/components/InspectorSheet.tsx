@@ -7,7 +7,7 @@ import {
 import {
   Activity, Check, Cherry, ChevronLeft, Droplet, Droplets, Eye, Feather, Fingerprint,
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
-  Shield, ShoppingBasket, Sparkles, Sprout, TreeDeciduous, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
+  Shield, ShoppingBasket, Snowflake, Sparkles, Sprout, Sun, Thermometer, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
@@ -16,6 +16,7 @@ import { gestureLabels } from '../engine/brain/materialLearning'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
 import type { MaterialAction } from '../types/materials'
 import type { NeuralKind } from '../types/neural'
+import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { formatWorldYear, worldAgeYears } from '../engine/time'
@@ -73,6 +74,10 @@ export const waterTopics = [
   { key: 'salt_water', ...describeTopic('salt_water') },
 ] as const
 const memoryTopics = {
+  coldRelief: { name: 'Froid atténué', icon: Snowflake, colour: '#a9dbde' },
+  coldStress: { name: 'Froid accentué', icon: Snowflake, colour: '#99bde2' },
+  heatRelief: { name: 'Chaleur atténuée', icon: Sun, colour: '#ecce85' },
+  heatStress: { name: 'Chaleur accentuée', icon: Sun, colour: '#e5a078' },
   food: { name: 'Nourriture', icon: Sprout, colour: '#a8c99b' },
   danger: { name: 'Danger', icon: Shield, colour: '#e9a08d' },
   water: { name: 'Point d’eau', icon: Droplet, colour: '#8bdfcd' },
@@ -161,13 +166,22 @@ function Vitals({ human }: { human: Human }) {
   )
 }
 
+const experiencedBenefits = [
+  ['hungerRelief', 'faim apaisée'], ['thirstRelief', 'soif apaisée'],
+  ['energyRelief', 'énergie retrouvée'], ['healthRelief', 'santé améliorée'],
+] as const
+
 function KnowledgeRow({ name, icon: Icon, colour, entry }: {
   name: string; icon: LucideIcon; colour: string; entry: Knowledge
 }) {
   const score = Math.abs(entry.value) < 0.005 ? 0 : entry.value
+  const benefits = experiencedBenefits.filter(([key]) => (entry[key] ?? 0) >= 0.01).map(([, label]) => label)
   return (
     <tr>
-      <th scope="row"><span><Icon size={16} color={colour} aria-hidden="true" />{name}</span></th>
+      <th scope="row"><span><Icon size={16} color={colour} aria-hidden="true" />{name}</span>
+        {benefits.length > 0 && <small>Effets associés · {benefits.join(', ')}</small>}
+        {entry.fluency !== undefined && <small>Maîtrise du geste · {percent(entry.fluency)}</small>}
+      </th>
       <td className={score > 0 ? 'obs-positive' : score < 0 ? 'obs-negative' : ''}>
         {score > 0 ? '+' : ''}{decimal.format(score)}
       </td>
@@ -252,6 +266,14 @@ function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
   return Object.hasOwn(gestureLabels, kind)
 }
 
+function experienceLabel(kind: NeuralKind) {
+  if (isGesture(kind)) return gestureLabels[kind]
+  if (kind === 'coldExposure') return 'Exposition au froid'
+  if (kind === 'heatExposure') return 'Exposition à la chaleur'
+  if (kind === 'human') return knowledgeTopics.human.name
+  return teachingCatalog[kind].name
+}
+
 const responseLabels = {
   noticed: 'A remarqué le signe.', followed: 'A choisi de vérifier le lieu.', declined: 'A préféré poursuivre son activité.',
   helped: 'A éprouvé un effet favorable sur place.', hurt: 'A éprouvé un effet défavorable sur place.', neutral: 'A essayé sans ressentir de changement.',
@@ -276,7 +298,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           </div>)}
         </dl>
         {latest && <p className="obs-memory-example"><strong>Dernière observation disponible</strong>
-          {isGesture(latest.kind) ? gestureLabels[latest.kind] : latest.kind === 'human' ? knowledgeTopics.human.name : teachingCatalog[latest.kind].name}
+          {experienceLabel(latest.kind)}
           {' · '}{latest.reward > 0 ? 'effet favorable' : latest.reward < 0 ? 'effet défavorable' : 'effet neutre'}
           {latest.position && <> · x {coordinate.format(latest.position.x)}, y {coordinate.format(latest.position.y)}</>}
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
@@ -320,7 +342,37 @@ function Journal({ logs }: { logs: string[] }) {
     <li key={`${index}-${text}`}>{text}</li>)}</ol>
 }
 
-const tabs = ['Savoirs', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
+interface NearbyClimate {
+  localDegrees: number
+  airHumidity: number
+  moisture: number
+  snowCm: number
+}
+
+function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
+  human: Human; nearbyClimate: NearbyClimate; canopyCover: number; objectCover: number
+}) {
+  const load = human.thermalLoad ?? 0
+  const magnitude = Math.abs(load)
+  const consequence = Math.round(magnitude) === 0 ? 'Son corps est à l’équilibre.' :
+    load < 0 ? 'Le froid augmente sa faim et le coût de ses efforts.' : 'La chaleur augmente ses besoins en eau.'
+  return <section className="natural-details obs-thermal">
+    <h3>Ce que ressent {human.name}</h3>
+    <p>{consequence} {magnitude > THERMAL_STRAIN_DAMAGE && 'Cette exposition menace sa santé.'}</p>
+    <dl><div><dt>Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div></dl>
+    <h3>À cet endroit</h3>
+    <dl>
+      <div><dt>Température de l’air</dt><dd>{coordinate.format(nearbyClimate.localDegrees)} °C</dd></div>
+      <div><dt>Humidité de l’air</dt><dd>{nearbyClimate.airHumidity} %</dd></div>
+      <div><dt>Humidité du sol</dt><dd>{percent(nearbyClimate.moisture)}</dd></div>
+      <div><dt>Neige au sol</dt><dd>{coordinate.format(nearbyClimate.snowCm)} cm</dd></div>
+      <div><dt>Couvert des arbres</dt><dd>{percent(canopyCover)}</dd></div>
+      {objectCover > 0 && <div><dt>Couvert des objets</dt><dd>{percent(objectCover)}</dd></div>}
+    </dl>
+  </section>
+}
+
+const tabs = ['Savoirs', 'Climat', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
 type InspectorTab = (typeof tabs)[number]
 
 export interface HumanInspection {
@@ -331,6 +383,7 @@ export interface HumanInspection {
   wordbook: World['wordbook']
   canopyCover: number
   objectCover: number
+  nearbyClimate: NearbyClimate
   at: number
   family: FamilyDetails
 }
@@ -345,7 +398,7 @@ interface InspectorProps extends HumanInspection {
 
 function InspectorContent({
   human, carried, contacts, onInspectObject, initialTab, wordbook, onSpeak,
-  canopyCover, objectCover, at, family, onInspect, onClose, onTeach,
+  canopyCover, objectCover, nearbyClimate, at, family, onInspect, onClose, onTeach,
 }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
@@ -355,6 +408,8 @@ function InspectorContent({
   const teachOpener = useRef<HTMLButtonElement>(null)
   const firstChoice = useRef<HTMLInputElement>(null)
   const returnToTeach = useRef(false)
+  const strain = Math.round(human.thermalLoad ?? 0)
+  const sensation = strain < 0 ? 'Froid ressenti' : strain > 0 ? 'Chaleur ressentie' : 'Confort thermique'
   const firstGeneration = human.generation === 1 && human.parentIds === null
 
   useLayoutEffect(() => {
@@ -459,8 +514,7 @@ function InspectorContent({
           <Vitals human={human} />
           <dl className="obs-exposure" aria-label="Exposition à la météo">
             <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
-            <div><dt><TreeDeciduous aria-hidden="true" size={14} />Couvert des arbres</dt><dd>{percent(canopyCover)}</dd></div>
-            {objectCover > 0 && <div><dt><Shield aria-hidden="true" size={14} />Couvert des objets</dt><dd>{percent(objectCover)}</dd></div>}
+            <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
           </dl>
           <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
             {tabs.map((tab, index) => (
@@ -474,6 +528,7 @@ function InspectorContent({
               className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
               {tab === activeTab && (
                 tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
+                  tab === 'Climat' ? <ThermalConditions human={human} nearbyClimate={nearbyClimate} canopyCover={canopyCover} objectCover={objectCover} /> :
                   tab === 'Objets' ? <HumanObjects human={human} objects={carried} onOpen={onInspectObject} onJournal={showJournal} /> :
                   tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
                   tab === 'Famille' ? <>

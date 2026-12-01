@@ -1,18 +1,18 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { generateWorld } from '../src/engine/mapGenerator'
-import { lightningCharge, type LightningPress } from '../src/renderer/camera'
+import { chargeAt, type ChargePress } from '../src/renderer/camera'
 import { pickApparition } from '../src/renderer/apparitionIllustration'
 import { MapEffects } from '../src/renderer/mapEffects'
 
-test('un toucher bref conserve la foudre ponctuelle et les alternatives donnent la même charge sans attente', () => {
-  const press: LightningPress = { point: { x: 1, y: 1 }, startedAt: 500, mode: 'hold' }
-  assert.equal(lightningCharge(press, 699), 0)
-  assert.equal(lightningCharge(press, 1350), .5)
-  assert.equal(lightningCharge(press, 2000), 1)
-  assert.equal(lightningCharge(press, 10000), 1)
-  assert.equal(lightningCharge({ ...press, mode: 'half' }, 500), .5)
-  assert.equal(lightningCharge({ ...press, mode: 'full' }, 500), 1)
+test('un toucher bref déclenche le phénomène à sa puissance de base et les réglages fixes donnent leur charge sans attente', () => {
+  const press: ChargePress = { point: { x: 1, y: 1 }, startedAt: 500, mode: 'hold' }
+  assert.equal(chargeAt(press, 699), 0)
+  assert.equal(chargeAt(press, 1350), .5)
+  assert.equal(chargeAt(press, 2000), 1)
+  assert.equal(chargeAt(press, 10000), 1)
+  assert.equal(chargeAt({ ...press, mode: 'half' }, 500), .5)
+  assert.equal(chargeAt({ ...press, mode: 'full' }, 500), 1)
 })
 
 test('la touche suit la silhouette de l’apparition et cesse de la détecter après expiration', () => {

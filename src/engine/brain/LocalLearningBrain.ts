@@ -3,6 +3,7 @@ import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
 import { isWaterKind } from './waterKnowledge'
+import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
@@ -89,8 +90,41 @@ interface ToolOption {
   trialWeight: number
 }
 
-function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
+/** A remembered place competes with food, water and rest only when the corresponding bodily need returns. */
+function thermalOptions(view: AgentPerception): ToolOption[] {
+  const load = view.thermalLoad ?? 0
+  if (Math.abs(load) < 18) return []
+  const pressure = Math.min(1.5, Math.abs(load) / 55)
+  const relief = load < 0 ? 'coldRelief' : 'heatRelief'
+  const strain = load < 0 ? 'coldStress' : 'heatStress'
   const options: ToolOption[] = []
+  for (const place of view.spatialMemory) {
+    if (place.kind !== relief && place.kind !== strain) continue
+    const range = distance(view, place)
+    const currentAir = view.neuralContext?.temperature
+    const similarity = place.observedAir === undefined || currentAir === undefined ? 1
+      : 1 / (1 + ((currentAir - place.observedAir) / 10) ** 2)
+    const evidence = pressure * place.strength * similarity
+    const heading = { x: place.x - view.x, y: place.y - view.y }
+    if (place.kind === relief) {
+      options.push({ decision: range < 1.25 ? { type: 'idle', reason: 'thermalRelief' } : steer(view, heading, 'thermalRecall'),
+        score: 1.7 * evidence / (1 + range * 0.09), trialWeight: 0 })
+    } else if (range < 4) {
+      options.push({ decision: steer(view, { x: -heading.x, y: -heading.y }, 'thermalAvoid'),
+        score: evidence * (1 - range / 4) * (0.7 + 0.4 * view.dna.caution), trialWeight: 0 })
+    }
+  }
+  // Familiar sensory conditions can also suggest waiting somewhere new. Predictions are learned per person.
+  const recentSetback = view.spatialMemory.some(place => place.kind === strain && view.time - place.timestamp <= 4 && distance(view, place) < 1.5)
+  if (!recentSetback && (view.thermalPrediction ?? 0) > 0.2) {
+    options.push({ decision: { type: 'idle', reason: 'thermalRelief' },
+      score: 0.35 * pressure * (view.thermalPrediction ?? 0), trialWeight: 0 })
+  }
+  return options
+}
+
+function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
+  const options = thermalOptions(view)
   const energy = clamp01(view.energy / 100)
   const signs = view.apparitions
   if (signs?.fright) {
@@ -155,12 +189,12 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
       // A general forecast can suggest an unfamiliar pairing; firsthand evidence progressively takes precedence.
       const prediction = view.gestureEstimates?.[action.gesture]
       const generalization = 0.35 * (1 - confidence) * (prediction ?? 0)
-      const effect = (known?.change ?? 0) * confidence + generalization
+      const effect = (known?.change ?? 0) * confidence
       const curiosity = view.dna.curiosity
       const interest = curiosity * effect * (1 - 0.95 * confidence)
       options.push({
         decision: { type: 'manipulate', action },
-        score: energy * ((known?.value ?? 0) * confidence + interest),
+        score: energy * ((known?.value ?? 0) * confidence + generalization + interest),
         trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / trials.length,
       })
     }
@@ -168,15 +202,17 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   if (!view.basket) return options
   const carried = view.basket.berry
   if (carried) {
-    const { value, confidence } = view.knowledge[carried]
+    const known = view.knowledge[carried]
+    const { value, confidence } = known
+    const need = relevance(known, appetite, (view.thirst ?? 0) / 100, 1 - view.energy / 100, 1 - view.health / 100, appetite)
     const evidence = value * confidence
     if (evidence < -0.08) {
       options.push({ decision: { type: 'discardStored' }, score: -evidence, trialWeight: 0 })
     } else {
       options.push({
         decision: { type: 'eatStored' },
-        score: (1.45 * Math.max(0, evidence) + 0.58 * (1 - confidence)) * appetite,
-        trialWeight: appetite * (1 - confidence),
+        score: (1.45 * Math.max(0, evidence) + 0.58 * (1 - confidence)) * need,
+        trialWeight: need * (1 - confidence),
       })
     }
     return options
@@ -206,21 +242,22 @@ export class LocalLearningBrain implements AgentBrain {
   private readonly interests = new Map<string, Map<string, boolean>>()
 
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
-    // Benefits and costs come from the individual's observed changes.
-    const thirstRelief = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
-    const outcome = experience.action === 'witnessBite' ? -experience.observedDamage / 30
-      : experience.action === 'jointDisplay' ? experience.distanceGained / 2.5 + experience.deltaEnergy / 12
-      : 'capacityGained' in experience ? experience.capacityGained + experience.deltaEnergy / 50
-      : experience.action === 'intercept' ? experience.intercepted
-      : experience.action === 'rest' ? experience.deltaEnergy
-      : experience.action === 'manipulate' ? experience.deltaEnergy / 20
-      : experience.deltaHealth / 30 - experience.deltaHunger / 60 + thirstRelief
-    const reward = Math.max(-1, Math.min(1, outcome))
+    const reward = survivalReward(experience)
     const rate = 1 / (1 + 2 * previous.confidence)
-    return {
+    const learned: Knowledge = {
+      ...previous,
       value: previous.value + rate * (reward - previous.value),
       confidence: previous.confidence + (1 - previous.confidence) * (0.35 + 0.3 * Math.abs(reward)),
     }
+    if ('capacityGained' in experience) {
+      const fluency = previous.fluency ?? Math.max(0, previous.value)
+      learned.fluency = fluency + rate * (experience.capacityGained - fluency)
+    }
+    if (experience.action === 'taste' || experience.action === 'tasteStored' || experience.action === 'hunt' ||
+      experience.action === 'drink' || experience.action === 'rest' || experience.action === 'encounter' || experience.action === 'useBasket') {
+      updateRelief(learned, experience, rate)
+    }
+    return learned
   }
 
   decide(view: AgentPerception, random: () => number): AgentDecision {
@@ -250,8 +287,11 @@ export class LocalLearningBrain implements AgentBrain {
       const entity = view.nearby[index]
       const { kind } = entity
       const water = isWaterKind(kind)
-      const { value, confidence } = water ? view.waterKnowledge?.[kind] ?? unknown : view.knowledge[kind]
-      const need = water ? thirst : appetite
+      const known = water ? view.waterKnowledge?.[kind] ?? unknown : view.knowledge[kind]
+      const { value, confidence } = known
+      // A lesson or a legacy entry can describe food or water before a personal trial supplies the gauge changes.
+      const fallback = value > 0 && confidence > 0 ? (water ? thirst : appetite) : Math.max(thirst, appetite)
+      const need = relevance(known, appetite, thirst, 1 - view.energy / 100, 1 - view.health / 100, fallback)
       const evidence = value * confidence
       if (evidence < (water ? 0 : -0.08 / (0.7 + caution))) continue
       const proximity = entity.inReach ? 1 : 1 / (1 + (entity.distance ?? distance(view, entity)) * 0.10)
@@ -306,7 +346,7 @@ export class LocalLearningBrain implements AgentBrain {
 
     let recalled: Readonly<Position> | undefined
     for (const place of view.spatialMemory) {
-      if (place.kind === 'danger') continue
+      if (place.kind !== 'food' && place.kind !== 'water') continue
       const range = distance(view, place)
       if (range < 2.5) continue
       const need = place.kind === 'water' ? thirst : appetite
@@ -324,7 +364,8 @@ export class LocalLearningBrain implements AgentBrain {
       }
     }
     const fatigue = clamp01(1 - view.energy / 100)
-    const restEvidence = view.restKnowledge.value * view.restKnowledge.confidence
+    // Estimate a sustained rest from the sampled one-second intervals. Each decision can interrupt it.
+    const restEvidence = Math.min(1, view.restKnowledge.value * 20) * view.restKnowledge.confidence
     const restScore = restEvidence * fatigue ** 1.4 * (view.isSleeping ? 1.3 : 1)
     if (restScore > bestScore) return { type: 'sleep' }
     if (tool) return tool

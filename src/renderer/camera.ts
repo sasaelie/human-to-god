@@ -108,10 +108,10 @@ export class Camera {
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 const midpoint = (a: Position, b: Position): Position => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
-export type LightningMode = 'hold' | 'half' | 'full'
-export interface LightningPress { point: Position; startedAt: number; mode: LightningMode }
+export type ChargeMode = 'hold' | 'half' | 'full'
+export interface ChargePress { point: Position; startedAt: number; mode: ChargeMode }
 
-export function lightningCharge(press: LightningPress, now: number): number {
+export function chargeAt(press: ChargePress, now: number): number {
   if (press.mode === 'full') return 1
   if (press.mode === 'half') return .5
   return clamp((now - press.startedAt - 200) / 1300, 0, 1)
@@ -122,7 +122,7 @@ export function bindCamera(
   camera: Camera,
   invalidate: () => void,
   onTap: (point: Position, radius: number, scale: number, charge?: number) => void,
-  lightning?: { mode(): LightningMode | undefined; preview(press?: LightningPress): void },
+  charging?: { mode(): ChargeMode | undefined; preview(press?: ChargePress): void },
 ) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
@@ -130,22 +130,22 @@ export function bindCamera(
   let tapOrigin: Position | undefined
   let pendingTap: { point: Position; touch: boolean } | undefined
 
-  let press: LightningPress | undefined
+  let press: ChargePress | undefined
   let keyHeld = false
 
   function cancel() {
     tapOrigin = undefined
     pendingTap = undefined
     keyHeld = false
-    if (press) lightning?.preview()
+    if (press) charging?.preview()
     press = undefined
   }
 
   function begin(point: Position): boolean {
-    const mode = lightning?.mode()
+    const mode = charging?.mode()
     if (!mode) return false
     press = { point, mode, startedAt: performance.now() }
-    lightning?.preview(press)
+    charging?.preview(press)
     return true
   }
 
@@ -167,7 +167,7 @@ export function bindCamera(
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel() }, options)
   // A second finger can land on the HUD without sending a pointer event to the canvas.
   window.addEventListener('pointerdown', event => { if (event.target !== canvas || press) cancel() }, { ...options, capture: true })
-  canvas.addEventListener('contextmenu', event => { if (lightning?.mode()) event.preventDefault() }, options)
+  canvas.addEventListener('contextmenu', event => { if (charging?.mode()) event.preventDefault() }, options)
 
   function position(event: MouseEvent): Position {
     const rect = canvas.getBoundingClientRect()
@@ -214,7 +214,7 @@ export function bindCamera(
       const touch = event.pointerType === 'touch'
       if (press) {
         const { point } = press
-        const charge = lightningCharge(press, performance.now())
+        const charge = chargeAt(press, performance.now())
         cancel()
         // Long presses on touch screens do not always generate a click.
         act(point, touch, charge)
@@ -264,8 +264,8 @@ export function bindCamera(
           const center = { x: width / 2, y: height / 2 }
           if (event.key === ' ' && begin(center)) keyHeld = true
           else {
-            const mode = lightning?.mode()
-            act(center, false, mode && lightningCharge({ point: center, mode, startedAt: 0 }, 0))
+            const mode = charging?.mode()
+            act(center, false, mode && chargeAt({ point: center, mode, startedAt: 0 }, 0))
           }
         }
         break
@@ -287,7 +287,7 @@ export function bindCamera(
   canvas.addEventListener('keyup', event => {
     if (event.key !== ' ' || !keyHeld || !press) return
     const { point } = press
-    const charge = lightningCharge(press, performance.now())
+    const charge = chargeAt(press, performance.now())
     cancel()
     event.preventDefault()
     act(point, false, charge)

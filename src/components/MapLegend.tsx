@@ -42,6 +42,12 @@ export const mapBiomes = [
   ['Rochers', '#64748b'],
 ] as const
 
+export const mapGroundStates = [
+  { title: 'Neige au sol', color: '#e8f2ed', text: 'Le voile blanc s’épaissit avec les chutes de neige. Lors du dégel, il se dissipe et l’eau de fonte humidifie le sol.' },
+  { title: 'Sol sec', color: '#ca9e53', text: 'La teinte ocre apparaît quand le terrain perd son eau.' },
+  { title: 'Sol humide', color: '#2d5d58', text: 'Les teintes sombres apparaissent là où la pluie ou la fonte a humidifié le terrain.' },
+] as const
+
 export const mapEntities = [
   { title: 'Ange', color: '#f6e8bc', icon: Feather },
   { title: 'Apparition inquiétante', color: '#b3a5cc', icon: Ghost },
@@ -135,8 +141,8 @@ interface SignalKey {
 
 export const mapSignals: readonly SignalKey[] = [
   { label: 'Foudre', icon: Zap, color: '#ffdb84', text: 'L’éclair marque le point frappé. La jauge avant l’impact donne le pourcentage de charge.' },
-  { label: 'Astéroïde et cratère', icon: Orbit, color: '#e5b383', text: 'Une traînée indique la chute. Une dépression reste sur la terre après l’impact.' },
-  { label: 'Tsunami', icon: Waves, color: '#a4f0e2', text: 'Les anneaux marquent la naissance de la vague. Sa crête claire suit les cases atteintes en avançant depuis la mer.' },
+  { label: 'Astéroïde et cratère', icon: Orbit, color: '#e5b383', text: 'Une traînée indique la chute. Plus la charge est élevée, plus le cratère terrestre est large et profond.' },
+  { label: 'Tsunami', icon: Waves, color: '#a4f0e2', text: 'Les anneaux marquent la naissance de la vague. Sa crête claire suit l’eau qui avance depuis la mer. Une charge élevée porte la vague plus loin et lui permet de franchir des terrains plus hauts.' },
   { label: 'Signaux de la carte', icon: Sparkles, color: '#79d3f4', text: 'Touchez Signaux dans la barre du haut pour afficher ou masquer les micro-icônes de découverte, de transmission et de blessure.' },
   { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan marque une découverte par expérience.' },
   { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un lien bleu suit un témoignage humain, un appel entre animaux ou le transport de pollen entre deux arbres.' },
@@ -191,7 +197,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                 <Icon size={15} style={{color}} aria-hidden="true" />}{title}</li>)}
           </ul> : <ul className="legend-rows">
             {tab === 'terrain'
-              ? mapBiomes.map(([title, color]) => (
+              ? [...mapBiomes, ...mapGroundStates.map(({ title, color }) => [title, color] as const)].map(([title, color]) => (
                   <li key={title}>
                     <Hexagon className="biome-swatch" size={14} style={{ fill: color }} />
                     <span>{title}</span>

@@ -1,5 +1,5 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
-import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze,
+import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, graze,
   islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
 import { PHYSIOLOGY, WILDLIFE } from '../constants'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
@@ -142,7 +142,10 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
         move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
         continue
       }
-      move(world, predator, island, motion, wanderHeading(motion, random), adultSeconds * WILDLIFE.patrolSpeed)
+      const changingHeading = motion.wanderRemaining <= 0
+      let heading = wanderHeading(motion, random)
+      if (changingHeading) heading = courtshipHeading(world, predator, island, predators) ?? heading
+      move(world, predator, island, motion, heading, adultSeconds * WILDLIFE.patrolSpeed)
       continue
     }
     disturbed?.add(predator)
@@ -205,6 +208,9 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       const home = specialist && inAnimalHabitat(world, animal.species, animal.x, animal.y)
       if (specialist && !home && newHeading) {
         heading = headingHome(world, animal, island, heading)
+        motion.heading = heading
+      } else if (newHeading) {
+        heading = courtshipHeading(world, animal, island, prey) ?? heading
         motion.heading = heading
       }
       if (home && !inAnimalHabitat(world, animal.species, animal.x + Math.cos(heading) * dt * WILDLIFE.grazeSpeed,

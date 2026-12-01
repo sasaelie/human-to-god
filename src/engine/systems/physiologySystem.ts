@@ -2,7 +2,7 @@ import type { Human, Tile, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
-import { updateBodyExposure } from '../exposure'
+import { THERMAL_STRAIN_DAMAGE, updateBodyExposure, type BodyExposure } from '../exposure'
 import { speciesLabel } from '../family'
 import { recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
@@ -21,21 +21,23 @@ export function emptyKnowledge(): Human['knowledge'] {
   }
 }
 
-function advanceVitals(human: Human, seconds: number, thirstRate: number, restEfficiency: number): void {
+function advanceVitals(human: Human, seconds: number, exposure: BodyExposure): void {
+  const thirstRate = HYDRATION.thirstPerSecond * (1 + 2 * exposure.heat)
+  const hungerRate = PHYSIOLOGY.hungerPerSecond * (1 + 1.4 * exposure.cold)
   const thirst = human.thirst ?? HYDRATION.initialThirst
   const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
   const dehydrationTime = Math.max(0, seconds - timeToDehydration)
   human.thirst = Math.min(100, thirst + seconds * thirstRate)
-  const timeToStarvation = Math.max(0, (100 - human.hunger) / PHYSIOLOGY.hungerPerSecond)
+  const timeToStarvation = Math.max(0, (100 - human.hunger) / hungerRate)
   const starvationTime = Math.max(0, seconds - timeToStarvation)
-  human.hunger = Math.min(100, human.hunger + seconds * PHYSIOLOGY.hungerPerSecond)
+  human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
   human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond
-    - dehydrationTime * HYDRATION.dehydrationDamagePerSecond)
+    - dehydrationTime * HYDRATION.dehydrationDamagePerSecond - exposure.healthLoss)
 
   if (human.activity === 'sleeping') {
-    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * restEfficiency)
+    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency)
   } else if (human.activity === 'acting') {
-    human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond)
+    human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * (exposure.heat + exposure.cold)))
   }
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
@@ -85,8 +87,6 @@ export function updatePhysiology(
 ): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
   const weather = climate ?? climateOf(world)
-  const heat = Math.max(0, weather.temperature - HYDRATION.heatThreshold)
-  const thirstRate = HYDRATION.thirstPerSecond * (1 + heat * HYDRATION.heatRatePerDegree)
   const endTime = world.elapsedSeconds + seconds
   let survivors = 0
   const potentialParents: Human[] = []
@@ -94,8 +94,8 @@ export function updatePhysiology(
     const wasAlive = human.health > 0
     if (wasAlive) {
       if (human.activity === 'acting' && human.moveDirection) moveHuman(world, human, human.moveDirection, seconds)
-      const restEfficiency = updateBodyExposure(world, human, weather, seconds)
-      advanceVitals(human, seconds, thirstRate, restEfficiency)
+      const exposure = updateBodyExposure(world, human, weather, seconds)
+      advanceVitals(human, seconds, exposure)
     }
     if (human.health <= 0) {
       let cause = ''
@@ -106,6 +106,8 @@ export function updatePhysiology(
         else if (human.hunger >= 100 && human.thirst === 100) cause = ' de faim et de soif'
         else if (human.hunger >= 100) cause = ' de faim'
         else if (human.thirst === 100) cause = ' de soif'
+        else if ((human.thermalLoad ?? 0) < -THERMAL_STRAIN_DAMAGE) cause = ' après une exposition prolongée au froid'
+        else if ((human.thermalLoad ?? 0) > THERMAL_STRAIN_DAMAGE) cause = ' après une exposition prolongée à la chaleur'
       }
       const years = completedAgeYears(human.age)
       leaveRemains(world, human)

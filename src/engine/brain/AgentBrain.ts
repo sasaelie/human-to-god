@@ -1,7 +1,7 @@
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { Cooperation } from '../../types/cooperation'
 import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
-import type { NeuralContext, NeuralMemory } from '../../types/neural'
+import type { NeuralContext, NeuralMemory, ThermalExperienceKind } from '../../types/neural'
 import type { MaterialAction, MaterialOpportunity } from '../../types/materials'
 import type { MaterialPractice } from '../../types/materialPractice'
 
@@ -26,6 +26,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
   readonly materialKnowledge?: readonly Readonly<MaterialPractice>[]
   readonly gestureEstimates?: Readonly<Partial<Record<MaterialAction['gesture'], number>>>
+  readonly thermalLoad?: number
+  readonly thermalPrediction?: number
   readonly thirst?: number
   readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>
   readonly hunger: number
@@ -69,9 +71,9 @@ export type AgentDecision =
   | ToolDecision
   | { type: 'manipulate'; action: MaterialAction }
   | { type: 'followHint'; sourceId: string; direction?: Position }
-  | { type: 'idle' }
+  | { type: 'idle'; reason?: 'thermalRelief' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled'; targetId?: string }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid'; targetId?: string }
   | { type: 'interact'; targetId: string }
 
 export interface EntityExperience {
@@ -79,6 +81,7 @@ export interface EntityExperience {
   readonly position: Readonly<Position>
   readonly deltaHealth: number
   readonly deltaHunger: number
+  readonly deltaEnergy?: number
   readonly action: 'taste' | 'tasteStored' | 'hunt' | 'bite' | 'encounter'
 }
 
@@ -99,6 +102,15 @@ export interface CraftExperience {
   readonly deltaEnergy: number
   readonly deltaHealth: 0
   readonly deltaHunger: 0
+}
+
+export interface BasketUse {
+  readonly action: 'useBasket'
+  readonly kind: 'basket'
+  readonly position: Readonly<Position>
+  readonly deltaHunger: number
+  readonly deltaEnergy?: number
+  readonly deltaHealth: number
 }
 
 export interface GuardInterception {
@@ -128,7 +140,16 @@ export type SocialExperience = Readonly<{
   | { action: 'jointDisplay'; kind: 'human'; distanceGained: number; deltaEnergy: number }
 )
 
-export type Experience = SocialExperience | EntityExperience | WaterExperience | CraftExperience | GuardInterception | MaterialExperience | {
+export interface ThermalExperience {
+  readonly action: 'exposure'
+  readonly kind: ThermalExperienceKind
+  readonly deltaDiscomfort: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+  readonly position: Readonly<Position>
+}
+
+export type Experience = ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

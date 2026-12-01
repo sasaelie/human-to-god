@@ -2,7 +2,7 @@ import { isFlooded } from './disasterTerrain'
 import type { MaterialKind, MaterialObject } from '../types/materials'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER, type BrinePool } from '../types/chemistry'
 import type { World } from '../types/simulation'
-import type { WeatherConditions } from './climate'
+import { localAirTemperature, SNOW_THRESHOLD_C, snowDepthAt, type WeatherConditions } from './climate'
 import { depositMaterial, materialPosition, materialShelterAt } from './materials'
 import { canopyCoverAt } from './exposure'
 
@@ -125,9 +125,13 @@ function crystallize(world: World, pool: BrinePool): void {
 export function updateChemistry(world: World, seconds: number, weather: WeatherConditions): void {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   initializeChemistry(world)
+  // At equal temperature and wind, dry air can take up more water vapour.
+  const drying = 1.5 - (weather.relativeHumidity ?? 50) / 100
   for (const pool of world.brinePools ?? []) {
-    const tile = world.tiles[Math.floor(pool.y) * world.width + Math.floor(pool.x)]
-    const inflow = (weather.weather === 'rain' ? 0.4 : 0) + (tile?.freshwater === 'spring' ? 0.4 : 0)
+    const cell = Math.floor(pool.y) * world.width + Math.floor(pool.x)
+    const temperature = localAirTemperature(world, cell, weather.temperature)
+    const rain = weather.weather !== 'clear' && temperature > SNOW_THRESHOLD_C
+    const inflow = (rain ? 0.4 : 0) + (world.tiles[cell]?.freshwater === 'spring' ? 0.4 : 0)
     const waterWithInflow = pool.waterKg + inflow * seconds
     const overflow = Math.max(0, waterWithInflow - pool.capacityKg)
     if (overflow > 0) {
@@ -137,7 +141,7 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     }
     pool.waterKg = Math.min(pool.capacityKg, waterWithInflow)
     if (weather.weather === 'clear') {
-      pool.waterKg = Math.max(0, pool.waterKg - (0.08 + Math.max(0, weather.temperature) * 0.004) * seconds)
+      pool.waterKg = Math.max(0, pool.waterKg - (0.08 + Math.max(0, temperature) * 0.004) * drying * seconds)
     }
     dissolveCrystals(world, pool)
     crystallize(world, pool)
@@ -148,10 +152,12 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     const position = materialPosition(world, object)
     if (!position) continue
     const x = Math.floor(position.x), y = Math.floor(position.y)
-    const tile = world.tiles[y * world.width + x]
+    const cell = y * world.width + x
+    const tile = world.tiles[cell]
+    const temperature = localAirTemperature(world, cell, weather.temperature)
     const inPool = object.location.kind === 'ground' && (world.brinePools ?? []).some(pool =>
       pool.waterKg > 0 && Math.floor(pool.x) === x && Math.floor(pool.y) === y)
-    const immersed = inPool || isFlooded(world, y * world.width + x) || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
+    const immersed = inPool || isFlooded(world, cell) || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
       tile.freshwater === 'river' || tile.freshwater === 'lake'))
     let change: number
     if (immersed) change = 0.18
@@ -159,11 +165,12 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
       const canopy = canopyCoverAt(world, position.x, position.y)
       const shelter = materialShelterAt(world, position.x, position.y, object)
       const cover = 1 - (1 - canopy) * (1 - shelter)
-      change = (weather.weather === 'rain' ? 0.05 : 0.014) * (1 - cover)
-    } else change = -(0.008 + 0.0012 * Math.max(0, weather.temperature) + 0.00055 * (weather.windKph ?? 0))
+      change = (temperature > SNOW_THRESHOLD_C ? 0.05 : 0.014) * (1 - cover)
+    } else if (object.location.kind === 'ground' && temperature > 0 && snowDepthAt(world, cell) > 0) {
+      change = 0.02 // Liquid meltwater reaches material in contact with the snowpack.
+    } else change = -(0.008 + 0.0012 * Math.max(0, temperature) + 0.00055 * (weather.windKph ?? 0)) * drying
     object.wetness = Math.max(0, Math.min(1, object.wetness + change * seconds))
     if (object.location.kind !== 'ground') continue
-    const cell = Math.floor(object.location.y) * world.width + Math.floor(object.location.x)
     const intensity = heat.get(cell) ?? 0
     if (!intensity || object.wetness >= 0.7) continue
     for (const part of object.parts) {

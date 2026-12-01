@@ -29,6 +29,9 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate': return materialThoughts[decision.action.gesture]
     case 'move': {
+      const discomfort = (view.thermalLoad ?? 0) < 0 ? 'froid' : 'chaud'
+      if (decision.reason === 'thermalRecall') return `J’ai ${discomfort}. Je retourne vers un endroit où je me sentais mieux.`
+      if (decision.reason === 'thermalAvoid') return `J’ai ${discomfort}. Ici, cette sensation s’est aggravée. Je vais essayer ailleurs.`
       if (decision.reason === 'startled') return 'Cet endroit me fait encore peur. Je vais prendre mes distances.'
       if (decision.reason === 'regroup') return 'Je me rapproche d’une personne en qui j’ai confiance en m’éloignant du danger.'
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
@@ -42,11 +45,13 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
       const target = view.nearby.find(entity => entity.id === decision.targetId)
       if (!target) return 'Je cherche ce que je voulais examiner.'
       const attempt = attempts[target.kind]
-      if ((target.kind === 'salt_water' || target.kind === 'fresh_water') && (view.thirst ?? 0) >= 60) {
-        return `J’ai soif. ${attempt}`
-      }
-      if ((target.kind === 'berry_safe' || target.kind === 'berry_toxic' || target.kind === 'prey') && view.hunger >= 60) {
-        return `J’ai faim. ${attempt}`
+      const learned = target.kind === 'salt_water' || target.kind === 'fresh_water'
+        ? view.waterKnowledge?.[target.kind] : view.knowledge[target.kind]
+      if (learned && learned.value > 0) {
+        if (view.hunger >= 60 && learned.hungerRelief) return `J’ai faim. ${attempt}`
+        if ((view.thirst ?? 0) >= 60 && learned.thirstRelief) return `J’ai soif. ${attempt}`
+        if (view.energy <= 40 && learned.energyRelief) return `Je manque d’énergie. ${attempt}`
+        if (view.health <= 40 && learned.healthRelief) return `Je me sens mal. ${attempt}`
       }
       return attempt
     }
@@ -59,7 +64,9 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     case 'storeBerry': return 'Je vais mettre une baie dans mon panier.'
     case 'eatStored': return 'Je vais goûter la baie que j’ai gardée.'
     case 'discardStored': return 'Je vais vider mon panier.'
-    case 'idle': return 'Je reste ici pour le moment.'
+    case 'idle': return decision.reason === 'thermalRelief'
+      ? 'Je vais rester ici un moment. Dans ces conditions, je me suis déjà senti mieux.'
+      : 'Je reste ici pour le moment.'
     default: return 'J’hésite.'
   }
 }

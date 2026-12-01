@@ -2,11 +2,20 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { journalNewborn, recordIslandEvent } from '../src/engine/islandJournal'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+
+test('le premier franchissement d’une forte chaleur est journalisé une fois pendant l’épisode', () => {
+  const world = generateWorld(91)
+  world.elapsedSeconds = 13
+  const engine = new SimulationEngine(world)
+  engine.advance(4)
+  assert.equal(world.journal?.filter(entry => entry.category === 'nature' && entry.message.startsWith('Forte chaleur')).length, 1)
+})
 
 test('le journal se crée sur une ancienne partie, borne son historique et utilise le temps simulé', () => {
   const world = generateWorld(32)

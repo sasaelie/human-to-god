@@ -1,5 +1,6 @@
 import type { FallingAsteroid, ImpactCrater, Position, TsunamiWave, World, WorldEventSink } from '../types/simulation'
 import { remember } from './brain/cognitiveMemory'
+import { soakWaveGround } from './climate'
 import { markBurned } from './burnScars'
 import { ASTEROID_FALL_SECONDS, cellAt, MAX_ASTEROIDS, MAX_CRATER_DEPTH, MAX_CRATER_RADIUS,
   MAX_TSUNAMIS, MIN_CRATER_DEPTH, MIN_CRATER_RADIUS, seaCell, terrainElevationAt, waveHeight,
@@ -167,6 +168,7 @@ function impact(world: World, hit: FallingAsteroid, at: number, emit?: WorldEven
 }
 
 function applyWater(world: World, wave: TsunamiWave, arrivals: Map<number, number>, at: number): void {
+  soakWaveGround(world, arrivals.keys())
   const intensity = Math.max(0, 1 - wave.step / (waveRange(wave.charge) + 1))
   harm(world, 'wave', spot => arrivals.has(cellAt(world, spot)) ? (20 + 100 * wave.charge) * intensity : 0, at)
   if (world.fires) world.fires = world.fires.filter(fire => !arrivals.has(fire.cell))

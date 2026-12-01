@@ -1,3 +1,4 @@
+import { measuredKnowledgeFields } from '../../types/simulation'
 import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
 import { applyCollectiveDecision, collectivePerception } from '../collective'
 import { RALLY_SECONDS, recent } from '../brain/collectiveChoice'
@@ -10,7 +11,7 @@ import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
-import { climateOf } from '../climate'
+import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
 import { coverAt } from '../exposure'
 import { traversableFraction } from '../terrainMovement'
@@ -29,7 +30,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -77,7 +78,9 @@ function walkable(world: World, human: Human, direction: Position): boolean {
 export function senseContext(world: World, human: Human, temperature = climateOf(world).temperature): NeuralContext {
   return {
     time: world.elapsedSeconds, hunger: human.hunger, energy: human.energy, thirst: human.thirst ?? HYDRATION.initialThirst,
-    wetness: human.wetness ?? 0, temperature, canopyCover: coverAt(world, human.x, human.y),
+    wetness: human.wetness ?? 0,
+    temperature: localAirTemperature(world, Math.floor(human.y) * world.width + Math.floor(human.x), temperature),
+    canopyCover: coverAt(world, human.x, human.y),
   }
 }
 
@@ -119,6 +122,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     materialOptions: materialOpportunities(world, human, surroundings, localShrubs),
     materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
     neuralContext: { ...context },
+    thermalLoad: human.thermalLoad ?? 0,
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
     waterKnowledge: { fresh_water: { ...waterKnowledge.fresh_water }, salt_water: { ...waterKnowledge.salt_water } },
@@ -149,7 +153,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
 function reinforced(
   world: World, human: Human, brain: AgentBrain, previous: Readonly<Knowledge>, experience: Experience, context?: NeuralContext,
 ): Knowledge {
-  groundWord(world, human, experience)
+  if (experience.action !== 'useBasket') groundWord(world, human, experience)
   if (context && brain.observeOutcome) {
     const memory = human.neuralMemory && cloneNeuralMemory(human.neuralMemory)
     const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } })
@@ -159,9 +163,48 @@ function reinforced(
   }
   const result = brain.learn({ ...previous }, experience)
   if (!result || !Number.isFinite(result.value) || !Number.isFinite(result.confidence)) return { ...previous }
-  return {
+  const learned: Knowledge = {
     value: Math.max(-1, Math.min(1, result.value)),
     confidence: Math.max(0, Math.min(1, result.confidence)),
+  }
+  for (const field of measuredKnowledgeFields) {
+    const number = result[field]
+    if (number !== undefined && Number.isFinite(number)) learned[field] = Math.max(0, Math.min(1, number))
+  }
+  return learned
+}
+
+/** Attribute a perceptible bodily change to a visited place, with revisable, individual evidence. */
+export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext): void {
+  const current = human.thermalLoad ?? 0
+  const previous = human.previousThermalLoad
+  human.previousThermalLoad = current
+  if (previous === undefined || Math.max(Math.abs(previous), Math.abs(current)) < 18) return
+  const deltaDiscomfort = Math.abs(current) - Math.abs(previous)
+  if (Math.abs(deltaDiscomfort) < 1.4 || previous * current < 0) return
+  const cold = (current || previous) < 0
+  const relief = cold ? 'coldRelief' : 'heatRelief', strain = cold ? 'coldStress' : 'heatStress'
+  const memories = human.spatialMemory
+  const index = memories.findIndex(place => (place.kind === relief || place.kind === strain) &&
+    Math.hypot(place.x - human.x, place.y - human.y) <= 1.5)
+  const prior = memories[index]
+  const favorable = deltaDiscomfort < 0
+  if (prior && (prior.kind === relief) === favorable && world.elapsedSeconds - prior.timestamp < 4) return
+  const confidence = prior?.thermalConfidence ?? 0.5
+  const knowledge = prior ? { value: Math.min(1, prior.strength / Math.max(0.01, confidence)) * (prior.kind === relief ? 1 : -1),
+    confidence } : unknownRest
+  const next = reinforced(world, human, brain, knowledge, {
+    action: 'exposure', kind: cold ? 'coldExposure' : 'heatExposure', deltaDiscomfort,
+    position: { x: human.x, y: human.y }, deltaHunger: 0, deltaHealth: 0,
+  }, context)
+  if (!next.confidence) return
+  const kind = next.value > 0 ? relief : strain
+  const firstOfKind = !memories.some(place => place.kind === kind)
+  if (prior) memories.splice(index, 1)
+  if (remember(human, { kind, x: human.x, y: human.y, timestamp: world.elapsedSeconds, observedAir: context.temperature,
+    thermalConfidence: next.confidence, strength: Math.abs(next.value) * next.confidence }) && firstOfKind) {
+    const feeling = cold ? 'le froid' : 'la chaleur'
+    logHuman(human, favorable ? `Ici, ${feeling} que je ressentais s’est atténué.` : `Ici, ${feeling} que je ressentais s’est accentué.`)
   }
 }
 
@@ -329,6 +372,11 @@ export function applyDecision(
       }
     } else if (experience) {
       learn(world, human, experience, brain, emit, context)
+      // Credit the means of carrying a meal only when this person has actually eaten the stored portion.
+      if (experience.action === 'tasteStored') {
+        human.craftKnowledge = reinforced(world, human, brain, human.craftKnowledge ?? unknownRest,
+          { ...experience, action: 'useBasket', kind: 'basket' }, context)
+      }
     }
     return
   }
@@ -342,19 +390,22 @@ export function applyDecision(
   }
   const beforeHealth = human.health
   const beforeHunger = human.hunger
+  const beforeEnergy = human.energy
   const position = { x: target.x, y: target.y }
   if (target.kind === 'berry_safe' || target.kind === 'berry_toxic') {
     if (!consumeBerry(world, human.id, target.id)) return
     const deltaHealth = human.health - beforeHealth
     const deltaHunger = human.hunger - beforeHunger
-    const notable = learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, action: 'taste' }, brain, emit, context)
+    const deltaEnergy = human.energy - beforeEnergy
+    const notable = learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, deltaEnergy, action: 'taste' }, brain, emit, context)
     const effect = deltaHealth < 0 ? ` et perdu ${amount(-deltaHealth)} points de santé`
       : deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
-    logHuman(human, `A goûté ${nouns[target.kind]}${effect}.`, notable ? world : undefined)
+    const energy = deltaEnergy > 0 ? ` et repris ${amount(deltaEnergy)} points d’énergie` : ''
+    logHuman(human, `A goûté ${nouns[target.kind]}${effect}${energy}.`, notable ? world : undefined)
   } else if (target.kind === 'prey') {
     const caught = tryHuntPrey(world, human, target, random)
     const deltaHunger = human.hunger - beforeHunger
-    const notable = learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, action: 'hunt' }, brain, emit, context)
+    const notable = learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, deltaEnergy: human.energy - beforeEnergy, action: 'hunt' }, brain, emit, context)
     const effect = deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
     logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.', notable ? world : undefined)
   } else {

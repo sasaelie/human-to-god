@@ -1,7 +1,8 @@
 import type { KnowledgeKind, Position, PracticalKind, WaterKind } from './simulation'
 import type { MaterialAction } from './materials'
 
-export type NeuralKind = KnowledgeKind | WaterKind | PracticalKind | MaterialAction['gesture']
+export type ThermalExperienceKind = 'coldExposure' | 'heatExposure'
+export type NeuralKind = ThermalExperienceKind | KnowledgeKind | WaterKind | PracticalKind | MaterialAction['gesture']
 
 /** Observable body and surroundings at the start of an interaction; time is in simulation seconds. */
 export interface NeuralContext {

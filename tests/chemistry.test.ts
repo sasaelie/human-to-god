@@ -9,6 +9,18 @@ import type { BrinePool } from '../src/types/chemistry'
 const dry: WeatherConditions = { season: 'summer', weather: 'clear', temperature: 30 }
 const rain: WeatherConditions = { season: 'summer', weather: 'rain', temperature: 20 }
 
+test('à température égale, une masse d’air sèche accélère l’évaporation et le séchage des fibres', () => {
+  const world = generateWorld(319)
+  const spot = world.humans[0]
+  world.objects = [{ id: 'object-1', parts: [{ id: 'object-1', kind: 'fiber', mass: 0.1 }],
+    location: { kind: 'ground', x: spot.x, y: spot.y }, wetness: 0.8, abrasion: 0 }]
+  const humid = structuredClone(world)
+  updateChemistry(world, 2, { ...dry, relativeHumidity: 20 })
+  updateChemistry(humid, 2, { ...dry, relativeHumidity: 90 })
+  assert.ok(world.brinePools![0].waterKg < humid.brinePools![0].waterKg)
+  assert.ok(world.objects[0].wetness < humid.objects![0].wetness)
+})
+
 test('la saumure cristallise au séchage puis la pluie dissout les cristaux en conservant le sel', () => {
   const world = generateWorld(82)
   const point = world.humans[0]

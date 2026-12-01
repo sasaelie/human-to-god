@@ -95,8 +95,9 @@ test('la même surface essayée avec deux matières donne deux souvenirs différ
   const unsuccessful = trainNeuralMemory(undefined, context, {
     action: 'manipulate', kind: 'rub', deltaHealth: 0, deltaHunger: 0, deltaEnergy: -0.8, changed: false, position: spot,
   })
-  assert.ok(predictNeuralValue(successful, context, 'rub') > 0)
-  assert.ok(predictNeuralValue(unsuccessful, context, 'rub') < 0)
+  const cost = predictNeuralValue(unsuccessful, context, 'rub')
+  assert.ok(cost < 0)
+  assert.equal(predictNeuralValue(successful, context, 'rub'), cost, 'à effort égal, modifier la matière compte comme une observation et ne restaure aucune jauge')
 })
 
 test('enfiler une peau ne révèle sa protection qu’après une morsure effectivement interceptée', () => {

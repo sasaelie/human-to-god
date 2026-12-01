@@ -41,6 +41,39 @@ function database(t: TestContext, suffix = '') {
   }
 }
 
+test('une ancienne partie traverse un hiver et retrouve à la reprise la neige, les habitants et leurs acquis', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const legacy = generateWorld(91)
+  legacy.elapsedSeconds = 43
+  legacy.surfaceMoisture = 0.4
+  legacy.weatherControl = 'wet'
+  legacy.humans[0].knowledge.predator = { value: -0.75, confidence: 0.83 }
+  const id = legacy.humans[0].id
+  await store.save({ world: legacy, clock: { speed: 0, remainder: 0 } })
+  const reader = db.open()
+  const first = await reader.load()
+  assert.ok(first)
+  assert.deepEqual(first.world.humans[0].knowledge.predator, legacy.humans[0].knowledge.predator)
+  const live = new SimulationEngine(first.world, undefined, first.clock)
+  assert.equal(live.advance(86400), 0)
+  live.setSpeed(1)
+  live.advance(2)
+  assert.ok(live.world.groundClimate?.snowCm.some(cm => cm > 0))
+  const resident = live.world.humans.find(human => human.id === id)
+  assert.ok(resident && (resident.thermalLoad ?? 0) < 0)
+  live.setSpeed(0)
+  await reader.save({ world: live.world, clock: live.clock })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  const restored = new SimulationEngine(saved.world, undefined, saved.clock)
+  restored.advance(86400)
+  assert.deepEqual(restored.world, live.world)
+  for (const engine of [live, restored]) { engine.setSpeed(3); engine.advance(1.75) }
+  assert.deepEqual(restored.world, live.world)
+})
+
 test('la reprise rejoue une seule fois les impacts et les cases inondées après une interruption', async t => {
   const db = database(t)
   const store = db.open()
@@ -57,6 +90,7 @@ test('la reprise rejoue une seule fois les impacts et les cases inondées après
   live.advance(0.39)
   assert.equal(world.fallingAsteroids?.length, 1)
   assert.ok(world.tsunamis?.[0] && world.tsunamis[0].step > 0 && world.tsunamis[0].visited.length > 1)
+  assert.ok(world.waveGround?.cells.length, 'la vague a détrempé les terres du rivage avant la sauvegarde')
   const animal = world.animals[0]
   animal.health = 42.5
   live.setSpeed(0)

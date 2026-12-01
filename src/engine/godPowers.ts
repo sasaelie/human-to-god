@@ -16,6 +16,12 @@ import { applyLanguageCommand, type LanguageCommand } from './language'
 import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
+export const chargeablePowers = ['smite', 'asteroid', 'tsunami'] as const satisfies readonly MapPower[]
+export type ChargeablePower = typeof chargeablePowers[number]
+export function isChargeablePower(power: MapPower): power is ChargeablePower {
+  return chargeablePowers.some(candidate => candidate === power)
+}
+
 export type { TeachingKind } from './teaching'
 type MapCommand = { charge?: number; destination?: Position; point: Position; radius: number; targetId?: string; terrainOnly?: boolean; treeSpecies?: TreeSpecies; treeSize?: TreeSize; berryKind?: BerryKind } & (
   | { power: 'spawn_prey'; species?: PreySpecies }

@@ -1,6 +1,7 @@
 import { isFlooded } from './disasterTerrain'
 import type { ForagePatch, Position, World } from '../types/simulation'
 import { isBurned } from './burnScars'
+import { snowDepthAt } from './climate'
 
 const growthPerSecond = 0.003
 interface ForageIndex { patches: ForagePatch[]; byCell: Map<number, ForagePatch> }
@@ -26,12 +27,18 @@ function grown(patch: ForagePatch, at: number): number {
   return Math.min(1, patch.remaining + Math.max(0, at - patch.at) * growthPerSecond)
 }
 
+// Snow hides the lower stems without consuming them. The stock resurfaces as it melts.
+function reachableForage(world: World, cell: number, stock: number): number {
+  const buried = Math.min(1, snowDepthAt(world, cell) / 18)
+  return Math.max(0, stock - buried)
+}
+
 /** The unstored state is one full patch. A reading never changes the world. */
 export function availableForage(world: World, spot: Position, at = world.elapsedSeconds): number {
   const cell = edibleCell(world, spot)
   if (cell < 0) return 0
   const patch = world.foragePatches && indexOf(world).byCell.get(cell)
-  return patch ? grown(patch, at) : 1
+  return reachableForage(world, cell, patch ? grown(patch, at) : 1)
 }
 
 export function takeForage(world: World, spot: Position, requested: number): number {
@@ -39,11 +46,11 @@ export function takeForage(world: World, spot: Position, requested: number): num
   const cell = edibleCell(world, spot)
   if (cell < 0) return 0
   const index = indexOf(world), prior = index.byCell.get(cell), now = world.elapsedSeconds
-  const available = prior ? grown(prior, now) : 1
-  const taken = Math.min(requested, available)
+  const stock = prior ? grown(prior, now) : 1
+  const taken = Math.min(requested, reachableForage(world, cell, stock))
   if (!taken) return 0
   if (prior) {
-    prior.remaining = available - taken
+    prior.remaining = stock - taken
     prior.at = now
   } else {
     const patch = { cell, remaining: 1 - taken, at: now }

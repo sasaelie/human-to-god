@@ -130,7 +130,7 @@ test('le moteur par défaut entraîne uniquement la personne qui subit la consé
   assert.deepEqual(child.knowledge.berry_toxic, neutral)
 })
 
-test('les essais de vannerie entraînent le modèle avec la capacité gagnée ou la dépense réellement subie', () => {
+test('les fibres tressées améliorent la maîtrise du geste, seule sa conséquence corporelle nourrit la valeur neuronale', () => {
   const brain = new NeuralLearningBrain()
   for (const success of [true, false]) {
     const world = meadow('forest')
@@ -144,7 +144,47 @@ test('les essais de vannerie entraînent le modèle avec la capacité gagnée ou
     assert.ok(human.energy < 100)
     assert.ok(human.neuralMemory)
     const score = predictNeuralValue(human.neuralMemory, { ...context, energy: 100 }, 'basket')
-    assert.ok(success ? score > 0 : score < 0)
+    assert.ok(score < 0)
+    assert.equal(human.craftKnowledge?.fluency, Number(success))
     assert.equal(predictNeuralValue(human.neuralMemory, context, 'hide'), 0)
   }
+})
+
+test('la même baie reçoit un retour nul à satiété et une valeur positive si seule l’énergie se rétablit', () => {
+  const brain = new NeuralLearningBrain()
+  function tasteAtEnergy(energy: number) {
+    const world = meadow(), human = world.humans[0]
+    Object.assign(human, { energy, hunger: 0, thirst: 0 })
+    world.resources.push({ id: 'resource-1', kind: 'berry_safe', ...spot, regrowthRemaining: 0 })
+    applyDecision(world, human, { type: 'interact', targetId: 'resource-1' }, brain, choice)
+    return human
+  }
+  const full = tasteAtEnergy(100), tired = tasteAtEnergy(50)
+  assert.equal(full.knowledge.berry_safe.value, 0)
+  assert.equal(full.neuralMemory?.recent.at(-1)?.reward, 0)
+  assert.equal(tired.hunger, 0)
+  assert.equal(tired.energy, 60)
+  assert.equal(tired.knowledge.berry_safe.hungerRelief, undefined)
+  assert.ok((tired.knowledge.berry_safe.energyRelief ?? 0) > 0)
+  assert.equal(tired.knowledge.berry_safe.value, tired.neuralMemory?.recent.at(-1)?.reward)
+  const rest = brain.learn(neutral, { action: 'rest', kind: 'rest', position: spot, deltaEnergy: 10, deltaHealth: 0, deltaHunger: 0 })
+  assert.equal(rest.value, tired.knowledge.berry_safe.value, 'le même gain d’énergie a la même valeur quel que soit le geste')
+  assert.ok(tired.logs.some(entry => entry.includes('repris 10 points d’énergie')))
+})
+
+test('à cibles identiques, changer le besoin inverse le choix selon ce qui a réellement été soulagé', () => {
+  const world = meadow(), human = world.humans[0]
+  const brain = new NeuralLearningBrain()
+  const plants = ['berry_safe', 'berry_toxic'] as const
+  for (const [i, kind] of plants.entries()) world.resources.push({
+    id: 'resource-' + i, kind, x: spot.x + (i ? 1 : -1), y: spot.y, regrowthRemaining: 0,
+  })
+  // Controlled counterfactual: sensory labels and distances stay fixed. Only each trial's measured effect changes.
+  for (const [i, kind] of plants.entries()) human.knowledge[kind] = brain.learn(neutral, {
+    action: 'taste', kind, position: spot, deltaHealth: 0, deltaHunger: i ? 0 : -35, deltaEnergy: i ? 15 : 0,
+  })
+  Object.assign(human, { hunger: 90, thirst: 0, energy: 100 })
+  assert.deepEqual(brain.decide(perceive(world, human), choice), { type: 'interact', targetId: 'resource-0' })
+  Object.assign(human, { hunger: 0, energy: 10 })
+  assert.deepEqual(brain.decide(perceive(world, human), choice), { type: 'interact', targetId: 'resource-1' })
 })

@@ -2,7 +2,7 @@ import { isFlooded } from './disasterTerrain'
 import type { FireCell, Position, Tile, World } from '../types/simulation'
 import { logHuman, remember } from './brain/cognitiveMemory'
 import { isBurned, markBurned } from './burnScars'
-import { climateOf } from './climate'
+import { climateOf, fuelWetnessAt } from './climate'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
 import { releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
@@ -58,7 +58,7 @@ export function igniteFromLightning(world: World, point: Position): boolean {
   if (!dryLand(world.tiles[cell]) || isFlooded(world, cell)) return false
   const fires = world.fires
   const existing = fires?.find(fire => fire.cell === cell)
-  const moisture = world.surfaceMoisture ?? 0
+  const moisture = fuelWetnessAt(world, cell)
   const intensity = (climateOf(world).weather === 'clear' ? 0.7 : 0.20) * (1 - 0.8 * moisture)
   if (existing) {
     existing.intensity = Math.max(existing.intensity, intensity)
@@ -129,14 +129,15 @@ export function updateFire(world: World, dt: number, random: () => number): void
   const priorCount = fires.length
   const priorScars = world.burnScars?.length ?? 0
   const weather = climateOf(world).weather
-  const moisture = world.surfaceMoisture ?? 0
   const precipitation = weather === 'rain' ? 0.85 : weather === 'snow' ? 1.15 : 0
-  const damping = Math.max(precipitation, (moisture - 0.55) * 0.9)
+  let dampenedByGround = false
   const heat = new Map<number, number>()
   const pulses = new Set<number>()
   let remaining = 0
   for (const fire of fires) {
     if (!dryLand(world.tiles[fire.cell])) continue
+    const damping = Math.max(precipitation, (fuelWetnessAt(world, fire.cell) - 0.55) * 0.9)
+    dampenedByGround ||= damping > 0
     const duration = Math.min(dt, fire.fuel / fuelPerSecond, damping ? fire.intensity / damping : Infinity)
     const oldFuel = fire.fuel, oldIntensity = fire.intensity
     fire.fuel = Math.max(0, oldFuel - duration * fuelPerSecond)
@@ -161,11 +162,12 @@ export function updateFire(world: World, dt: number, random: () => number): void
         const nx = x + dx, ny = y + dy, next = ny * world.width + nx
         if (nx < 0 || nx >= world.width || ny < 0 || ny >= world.height || occupied.has(next)) continue
         const fuel = fuelAt(world, next, bushes.has(next))
-        if (fuel) options.push({ cell: next, fuel, intensity: 0.48 })
+        if (fuel && fuelWetnessAt(world, next) < 0.9) options.push({ cell: next, fuel, intensity: 0.48 })
       }
+      const moisture = fuelWetnessAt(world, cell)
       if (!options.length || random() >= 0.62 * (1 - moisture) ** 2) continue
       const next = options[Math.floor(random() * options.length)]
-      next.intensity *= 1 - 0.8 * moisture
+      next.intensity *= 1 - 0.8 * fuelWetnessAt(world, next.cell)
       fires.push(next)
       occupied.add(next.cell)
       charGround(world, next.cell)
@@ -177,7 +179,7 @@ export function updateFire(world: World, dt: number, random: () => number): void
   }
   if (!fires.length) {
     const cause = precipitation ? 'Les précipitations ont éteint les derniers foyers.' :
-      damping ? 'Le sol encore humide a étouffé les derniers foyers.' : 'Le feu s’est éteint après avoir épuisé son combustible.'
+      dampenedByGround ? 'Le sol encore humide a étouffé les derniers foyers.' : 'Le feu s’est éteint après avoir épuisé son combustible.'
     const total = scars === 1 ? 'Une parcelle reste brûlée.' : `L’archipel compte désormais ${scars} parcelles brûlées.`
     recordIslandEvent(world, 'nature', `${cause} ${total}`)
   }

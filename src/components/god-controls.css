@@ -374,7 +374,7 @@
 }
 
 .terrain-canvas { -webkit-touch-callout: none; user-select: none; }
-.lightning-meter {
+.charge-meter {
   --charge: 0%;
   position: absolute;
   z-index: 1;

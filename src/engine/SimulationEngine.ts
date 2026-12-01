@@ -7,10 +7,10 @@ import { describeThought } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
-import { applyDecision, learnFromBites, learnFromRest, perceive, senseContext } from './systems/interactionSystem'
+import { applyDecision, learnFromBites, learnFromRest, learnFromExposure, perceive, senseContext } from './systems/interactionSystem'
 import { updateDisasters } from './disasters'
 import { updateApparitions } from './divinePresence'
-import { climateOf, updateSurfaceMoisture } from './climate'
+import { climateOf, COLD_ALERT_C, DRY_AIR_RH, HEAT_ALERT_C, updateSurfaceMoisture } from './climate'
 import { updateChemistry } from './chemistry'
 import { updateFire } from './fireSystem'
 import { updateForest } from './forest'
@@ -44,6 +44,15 @@ function recordClimateChange(world: World, previousTime: number): void {
   const after = climateOf(world, halfSecond / 2)
   if (after.season !== before.season) recordIslandEvent(world, 'nature', seasonChanges[after.season])
   if (after.weather !== before.weather) recordIslandEvent(world, 'nature', weatherChanges[after.weather])
+  if (before.temperature < HEAT_ALERT_C && after.temperature >= HEAT_ALERT_C) {
+    recordIslandEvent(world, 'nature', `Forte chaleur sur l’archipel. L’air atteint ${HEAT_ALERT_C} °C.`)
+  }
+  if (before.temperature > COLD_ALERT_C && after.temperature <= COLD_ALERT_C) {
+    recordIslandEvent(world, 'nature', `Grand froid sur l’archipel. L’air descend à ${COLD_ALERT_C} °C.`)
+  }
+  if (before.relativeHumidity >= DRY_AIR_RH && after.relativeHumidity < DRY_AIR_RH) {
+    recordIslandEvent(world, 'nature', `L’air devient sec. Son humidité passe sous ${DRY_AIR_RH} %.`)
+  }
 }
 
 export class SimulationEngine {
@@ -137,6 +146,7 @@ export class SimulationEngine {
         learnFromRest(this.world, human, this.brain, emit)
         considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
+        learnFromExposure(this.world, human, this.brain, context)
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const view = perceive(this.world, human, context, perceptionIndex, signs)

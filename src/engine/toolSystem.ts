@@ -45,7 +45,7 @@ export function useTool(
     const body = hideWithinReach(world, human, decision.targetId)
     if (!body) return
     const technique = human.hideKnowledge
-    const mastery = technique ? Math.max(0, technique.value) * technique.confidence : 0
+    const mastery = technique ? (technique.fluency ?? Math.max(0, technique.value)) * technique.confidence : 0
     const success = random() < 0.65 + 0.30 * mastery && Boolean(equipNewHide(world, human, body.species, body.sourceId))
     human.energy -= effort
     human.activity = 'acting'
@@ -65,7 +65,7 @@ export function useTool(
     const source = craftMaterialSources(world, human)[weaving ? 'fiber' : 'branch']
     if (!source) return
     const technique = weaving ? human.craftKnowledge : human.guardKnowledge
-    const mastery = technique ? Math.max(0, technique.value) * technique.confidence : 0
+    const mastery = technique ? (technique.fluency ?? Math.max(0, technique.value)) * technique.confidence : 0
     const success = random() < 0.45 + 0.45 * mastery
     human.energy -= effort
     human.activity = 'acting'
@@ -104,10 +104,10 @@ export function useTool(
     logTool(world, human, `a jeté la baie ${berryNames[portion]} de son panier.`)
     return
   }
-  const health = human.health, hunger = human.hunger
+  const health = human.health, hunger = human.hunger, energy = human.energy
   eatBerryPortion(human, portion)
   const deltaHealth = human.health - health, deltaHunger = human.hunger - hunger
   const effect = deltaHealth < 0 ? ' et a perdu de la santé' : deltaHunger < 0 ? ' et a apaisé sa faim' : ''
   logTool(world, human, `a mangé la baie ${berryNames[portion]} de son panier${effect}.`)
-  return { action: 'tasteStored', kind: portion, position: { x: human.x, y: human.y }, deltaHealth, deltaHunger }
+  return { action: 'tasteStored', kind: portion, position: { x: human.x, y: human.y }, deltaHealth, deltaHunger, deltaEnergy: human.energy - energy }
 }

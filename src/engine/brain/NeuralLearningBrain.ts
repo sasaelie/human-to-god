@@ -27,7 +27,7 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       if (!weight) return known
       const confidence = known.confidence + (1 - known.confidence) * weight
       const evidence = known.value * known.confidence * (1 - weight) + prediction * weight
-      return { value: evidence / confidence, confidence }
+      return { ...known, value: evidence / confidence, confidence }
     }
 
     const knowledge = { ...view.knowledge }
@@ -43,7 +43,9 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       if (gestureEstimates[action.gesture] === undefined) gestureEstimates[action.gesture] = predict(action.gesture)
     }
     return super.decide({
-      ...view, knowledge, waterKnowledge, gestureEstimates, restKnowledge: interpret('rest', view.restKnowledge),
+      ...view, knowledge, waterKnowledge, gestureEstimates,
+      thermalPrediction: Math.abs(view.thermalLoad ?? 0) >= 18 ? predict((view.thermalLoad ?? 0) < 0 ? 'coldExposure' : 'heatExposure') : 0,
+      restKnowledge: interpret('rest', view.restKnowledge),
       craftKnowledge: view.fibresHere && !view.basket ? interpret('basket', view.craftKnowledge) : view.craftKnowledge,
       guardKnowledge: view.barkHere && !view.barkGuard ? interpret('barkGuard', view.guardKnowledge) : view.guardKnowledge,
       hideKnowledge: view.hideSourceHere ? interpret('hide', view.hideKnowledge) : view.hideKnowledge,

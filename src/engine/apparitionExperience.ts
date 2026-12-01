@@ -1,3 +1,4 @@
+import { survivalReward } from './brain/survivalReward'
 import { GUIDE_SITE_RADIUS, type ApparitionMemory } from '../types/apparitionMemory'
 import type { DivineApparition, Human, Position, World } from '../types/simulation'
 import type { AgentBrain, EntityExperience, WaterExperience } from './brain/AgentBrain'
@@ -97,8 +98,7 @@ export function assessGuidance(world: World, human: Human, experience: EntityExp
   if (!memory || !guide || guide.response !== 'followed' || world.elapsedSeconds - guide.at > GUIDE_MEMORY_SECONDS ||
       (experience.action !== 'taste' && experience.action !== 'hunt' && experience.action !== 'drink') ||
       distance(human, guide) > GUIDE_SITE_RADIUS || distance(experience.position, guide) > GUIDE_SITE_RADIUS) return
-  const result = experience.deltaHealth / 30 - experience.deltaHunger / 60 -
-    (experience.action === 'drink' ? experience.deltaThirst / 35 : 0)
+  const result = survivalReward(experience)
   guide.response = result > 0 ? 'helped' : result < 0 ? 'hurt' : 'neutral'
   if (result !== 0) {
     const learned = brain.learn({ ...(memory.guideTrust ?? { value: 0, confidence: 0 }) },
@@ -109,6 +109,6 @@ export function assessGuidance(world: World, human: Human, experience: EntityExp
     }
   }
   const text = result > 0 ? 'A trouvé un soulagement en essayant sur le lieu indiqué.'
-    : result < 0 ? 'A éprouvé un effet pénible en essayant sur le lieu indiqué.' : 'A essayé sur le lieu indiqué sans changement de faim, de soif ou de santé.'
+    : result < 0 ? 'A éprouvé un effet pénible en essayant sur le lieu indiqué.' : 'A essayé sur le lieu indiqué sans ressentir de changement.'
   logHuman(human, text, world)
 }

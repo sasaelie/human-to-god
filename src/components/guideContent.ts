@@ -1,14 +1,14 @@
 import {
   BookOpenText, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Droplets, Eye, Feather, Fingerprint, Flame, Focus,
   FolderOpen, GitFork, Hand, Heart, Hexagon, House, Keyboard, Layers3, Map, MapPin, MessageCircle, Pause, PawPrint, Sprout, Trees,
-  Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
+  Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, Thermometer, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 import { fauna } from '../engine/fauna'
 import { animalSpecies } from '../types/simulation'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities, mapMaterials, mapSignals, mapWaters } from './MapLegend'
+import { mapBiomes, mapEntities, mapGroundStates, mapMaterials, mapSignals, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -37,9 +37,9 @@ const powerTips = {
   spawn_food: 'Dans Flore, choisissez les baies ambre comestibles ou les baies pourpres toxiques, puis touchez la terre. Les humains découvrent leurs effets en les goûtant.',
   spawn_tree: 'Dans Flore, choisissez un chêne, un aulne ou un pin sylvestre, puis sa taille. Touchez une case libre de prairie ou de forêt intacte. La jeune pousse grandit au fil des années.',
   spawn_spring: 'Touchez la terre ferme pour y faire jaillir de l’eau douce. Un humain qui boit à cette nouvelle source peut en mémoriser l’emplacement.',
-  smite: 'Dans Foudre, touchez pour frapper ou maintenez jusqu’à 1,5 s puis relâchez pour charger. La charge élargit la zone touchée. Glissez, ajoutez un second doigt ou pressez Échap pour annuler. Au clavier, maintenez Espace. Charge de la foudre propose aussi 50 % et 100 % en un seul toucher.',
-  asteroid: 'Dans Foudre, choisissez Astéroïde puis touchez le point d’impact. La chute avance avec le temps de l’île. Sur terre, elle laisse un cratère. En pause, reprenez le temps pour voir tomber l’astéroïde.',
-  tsunami: 'Dans Foudre, choisissez Tsunami puis touchez la mer. La vague progresse sur les eaux et les terrains côtiers suffisamment bas qui communiquent avec elle. Le journal de l’île rend compte de son passage.',
+  smite: 'Dans Foudre, touchez pour frapper ou maintenez jusqu’à 1,5 s puis relâchez pour frapper plus fort. La charge élargit la zone touchée. Glissez, ajoutez un second doigt ou pressez Échap pour annuler. Au clavier, maintenez Espace. Charge du phénomène propose aussi 50 % et 100 % en un seul toucher.',
+  asteroid: 'Dans Foudre, choisissez Astéroïde. Touchez pour un petit impact ou maintenez jusqu’à 1,5 s puis relâchez. La charge augmente les dégâts et la taille du cratère terrestre. En mer, un impact chargé à au moins 50 % peut soulever une vague. La chute reprend avec le temps de l’île.',
+  tsunami: 'Dans Foudre, choisissez Tsunami. Touchez la mer pour une petite vague ou maintenez jusqu’à 1,5 s puis relâchez. Une vague plus chargée porte plus loin et franchit des terrains côtiers plus hauts, si l’eau peut les atteindre depuis la mer. À son retrait, la terre inondée reste humide et sa neige a été emportée.',
   spawn_dread: 'Dans Humain, choisissez Apparition inquiétante puis touchez son lieu d’apparition. Un humain qui aperçoit la silhouette à proximité peut ressentir de la frayeur. Consultez Mémoire dans sa fiche.',
   spawn_angel: 'Dans Humain, choisissez Ange. Touchez son lieu d’apparition, puis le lieu qu’il indiquera. Vous pouvez annuler entre les deux touches. Chaque humain décide de suivre ou d’ignorer le signe. Il doit pouvoir rejoindre le lieu et y faire une expérience pour juger le conseil.',
 } satisfies Record<MapPower, string>
@@ -100,6 +100,10 @@ export const guideSections: readonly GuideSection[] = [
         items: mapBiomes.map(([label, color]) => ({ label, color, icon: Hexagon, symbol: 'biome', text: biomeTips[label] })),
       },
       {
+        title: 'État du sol',
+        items: mapGroundStates.map(({ title, color, text }) => ({ label: title, color, icon: Hexagon, symbol: 'biome', text })),
+      },
+      {
         title: 'Reconnaître les eaux',
         items: mapWaters.map(({ title, color, icon }) => ({ label: title, color, icon, text: waterTips[title] })),
       },
@@ -122,7 +126,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Zoom + et −', icon: Plus, text: 'Utilisez + et − pour changer d’échelle. Le pourcentage indique le zoom actuel.' },
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
-          { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée agit au centre. Maintenez puis relâchez Espace sur Foudre pour doser la charge. Échap annule l’appui ou le premier point d’un ange. Les touches + et − règlent le zoom.' },
+          { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée agit au centre. Maintenez puis relâchez Espace pour doser la charge de la foudre, d’un astéroïde ou d’un tsunami. Échap annule l’appui ou le premier point d’un ange. Les touches + et − règlent le zoom.' },
           { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche humains, animaux, buissons et dépouilles. Relief affiche les chênes, les aulnes et les pins sylvestres. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
         ],
       },
@@ -138,12 +142,13 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Santé', icon: Heart, color: '#9dcc9b', text: 'Le cœur indique les points de vie. Une morsure ou des baies toxiques les font baisser. À zéro, l’humain meurt.' },
           { label: 'Faim', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la faim. Elle augmente avec le temps. À 100, l’humain commence à perdre de la santé.' },
           { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Un humain peut découvrir en buvant les effets de l’eau douce et de l’eau salée.' },
+          { label: 'Froid et chaleur', icon: Thermometer, text: 'Dans Climat, comparez la température de l’air sur place avec l’état du corps. Le froid ou la chaleur peuvent persister après un déplacement. Dans Mémoire, les lieux thermiques correspondent à un changement éprouvé par cet individu.' },
           { label: 'Humidité corporelle', icon: Droplets, color: '#8bdfcd', text: 'Cette valeur indique à quel point l’humain est mouillé. La pluie, la neige et la traversée d’un haut-fond ou d’une rivière la font monter. La neige mouille plus lentement que la pluie. Sur terre, par temps sec, la chaleur et le vent accélèrent le séchage.' },
           { label: 'Couvert des arbres', icon: Trees, text: 'Près du tronc d’un arbre adulte vivant, le feuillage atténue les précipitations et le vent. Le pourcentage de couvert diminue vers le bord du feuillage. Par temps frais, le sommeil rend moins d’énergie. Le vent et un corps mouillé accentuent cet effet.' },
           { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
           { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'Avec une fibre végétale en main ou à portée, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
           { label: 'Protection d’écorce', icon: Shield, text: 'Avec une branche en main ou à portée, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
-          { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
+          { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Les effets associés précisent quel besoin a été soulagé selon son expérience ou un témoignage. La maîtrise indique son habileté à produire un objet. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
           { label: 'Dernière décision', icon: ScanEye, text: 'Ouvrez Savoirs dans la fiche d’un humain pour voir son dernier choix. Retrouvez dans le journal individuel les conséquences vécues et les circonstances dans lesquelles il emploie des mots.' },
           { label: 'Objets transportés', icon: Hand, text: 'Touchez Objets dans une fiche humaine pour inspecter les pièces transportées. Gestes et découvertes indique comment la personne a appris et sa confiance. Au sol, certains assemblages abritent de la pluie. Le couvert des objets apparaît dans la fiche d’un humain lorsqu’il en bénéficie.' },
           { label: 'Alertes et coopération', icon: UsersRound, text: 'Dans Mémoire, retrouvez où un loup a été aperçu et qui a donné l’alerte. L’onglet Famille montre la confiance acquise envers les témoins et les effets appris d’une action en groupe.' },
@@ -200,7 +205,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Pause, ×1, ×3, ×10 et ×50', icon: Pause, text: 'Choisissez une vitesse pour laisser vivre l’île. À ×50, une seconde réelle représente une année du monde si votre appareil suit ce rythme. Pause suspend le temps et laisse les pouvoirs disponibles. Reprendre rétablit la vitesse précédente.' },
           { label: 'Calendrier', icon: Compass, text: 'Sous le titre, la date commence à −2 500 000 ans et avance chaque fois que 50 secondes s’écoulent sur l’île. À côté figure l’âge du monde. Dans Statistiques, Année atteinte situe la date avant ou après le présent. Le journal date aussi chaque événement.' },
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
-          { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le panneau affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique sa propre humidité corporelle.' },
+          { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le vent et l’humidité de l’air décrivent l’atmosphère. L’humidité régionale du sol est la moyenne des six types de terrain, répartis selon le relief et la forêt. La neige régionale maximale est la plus grande épaisseur parmi ces six types. Un tsunami peut mouiller une seule rive. Climat, dans la fiche d’un humain, donne les mesures au lieu où il se trouve et ce qu’il ressent.' },
           { label: 'Après une catastrophe', icon: Shield, text: 'Un humain qui survit à une blessure due à l’impact, à la vague ou à l’onde de foudre peut garder le souvenir du lieu dangereux. Retrouvez sa blessure dans son journal et le lieu dans Mémoire. Un témoin éloigné n’acquiert pas automatiquement cette expérience.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
           { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 derniers événements de l’archipel. Les filtres distinguent les événements humains, divins ou naturels. Naissances regroupe les enfants et les petits des animaux encore mentionnés dans le journal. Depuis une naissance, ouvrez la fiche du petit pour retrouver ses parents.' },
