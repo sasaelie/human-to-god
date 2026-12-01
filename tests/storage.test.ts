@@ -3,7 +3,9 @@ import { strict as assert } from 'node:assert'
 import { test, type TestContext } from 'node:test'
 import { IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
 import { deleteDB, openDB } from 'idb'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { TICK_SECONDS } from '../src/engine/constants'
+import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { isValidWorld } from '../src/storage/validateWorld'
@@ -621,7 +623,12 @@ test('une révélation ancienne est restaurée uniquement pour le témoin identi
   const lesson = 'les loups sont dangereux'
   personal.logs = [`A appris par révélation que ${lesson}.`]
   island.logs = ['A exploré la prairie.']
-  natural.logs = ['A subi une morsure de loup et perdu 25 points de santé.']
+  const toxic = world.resources.find(plant => plant.kind === 'berry_toxic')
+  assert.ok(toxic)
+  natural.x = toxic.x
+  natural.y = toxic.y
+  applyDecision(world, natural, { type: 'interact', targetId: toxic.id }, new LocalLearningBrain(), () => 0.5)
+  assert.ok(natural.knowledge.berry_toxic.value < 0 && natural.knowledge.berry_toxic.confidence > 0)
   recent.logs = [...personal.logs]
   for (const human of world.humans) human.knowledge.predator = { value: -1, confidence: 1 }
   world.journal = [
@@ -643,5 +650,15 @@ test('une révélation ancienne est restaurée uniquement pour le témoin identi
   assert.deepEqual(loaded.world, expected)
   assert.deepEqual(loaded.clock, clock)
   await reader.save(loaded)
-  assert.deepEqual((await db.open().load())?.world, expected)
+  const resaved = await db.open().load()
+  assert.ok(resaved)
+  assert.deepEqual(resaved.world, expected)
+  const control = new SimulationEngine(expected, undefined, clock)
+  const replay = new SimulationEngine(resaved.world, undefined, resaved.clock)
+  for (const simulation of [control, replay]) {
+    simulation.setSpeed(3)
+    simulation.advance(1.02)
+  }
+  assert.deepEqual(replay.world, control.world)
+  assert.deepEqual(replay.clock, control.clock)
 })
