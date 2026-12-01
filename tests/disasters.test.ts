@@ -16,13 +16,13 @@ const still: AgentBrain = { decide: () => ({ type: 'idle' }), learn: previous =>
 const sea = { x: 1.5, y: 3.5 }, coast = { x: 2.5, y: 3.5 }
 const upland = { x: 9.5, y: 3.5 }
 
-function shore(): World {
+function shore(width = 16, ridge = 7): World {
   const world = generateWorld(319)
-  world.width = 16
+  world.width = width
   world.height = 8
-  world.tiles = Array.from({ length: 128 }, (_, i) => i % 16 < 2
+  world.tiles = Array.from({ length: width * world.height }, (_, i) => i % width < 2
     ? { biome: 'shallow_water', island: null, elevation: -0.1 }
-    : { biome: 'grass', island: 'main', elevation: i % 16 === 7 ? 0.9 : 0.05 })
+    : { biome: 'grass', island: 'main', elevation: i % width === ridge ? 0.9 : 0.05 })
   world.resources = []
   world.objects = []
   world.brinePools = []
@@ -107,7 +107,7 @@ test('l’astéroïde en pause attend son échéance et conserve cratère, dépo
   step(resumed, 0.05)
   assert.deepEqual(resumed, world)
   assert.equal(world.fallingAsteroids, undefined)
-  assert.equal(terrainElevationAt(world, cell), tiles[cell].elevation - 0.36)
+  assert.equal(terrainElevationAt(world, cell), tiles[cell].elevation - 0.54)
   assert.deepEqual(world.tiles, tiles)
   assert.deepEqual(world.remains?.map(({ x, y }) => ({ x, y })), [point, point])
   assert.deepEqual(stone.location, { kind: 'ground', ...point })
@@ -130,16 +130,39 @@ test('un impact dans l’eau reste marin et seule une charge suffisante déclenc
 })
 
 test('la charge étend les conséquences de la foudre sans affecter une victime distante', () => {
-  for (const charge of [0, 0.3, 1]) {
+  for (const charge of [0, 0.3, 0.99, 1]) {
     const world = shore(), engine = new SimulationEngine(world, still)
-    world.animals = [3, 10].map((x, i) => ({ id: 'animal-' + i, species: 'rabbit', kind: 'prey', x: x + 0.5, y: coast.y }))
+    const [near, outer, far] = world.animals = [1, 5, 8].map((distance, i) => ({
+      id: 'animal-' + i, species: 'rabbit', kind: 'prey', health: 100, x: coast.x + distance, y: coast.y,
+    }))
     const result = engine.usePower({ power: 'smite', point: coast, radius: 0, terrainOnly: true, charge })
     assert.ok(result.ok)
-    const injured = world.animals[0].health ?? 100
-    assert.equal(injured < 100, charge > 0)
-    assert.equal(injured <= 40, charge === 1)
-    assert.equal(world.animals[1].health, undefined)
+    if (charge === 1) {
+      assert.equal(near.health, 0)
+      assert.ok(world.remains?.some(body => body.sourceId === near.id))
+      assert.ok(Math.abs(outer.health - 80) < 1e-8)
+    } else {
+      const expectedDamage = 80 * charge * Math.max(0, 1 - 1 / (0.8 + 3.2 * charge))
+      assert.ok(Math.abs(near.health - (100 - expectedDamage)) < 1e-8)
+      assert.equal(outer.health, 100)
+    }
+    assert.equal(far.health, 100)
     assert.equal(result.event?.charge ?? 0, charge)
+  }
+})
+
+test('seule la pleine charge de l’astéroïde atteint un animal à douze cases de l’impact', () => {
+  for (const charge of [0.99, 1]) {
+    const world = shore(), engine = new SimulationEngine(world, still)
+    const animal = { id: 'animal-1', species: 'rabbit' as const, kind: 'prey' as const, health: 100, x: coast.x + 12, y: coast.y }
+    world.animals.push(animal)
+    assert.ok(engine.usePower({ power: 'asteroid', point: coast, radius: 0, charge }).ok)
+    step(world, ASTEROID_FALL_SECONDS)
+    assert.ok(Math.abs(animal.health - (charge === 1 ? 44.5 : 100)) < 1e-8)
+    const crater = world.craters?.[0]
+    assert.ok(crater)
+    assert.equal(crater.radius, charge === 1 ? 9 : 2 + 4 * charge)
+    assert.ok(Math.abs(crater.depth - (charge === 1 ? 0.54 : 0.12 + 0.24 * charge)) < 1e-8)
   }
 })
 
@@ -156,6 +179,25 @@ test('charger l’astéroïde élargit et approfondit le cratère au même lieu'
     if (i === 0) continue
     assert.ok(crater.radius > craters[i - 1].radius)
     assert.ok(crater.depth > craters[i - 1].depth)
+  }
+})
+
+test('à pleine charge, la vague blesse davantage sur sa route et atteint soixante cases de terrain bas', () => {
+  for (const charge of [0.99, 1]) {
+    const world = shore(66, 64), engine = new SimulationEngine(world, still)
+    const animal = { id: 'animal-1', kind: 'prey' as const, species: 'rabbit' as const, health: 100, x: sea.x + 30, y: sea.y }
+    world.animals.push(animal)
+    assert.ok(engine.usePower({ power: 'tsunami', point: sea, radius: 0, charge }).ok)
+    const wave = world.tsunamis?.[0]
+    assert.ok(wave)
+    step(world, 20)
+    const range = charge === 1 ? 60 : 40
+    const peakDamage = charge === 1 ? 180 : 119
+    const expectedHealth = 100 - peakDamage * (1 - 30 / (range + 1))
+    assert.ok(Math.abs(animal.health - expectedHealth) < 1e-8)
+    const lastCell = cellAt(world, { x: sea.x + range, y: sea.y })
+    assert.ok(wave.visited.includes(lastCell))
+    assert.ok(!wave.visited.includes(lastCell + 1))
   }
 })
 

@@ -85,7 +85,7 @@ test('la reprise rejoue une seule fois les impacts et les cases inondées après
   assert.ok(center >= 0)
   const coast = { x: center % world.width + 0.5, y: Math.floor(center / world.width) + 0.5 }
   const land = { x: world.humans[0].x, y: world.humans[0].y }
-  assert.ok(live.usePower({ power: 'asteroid', point: land, radius: 1, charge: 0.75 }).ok)
+  assert.ok(live.usePower({ power: 'asteroid', point: land, radius: 1, charge: 1 }).ok)
   assert.ok(live.usePower({ power: 'tsunami', point: coast, radius: 1, charge: 1 }).ok)
   live.advance(0.39)
   assert.equal(world.fallingAsteroids?.length, 1)
@@ -106,16 +106,25 @@ test('la reprise rejoue une seule fois les impacts et les cases inondées après
     engine.advance(1.37)
     assert.equal(engine.world.fallingAsteroids?.length ?? 0, 0)
     assert.equal(engine.world.craters?.length, 1)
+    assert.equal(engine.world.craters[0].radius, 9)
   }
   assert.deepEqual(replay.world, world)
   assert.deepEqual(replay.clock, live.clock)
   await reader.save({ world: replay.world, clock: replay.clock })
-  const afterImpact = await db.open().load()
+  const afterImpactStore = db.open()
+  const afterImpact = await afterImpactStore.load()
   assert.ok(afterImpact)
   const resumeAgain = new SimulationEngine(afterImpact.world, undefined, afterImpact.clock)
-  for (const engine of [live, resumeAgain]) engine.advance(12)
-  assert.equal(resumeAgain.world.tsunamis?.length ?? 0, 0)
+  for (const engine of [live, resumeAgain]) engine.advance(10)
+  assert.ok((resumeAgain.world.tsunamis?.[0].step ?? 0) > 40)
   assert.deepEqual(resumeAgain.world, world)
+  await afterImpactStore.save({ world: resumeAgain.world, clock: resumeAgain.clock })
+  const savedFront = await db.open().load()
+  assert.ok(savedFront)
+  const lastStretch = new SimulationEngine(savedFront.world, undefined, savedFront.clock)
+  for (const engine of [live, lastStretch]) engine.advance(5)
+  assert.equal(lastStretch.world.tsunamis?.length ?? 0, 0)
+  assert.deepEqual(lastStretch.world, world)
 })
 
 test('une apparition et ses témoins reprennent avant puis après son expiration sans recréer de visite', async t => {
@@ -191,7 +200,7 @@ test('les anciennes îles sans catastrophe se chargent et une vague corrompue es
     { tsunamis: [{ ...wave, visited: [0, 1, 1] }] }, { tsunamis: [{ ...wave, front: [1, 1] }] },
     { tsunamis: [{ ...wave, front: [] }] }, { tsunamis: [{ ...wave, visited: [0, world.tiles.length] }] },
     { tsunamis: [{ ...wave, step: 41 }] }, { tsunamis: [{ ...wave, ...inland, visited: [inlandCell], front: [inlandCell] }] },
-    { craters: [mark, mark] }, { craters: [{ ...mark, depth: 0.5 }] }, { craters: [{ ...mark, x: 0.25 }] },
+    { craters: [mark, mark] }, { craters: [{ ...mark, depth: 0.55 }] }, { craters: [{ ...mark, x: 0.25 }] },
     { apparitions: [visitor, visitor] }, { apparitions: [{ ...visitor, kind: 'dread' }] },
     { apparitions: [{ ...visitor, appearedAt: 2, expiresAt: 252 }] }, { apparitions: [{ ...visitor, expiresAt: 249 }] },
     { apparitions: [visitor], nextApparitionId: 2 }, { apparitions: [{ ...visitor, destination: { x: world.width, y: 0 } }] },

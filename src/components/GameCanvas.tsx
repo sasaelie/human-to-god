@@ -121,7 +121,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       element.style.top = `max(38px, ${press.point.y}px)`
       const draw = (now: number) => {
         const value = chargeAt(press, now)
-        const percent = String(Math.round(value * 100))
+        const percent = String(Math.floor(value * 100))
         if (element.getAttribute('aria-valuenow') !== percent) {
           element.setAttribute('aria-valuenow', percent)
           element.style.setProperty('--charge', percent + '%')

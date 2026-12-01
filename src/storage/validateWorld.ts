@@ -9,8 +9,7 @@ import { materialKinds } from '../types/materials'
 import { materialGestures, practiceLimit } from '../types/materialPractice'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER } from '../types/chemistry'
 import { boneYields, MATERIAL_HAND_LIMIT, MATERIAL_PART_LIMIT, MAX_PART_MASS } from '../engine/materials'
-import { MAX_ASTEROIDS, MAX_TSUNAMIS, MAX_WAVE_RANGE, MIN_CRATER_RADIUS, MAX_CRATER_RADIUS,
-  MIN_CRATER_DEPTH, MAX_CRATER_DEPTH, waveRange, WAVE_STEP_SECONDS } from '../engine/disasterTerrain'
+import { craterDepth, craterRadius, MAX_ASTEROIDS, MAX_TSUNAMIS, waveRange, WAVE_STEP_SECONDS } from '../engine/disasterTerrain'
 import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engine/climate'
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
 import { guideResponses } from '../types/apparitionMemory'
@@ -360,14 +359,15 @@ function validDisasters(world: Fields, tiles: unknown[], width: number, at: numb
   if (!optional(world.fallingAsteroids, incoming => list(incoming, projectile, MAX_ASTEROIDS)) ||
       !optional(world.craters, craters => list(craters, crater => {
         if (!record(crater) || !centered(crater) ||
-            !between(crater.radius, MIN_CRATER_RADIUS, MAX_CRATER_RADIUS) ||
-            !between(crater.depth, MIN_CRATER_DEPTH, MAX_CRATER_DEPTH)) return false
+            !between(crater.radius, craterRadius(0), craterRadius(1)) ||
+            !between(crater.depth, craterDepth(0), craterDepth(1))) return false
         const cell = Math.floor(crater.y) * width + Math.floor(crater.x)
         if (craterCenters.has(cell)) return false
         craterCenters.add(cell)
         return true
       }, tiles.length))) return false
-  const waveLimit = Math.min(tiles.length, 1 + 2 * MAX_WAVE_RANGE * (MAX_WAVE_RANGE + 1))
+  const maxRange = waveRange(1)
+  const waveLimit = Math.min(tiles.length, 1 + 2 * maxRange * (maxRange + 1))
   const cellIsValid = (cell: unknown): cell is number => between(cell, 0, tiles.length - 1) && Number.isInteger(cell)
   return optional(world.tsunamis, waves => list(waves, wave => {
     if (!projectile(wave) || !centered(wave) || !between(wave.step, 0, waveRange(wave.charge)) || !Number.isInteger(wave.step) ||

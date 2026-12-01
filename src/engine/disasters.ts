@@ -2,8 +2,8 @@ import type { FallingAsteroid, ImpactCrater, Position, TsunamiWave, World, World
 import { remember } from './brain/cognitiveMemory'
 import { soakWaveGround } from './climate'
 import { markBurned } from './burnScars'
-import { ASTEROID_FALL_SECONDS, cellAt, MAX_ASTEROIDS, MAX_CRATER_DEPTH, MAX_CRATER_RADIUS,
-  MAX_TSUNAMIS, MIN_CRATER_DEPTH, MIN_CRATER_RADIUS, seaCell, terrainElevationAt, waveHeight,
+import { ASTEROID_FALL_SECONDS, cataclysmEffect, cellAt, craterDepth, craterRadius, MAX_ASTEROIDS,
+  MAX_TSUNAMIS, seaCell, terrainElevationAt, waveHeight,
   waveRange, WAVE_STEP_SECONDS } from './disasterTerrain'
 import { reserveSerial } from './entityIds'
 import { archiveDeath, individualLabel } from './family'
@@ -102,8 +102,9 @@ export function summonTsunami(world: World, point: Position, charge: number) {
 
 export function lightningSurge(world: World, point: Position, charge: number): void {
   if (!validCharge(charge) || charge <= 0 || cellAt(world, point) < 0) return
-  const radius = 0.8 + 3.2 * charge
-  harm(world, 'lightning', spot => 80 * charge * around(point, radius, spot), world.elapsedSeconds)
+  const radius = cataclysmEffect(charge, 0.8, 4)
+  const damage = cataclysmEffect(charge, 0, 80)
+  harm(world, 'lightning', spot => damage * around(point, radius, spot), world.elapsedSeconds)
   if (charge < 0.35) return
   forDisk(world, point, radius, (_cell, site, fraction) => {
     if (fraction * charge >= 0.35) igniteFromLightning(world, site)
@@ -112,8 +113,7 @@ export function lightningSurge(world: World, point: Position, charge: number): v
 
 function addCrater(world: World, hit: FallingAsteroid): ImpactCrater {
   const cell = cellAt(world, hit)
-  const crater = { ...centre(world, cell), radius: MIN_CRATER_RADIUS + (MAX_CRATER_RADIUS - MIN_CRATER_RADIUS) * hit.charge,
-    depth: MIN_CRATER_DEPTH + (MAX_CRATER_DEPTH - MIN_CRATER_DEPTH) * hit.charge }
+  const crater = { ...centre(world, cell), radius: craterRadius(hit.charge), depth: craterDepth(hit.charge) }
   const previous = world.craters ?? [], index = previous.findIndex(other => cellAt(world, other) === cell)
   if (index < 0) world.craters = [...previous, crater]
   else if (crater.depth > previous[index].depth) {
@@ -145,8 +145,9 @@ function landImpact(world: World, hit: FallingAsteroid): void {
 
 function impact(world: World, hit: FallingAsteroid, at: number, emit?: WorldEventSink): void {
   const cell = cellAt(world, hit), ocean = seaCell(world, cell), wet = ocean || !!world.tiles[cell].freshwater
-  const radius = 3 + hit.charge * 7
-  harm(world, 'impact', spot => (wet ? 65 + 60 * hit.charge : 120 + 65 * hit.charge) * around(hit, radius, spot), at)
+  const radius = cataclysmEffect(hit.charge, 3, 10)
+  const damage = wet ? cataclysmEffect(hit.charge, 65, 125) : cataclysmEffect(hit.charge, 120, 185)
+  harm(world, 'impact', spot => damage * around(hit, radius, spot), at)
   let message: string
   if (wet) {
     for (const human of world.humans) if (around(hit, radius, human) > 0) human.wetness = 100
@@ -170,7 +171,8 @@ function impact(world: World, hit: FallingAsteroid, at: number, emit?: WorldEven
 function applyWater(world: World, wave: TsunamiWave, arrivals: Map<number, number>, at: number): void {
   soakWaveGround(world, arrivals.keys())
   const intensity = Math.max(0, 1 - wave.step / (waveRange(wave.charge) + 1))
-  harm(world, 'wave', spot => arrivals.has(cellAt(world, spot)) ? (20 + 100 * wave.charge) * intensity : 0, at)
+  const damage = cataclysmEffect(wave.charge, 20, 120) * intensity
+  harm(world, 'wave', spot => arrivals.has(cellAt(world, spot)) ? damage : 0, at)
   if (world.fires) world.fires = world.fires.filter(fire => !arrivals.has(fire.cell))
   for (const bush of world.resources) {
     if (arrivals.has(cellAt(world, bush))) bush.regrowthRemaining = Math.max(bush.regrowthRemaining, 20 * intensity)
