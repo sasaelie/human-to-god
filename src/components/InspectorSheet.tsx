@@ -16,7 +16,9 @@ import type { MaterialAction } from '../types/materials'
 import type { NeuralKind } from '../types/neural'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
+import { formatWorldYear, worldAgeYears } from '../engine/time'
 import { FamilyPanel } from './FamilyPanel'
+import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
 import { HumanObjects, type CarriedSummary } from './MaterialInspector'
 import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory, World } from '../types/simulation'
@@ -332,6 +334,7 @@ function InspectorContent({
   const teachOpener = useRef<HTMLButtonElement>(null)
   const firstChoice = useRef<HTMLInputElement>(null)
   const returnToTeach = useRef(false)
+  const firstGeneration = human.generation === 1 && human.parentIds === null
 
   useLayoutEffect(() => {
     if (teaching) firstChoice.current?.focus({ preventScroll: true })
@@ -373,7 +376,7 @@ function InspectorContent({
         <span className="obs-seal"><Fingerprint aria-hidden="true" /></span>
         <div className="obs-head-copy"><p className="obs-eyebrow">Fiche individuelle</p>
           <h2 id={`${id}-title`}>{human.name}</h2>
-          <p className="obs-subtitle">{coordinate.format(human.age)} ans <span>·</span> Génération {human.generation}
+          <p className="obs-subtitle">{formatIndividualAge(human.age)} <span>·</span> Génération {human.generation}
             {/^human-\d+$/.test(human.id) && <> <span>·</span> n°{human.id.slice(6)}</>}
             {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
           </p>
@@ -453,6 +456,12 @@ function InspectorContent({
                   tab === 'Objets' ? <HumanObjects human={human} objects={carried} onOpen={onInspectObject} onJournal={showJournal} /> :
                   tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
                   tab === 'Famille' ? <>
+                    <section className="natural-details"><h3>Chronologie</h3>
+                      <dl><div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
+                        {firstGeneration && <div><dt>Origine</dt><dd>Fondateur ou origine non enregistrée</dd></div>}
+                      </dl>
+                      {firstGeneration && <p>Les fondateurs et les humains créés par votre pouvoir arrivent déjà adultes.</p>}
+                    </section>
                     <FamilyPanel family={family} onInspect={onInspect} />
                     {!!human.cooperation?.ties?.length && <section className="natural-details"><h3>Confiance après une alerte</h3>
                       <dl>{human.cooperation.ties.map(tie => <div key={tie.id}><dt>

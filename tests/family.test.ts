@@ -4,6 +4,19 @@ import { archivedIndividual, familyDetails, familyRecord } from '../src/engine/f
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { formatIndividualAge } from '../src/components/formatIndividualAge'
+
+test('la fiche exprime uniquement les années et mois révolus de l’individu', () => {
+  assert.equal(formatIndividualAge(0), '0 mois')
+  assert.equal(formatIndividualAge(0.5), '6 mois')
+  assert.equal(formatIndividualAge(0.999), '11 mois')
+  assert.equal(formatIndividualAge(1), '1 an')
+  assert.equal(formatIndividualAge(1.5), '1 an et 6 mois')
+  assert.equal(formatIndividualAge(1.999), '1 an et 11 mois')
+  assert.equal(formatIndividualAge(2), '2 ans')
+  assert.equal(formatIndividualAge(17.96), '17 ans et 11 mois')
+  assert.equal(formatIndividualAge(25 + 1 / 12), '25 ans et 1 mois')
+})
 
 test('la filiation reste navigable dans les deux sens après décès et disparition de la dépouille humaine', () => {
   const world = generateWorld(37)

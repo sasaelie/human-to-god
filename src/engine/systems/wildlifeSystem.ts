@@ -1,7 +1,7 @@
 import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze,
   islandAt, maturityAge, WOLF_FEEDING, wolfHunger, wolfSeeksFood } from '../animalSociety'
-import { WILDLIFE } from '../constants'
+import { PHYSIOLOGY, WILDLIFE } from '../constants'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
 import { interceptBite } from '../toolSystem'
@@ -82,7 +82,13 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     const island = islandAt(world, wolf)
     if (!island) continue
     const motion = prepareMotion(wolf, dt, random)
-    if ((wolf.age ?? maturityAge('wolf')) < maturityAge('wolf')) {
+    // When adulthood begins inside a step, only the time after the birthday can be
+    // spent hunting. At the exact end of a step the first pursuit starts on the next one.
+    const maturity = maturityAge('wolf')
+    const ageAtStart = (wolf.age ?? maturity) - dt * PHYSIOLOGY.yearsPerSecond
+    const juvenileSeconds = Math.max(0, (maturity - ageAtStart) / PHYSIOLOGY.yearsPerSecond)
+    const adultSeconds = remainingSeconds(dt, juvenileSeconds)
+    if (!adultSeconds) {
       const parent = wolves.find(other => wolf.parentIds?.includes(other.id) &&
         Math.hypot(wolf.x - other.x, wolf.y - other.y) < WILDLIFE.wolfSight && crossesLand(world, wolf, other, island))
       if (parent) {
@@ -99,10 +105,10 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     if (!target) {
       if (seeking && wolf.signal?.kind === 'hunt') {
         const dx = wolf.signal.x - wolf.x, dy = wolf.signal.y - wolf.y
-        move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.chaseSpeed))
+        move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
         continue
       }
-      move(world, wolf, island, motion, wanderHeading(motion, random), dt * WILDLIFE.patrolSpeed)
+      move(world, wolf, island, motion, wanderHeading(motion, random), adultSeconds * WILDLIFE.patrolSpeed)
       continue
     }
     disturbed?.add(wolf)
@@ -110,8 +116,8 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     const dx = target.x - wolf.x
     const dy = target.y - wolf.y
     if (!withinReach(world, wolf, target, island)) {
-      move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.chaseSpeed))
-      wolf.hunger = Math.min(100, wolfHunger(wolf) + WOLF_FEEDING.extraChaseHungerPerSecond * dt)
+      move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
+      wolf.hunger = Math.min(100, wolfHunger(wolf) + WOLF_FEEDING.extraChaseHungerPerSecond * adultSeconds)
     }
     if (motion.biteCooldown > 0 || !withinReach(world, wolf, target, island)) continue
     motion.biteCooldown = WILDLIFE.biteCooldown
@@ -169,7 +175,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       return false
     })
   }
-  if (disturbed) breedAnimals(world, disturbed)
+  if (disturbed) breedAnimals(world, disturbed, world.elapsedSeconds + dt)
   return bites
 }
 

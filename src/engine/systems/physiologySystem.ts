@@ -6,7 +6,7 @@ import { updateBodyExposure } from '../exposure'
 import { speciesLabel } from '../family'
 import { recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
-import { remainingSeconds } from '../time'
+import { completedAgeYears, hasReachedAge, remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
 import type { WildlifeBite } from './wildlifeSystem'
@@ -40,11 +40,14 @@ function advanceVitals(human: Human, seconds: number, thirstRate: number, restEf
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
   human.age = Math.min(PHYSIOLOGY.maxAge, human.age + seconds * PHYSIOLOGY.yearsPerSecond)
-  if (human.age >= PHYSIOLOGY.maxAge) human.health = 0
+  if (hasReachedAge(human.age, PHYSIOLOGY.maxAge)) {
+    human.age = PHYSIOLOGY.maxAge
+    human.health = 0
+  }
 }
 
 function canReproduce(human: Human): boolean {
-  return human.age >= PHYSIOLOGY.adultAge &&
+  return hasReachedAge(human.age, PHYSIOLOGY.adultAge) &&
     human.reproductionCooldown === 0 &&
     human.health > PHYSIOLOGY.reproductionMinHealth &&
     human.hunger < PHYSIOLOGY.reproductionMaxHunger &&
@@ -84,15 +87,16 @@ export function updatePhysiology(
   const weather = climate ?? climateOf(world)
   const heat = Math.max(0, weather.temperature - HYDRATION.heatThreshold)
   const thirstRate = HYDRATION.thirstPerSecond * (1 + heat * HYDRATION.heatRatePerDegree)
+  const endTime = world.elapsedSeconds + seconds
   let survivors = 0
   const potentialParents: Human[] = []
   for (const human of world.humans) {
     const wasAlive = human.health > 0
-    if (human.health > 0 && human.activity === 'acting' && human.moveDirection) {
-      moveHuman(world, human, human.moveDirection, seconds)
+    if (wasAlive) {
+      if (human.activity === 'acting' && human.moveDirection) moveHuman(world, human, human.moveDirection, seconds)
+      const restEfficiency = updateBodyExposure(world, human, weather, seconds)
+      advanceVitals(human, seconds, thirstRate, restEfficiency)
     }
-    const restEfficiency = updateBodyExposure(world, human, weather, seconds)
-    advanceVitals(human, seconds, thirstRate, restEfficiency)
     if (human.health <= 0) {
       let cause = ''
       const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)
@@ -103,9 +107,9 @@ export function updatePhysiology(
         else if (human.hunger >= 100) cause = ' de faim'
         else if (human.thirst === 100) cause = ' de soif'
       }
-      const years = Math.floor(human.age)
+      const years = completedAgeYears(human.age)
       leaveRemains(world, human)
-      recordIslandEvent(world, 'human', `${human.name} a succombé${cause} à ${years} ${years > 1 ? 'ans' : 'an'}.`, human.id)
+      recordIslandEvent(world, 'human', `${human.name} a succombé${cause} à ${years} ${years > 1 ? 'ans' : 'an'}.`, human.id, wasAlive && !fatalBite ? endTime : world.elapsedSeconds)
       continue
     }
     world.humans[survivors++] = human
@@ -125,7 +129,7 @@ export function updatePhysiology(
       if (traversableFraction(world, first, second, isLand) !== 1) continue
       const child = newborn(world.nextHumanId++, first, second, random)
       world.humans.push(child)
-      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, { newbornId: child.id })
+      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, { newbornId: child.id }, endTime)
       world.maxGeneration = Math.max(world.maxGeneration, child.generation)
       first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
       second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown

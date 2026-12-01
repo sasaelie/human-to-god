@@ -1,5 +1,5 @@
 import type { World } from '../types/simulation'
-import { SIMULATED_SECONDS_PER_YEAR } from './time'
+import { calendarSeconds, SIMULATED_SECONDS_PER_YEAR } from './time'
 
 export interface Climate {
   season: 'spring' | 'summer' | 'autumn' | 'winter'
@@ -26,10 +26,15 @@ function frontSample(seed: number, front: number): number {
   return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296
 }
 
+export function seasonAt(elapsedSeconds: number): Climate['season'] {
+  return seasons[Math.floor(calendarSeconds(elapsedSeconds) / SEASON_SECONDS) % seasons.length]
+}
+
 export function climateAt(seed: number, elapsedSeconds: number): Climate {
+  // Fronts use continuous physical time; only the named season is a calendar boundary.
   const time = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0
   const phase = (time % SIMULATED_SECONDS_PER_YEAR) / SIMULATED_SECONDS_PER_YEAR
-  const season = seasons[Math.floor(phase * 4)]
+  const season = seasonAt(time)
   const frontTime = time / frontSeconds
   const front = Math.floor(frontTime)
   const fraction = frontTime - front

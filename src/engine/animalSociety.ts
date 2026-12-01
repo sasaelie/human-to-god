@@ -6,7 +6,7 @@ import { isBurned } from './fireSystem'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
 import { traversableFraction } from './terrainMovement'
-import { remainingSeconds } from './time'
+import { hasReachedAge, remainingSeconds } from './time'
 
 const lifeHistory = {
   rabbit: { maturity: 0.5, lifespan: 6, cooldown: 55, habitatPerAnimal: 14, maxPopulation: 32, signalRange: 7 },
@@ -62,9 +62,9 @@ export function advanceAnimalLife(world: World, seconds: number): void {
   for (const animal of world.animals) {
     animal.age = (animal.age ?? maturityAge(animal.species)) + seconds * PHYSIOLOGY.yearsPerSecond
     const lifespan = lifeHistory[animal.species].lifespan
-    if (animal.age >= lifespan - 1e-10) {
+    if (hasReachedAge(animal.age, lifespan)) {
       leaveRemains(world, animal)
-      recordIslandEvent(world, 'nature', `${individualLabel(animal)} est mort de vieillesse à ${lifespan} ans.`)
+      recordIslandEvent(world, 'nature', `${individualLabel(animal)} est mort de vieillesse à ${lifespan} ans.`, undefined, world.elapsedSeconds + seconds)
       continue
     }
     if (animal.reproductionCooldown) animal.reproductionCooldown = remainingSeconds(animal.reproductionCooldown, seconds)
@@ -157,7 +157,7 @@ interface IslandPopulation {
 
 function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | 'signal' | undefined {
   const maturity = maturityAge(animal.species)
-  if ((animal.age ?? maturity) < maturity) return 'young'
+  if (!hasReachedAge(animal.age ?? maturity, maturity)) return 'young'
   if (animal.reproductionCooldown) return 'recovering'
   if ((animal.breedingReserve ?? 1) < breedingCost) return 'reserve'
   if (animal.signal) return 'signal'
@@ -248,7 +248,7 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
   return state
 }
 
-function giveBirth(world: World, first: Animal, second: Animal): void {
+function giveBirth(world: World, first: Animal, second: Animal, at: number): void {
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const parents: [string, string] = [first.id, second.id]
   const birth = {
@@ -266,7 +266,7 @@ function giveBirth(world: World, first: Animal, second: Animal): void {
   }
   const parentsText = `${individualLabel(first)} et ${individualLabel(second)}`
   logAnimal(child, `Ses parents sont ${parentsText}.`)
-  recordIslandEvent(world, 'nature', `${parentsText} ont eu un petit, ${individualLabel(child)} (génération ${birth.generation}).`, { newbornId: child.id })
+  recordIslandEvent(world, 'nature', `${parentsText} ont eu un petit, ${individualLabel(child)} (génération ${birth.generation}).`, { newbornId: child.id }, at)
 }
 
 export function breedingDue(world: World, seconds: number): boolean {
@@ -275,7 +275,7 @@ export function breedingDue(world: World, seconds: number): boolean {
 }
 
 /** Census once per simulated second. Only groups below their carrying capacity need pair checks. */
-export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>): void {
+export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>, at = world.elapsedSeconds): void {
   const islands = new Map<IslandId, IslandPopulation>()
   for (const animal of world.animals) {
     const island = islandAt(world, animal)
@@ -302,7 +302,7 @@ export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>): void
           const second = adults[j]
           if (second.reproductionCooldown || related(first, second) ||
               !withinPairRange(first, second) || !crossesLand(world, first, second, island)) continue
-          giveBirth(world, first, second)
+          giveBirth(world, first, second, at)
           count[species]++
           break
         }

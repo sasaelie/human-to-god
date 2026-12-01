@@ -22,7 +22,7 @@ import { updatePhysiology } from './systems/physiologySystem'
 import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { updateWildlife } from './systems/wildlifeSystem'
-import { worldAgeYears } from './time'
+import { calendarSeconds, worldAgeYears } from './time'
 
 const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability'] as const satisfies readonly (keyof DNA)[]
 const knowledgeKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human'] as const satisfies readonly KnowledgeKind[]
@@ -35,8 +35,8 @@ const weatherChanges = { clear: 'Le ciel se dégage.', rain: 'La pluie commence 
 
 // Sampling at absolute half-seconds gives live play and restored worlds the same history.
 function recordClimateChange(world: World, previousTime: number): void {
-  const halfSecond = Math.floor(world.elapsedSeconds * 2 + 1e-8)
-  if (halfSecond === Math.floor(previousTime * 2 + 1e-8)) return
+  const halfSecond = Math.floor(calendarSeconds(world.elapsedSeconds) * 2)
+  if (halfSecond === Math.floor(calendarSeconds(previousTime) * 2)) return
   const before = climateOf(world, (halfSecond - 1) / 2)
   const after = climateOf(world, halfSecond / 2)
   if (after.season !== before.season) recordIslandEvent(world, 'nature', seasonChanges[after.season])

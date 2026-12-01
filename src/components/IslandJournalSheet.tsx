@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { BookOpenText, Leaf, ScanEye, Sparkles, UsersRound } from 'lucide-react'
-import { SEASON_SECONDS } from '../engine/climate'
+import { seasonAt, type Climate } from '../engine/climate'
 import { formatWorldYear, worldAgeYears } from '../engine/time'
 import { journalNewborn } from '../engine/islandJournal'
 import type { Human, IslandJournalEntry } from '../types/simulation'
@@ -17,12 +17,11 @@ const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['n
 const categories = {
   human: { name: 'Humains', icon: UsersRound }, divine: { name: 'Divin', icon: Sparkles }, nature: { name: 'Nature', icon: Leaf },
 } as const
-const seasons = ['printemps', 'été', 'automne', 'hiver']
+const seasons = { spring: 'printemps', summer: 'été', autumn: 'automne', winter: 'hiver' } satisfies Record<Climate['season'], string>
 const seconds = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 function islandDate(at: number): string {
-  const season = Math.floor((at + 1e-8) / SEASON_SECONDS)
-  return `${formatWorldYear(worldAgeYears(at))} · ${seasons[season % 4]} · ${seconds.format(at)} s`
+  return `${formatWorldYear(worldAgeYears(at))} · ${seasons[seasonAt(at)]} · ${seconds.format(at)} s`
 }
 
 export function IslandJournalSheet({ entries, humans, onInspect, onClose }: JournalProps) {

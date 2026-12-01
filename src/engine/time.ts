@@ -1,13 +1,35 @@
-import { PHYSIOLOGY } from './constants'
+import { PHYSIOLOGY, TICK_SECONDS } from './constants'
 
 export const YEARS_BEFORE_PRESENT_AT_START = 2_500_000
 export const SIMULATED_SECONDS_PER_YEAR = 1 / PHYSIOLOGY.yearsPerSecond
 
 const years = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 
-/** Elapsed whole years. The tolerance only compensates for accumulated 50 ms ticks. */
+/** Read the fixed-step clock without changing a saved timestamp or a genuine fractional instant. */
+export function calendarSeconds(elapsedSeconds: number): number {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0
+  const tickTime = Math.round(elapsedSeconds / TICK_SECONDS) * TICK_SECONDS
+  // Round-off from successive additions grows with the age of a world. Never advance a full tick.
+  const tolerance = Math.min(TICK_SECONDS / 100, Math.max(1e-8, 2 * Number.EPSILON * elapsedSeconds * elapsedSeconds))
+  return Math.abs(elapsedSeconds - tickTime) <= tolerance ? tickTime : elapsedSeconds
+}
+
 export function worldAgeYears(elapsedSeconds: number): number {
-  return Math.floor((elapsedSeconds + 1e-8) / SIMULATED_SECONDS_PER_YEAR)
+  return Math.floor(calendarSeconds(elapsedSeconds) / SIMULATED_SECONDS_PER_YEAR)
+}
+
+// A lifetime under 85 years accumulates less than a billionth of a year of round-off.
+const ageTolerance = 1e-9
+export function hasReachedAge(age: number, threshold: number): boolean {
+  return age >= threshold - ageTolerance
+}
+
+export function completedAgeYears(age: number): number {
+  return Math.floor(Math.max(0, age) + ageTolerance)
+}
+
+export function completedAgeMonths(age: number): number {
+  return Math.floor((Math.max(0, age) + ageTolerance) * 12)
 }
 
 export function formatAgeYears(ageYears: number): string {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { CompassRose } from './components/CompassRose'
@@ -52,7 +52,7 @@ interface GameProps {
 }
 
 function Game({ simulation, restored, game }: GameProps) {
-  const { world } = simulation
+  const { world, speed } = simulation
   const { catchUp, returnSummary, onFrame } = game
   const catchingUp = catchUp !== null
   const [dismissedSummary, setDismissedSummary] = useState<typeof returnSummary>(null)
@@ -90,8 +90,13 @@ function Game({ simulation, restored, game }: GameProps) {
     setObservation(null)
   }, [])
 
-  // React receives snapshots. The simulation can keep advancing while a sheet is open.
-  const refreshObservation = useCallback(() => {
+  // Sample the calendar and the observed individual together, including on an inspection between frames.
+  const refreshSnapshot = useCallback(() => {
+    const at = world.elapsedSeconds
+    setAgeYears(worldAgeYears(at))
+    const next = climateOf(world, at)
+    setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
+      previous.temperature === next.temperature && previous.windKph === next.windKph ? previous : next)
     const watching = target.current
     if (!watching) return
     if (watching.kind === 'stats') {
@@ -134,7 +139,7 @@ function Game({ simulation, restored, game }: GameProps) {
         }
         setObservation({
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
-          canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at: world.elapsedSeconds,
+          canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at,
           wordbook: world.wordbook?.slice(), initialTab: watching.initialTab,
           carried: carriedObjects(world, human.id).map(summarizeObject), contacts,
         })
@@ -149,14 +154,14 @@ function Game({ simulation, restored, game }: GameProps) {
     if (animal) {
       setObservation({
         kind: 'nature',
-        subject: { kind: 'animal', animal: structuredClone(animal), breeding: inspectAnimalBreeding(world, animal) },
+        subject: { kind: 'animal', animal: structuredClone(animal), breeding: inspectAnimalBreeding(world, animal), at },
         family: familyDetails(world, animal.id, familyRecord(animal)),
       })
       return
     }
     const shrub = world.resources.find(candidate => candidate.id === watching.id)
     if (shrub) {
-      setObservation({ kind: 'nature', subject: { kind: 'shrub', plant: structuredClone(shrub), at: world.elapsedSeconds }, family: familyDetails(world, shrub.id, familyRecord(shrub)) })
+      setObservation({ kind: 'nature', subject: { kind: 'shrub', plant: structuredClone(shrub), at }, family: familyDetails(world, shrub.id, familyRecord(shrub)) })
       return
     }
     if (watching.id.startsWith('tree-')) {
@@ -201,7 +206,7 @@ function Game({ simulation, restored, game }: GameProps) {
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (catchingUp) return
     let lastHUD = -Infinity
     function refreshFrame() {
@@ -210,20 +215,17 @@ function Game({ simulation, restored, game }: GameProps) {
       if (time - lastHUD < 200) return
       lastHUD = time
       refreshCounts()
-      refreshObservation()
+      refreshSnapshot()
       if (islandPanel === 'weather') setMoisture(Math.round((world.surfaceMoisture ?? 0) * 100) / 100)
       if (islandPanel === 'journal') {
         const entries = world.journal ?? []
         setJournalEntries(previous => previous.at(-1) === entries.at(-1) ? previous : entries.slice())
       }
-      setAgeYears(worldAgeYears(world.elapsedSeconds))
-      const next = climateOf(world)
-      setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
-        previous.temperature === next.temperature && previous.windKph === next.windKph ? previous : next)
     }
+    // Speed changes, including automatic pause, publish the settled tick before paint.
     refreshFrame()
     return onFrame(refreshFrame)
-  }, [simulation, world, onFrame, catchingUp, refreshCounts, refreshObservation, islandPanel])
+  }, [speed, world, onFrame, catchingUp, refreshCounts, refreshSnapshot, islandPanel])
 
   function selectPower(next: MapPower) {
     setPower(next)
@@ -232,14 +234,14 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function inspectIndividual(id: string, initialTab?: 'Paroles') {
     target.current = { kind: world.humans.some(h => h.id === id && h.health > 0) ? 'person' : 'nature', id, initialTab }
-    refreshObservation()
+    refreshSnapshot()
   }
 
   function inspectMaterial(link: Pick<MaterialLink, 'kind' | 'id'>) {
     if (link.kind === 'individual') { inspectIndividual(link.id); return }
     target.current = { kind: link.kind, id: link.id }
     setNotice(null)
-    refreshObservation()
+    refreshSnapshot()
   }
 
   function mapTap(point: Position, radius: number, hit: MapHit) {
@@ -265,7 +267,7 @@ function Game({ simulation, restored, game }: GameProps) {
     } else {
       setNotice({ text: result.message })
     }
-    refreshObservation()
+    refreshSnapshot()
     refreshCounts()
     canvas.current?.refreshEntities()
   }
@@ -286,7 +288,7 @@ function Game({ simulation, restored, game }: GameProps) {
   function changeWeather(mode: WeatherControl) {
     const result = game.onPower({ power: 'weather', mode })
     setNotice({ text: result.message })
-    setClimate(climateOf(world))
+    refreshSnapshot()
     canvas.current?.refreshEntities()
   }
 
@@ -295,7 +297,7 @@ function Game({ simulation, restored, game }: GameProps) {
       return { ok: false, message: 'Cette personne n’est plus sélectionnée.' }
     }
     const result = game.onPower(command)
-    if (result.ok) refreshObservation()
+    if (result.ok) refreshSnapshot()
     return result
   }
 
@@ -306,7 +308,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function openStats() {
     target.current = { kind: 'stats' }
-    refreshObservation()
+    refreshSnapshot()
   }
 
   if (catchUp) return <CatchUpScreen {...catchUp} onHome={game.onHome} onPlayNowPaused={game.onPlayNowPaused} />
@@ -336,7 +338,7 @@ function Game({ simulation, restored, game }: GameProps) {
       onWheelCapture={dismissReturnSummary}
     >
       <TopBar
-        speed={simulation.speed}
+        speed={speed}
         resumeSpeed={simulation.resumeSpeed}
         ageYears={ageYears}
         climate={climate}

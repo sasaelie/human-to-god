@@ -15,11 +15,11 @@ export function journalNewborn(entry: IslandJournalEntry): string | undefined {
 /** Snapshot an occurrence at simulation time, including during offline catch-up. */
 export function recordIslandEvent(
   world: World, category: IslandJournalEntry['category'], message: string, subject?: string | { newbornId: string } | { prayingHumanId: string },
+  at = world.elapsedSeconds,
 ): void {
   const text = message.trim()
   if (!text) return
   const journal = world.journal ??= []
-  const at = world.elapsedSeconds
   const entry: IslandJournalEntry = { at, category, message: text }
   if (typeof subject === 'string') entry.humanId = subject
   else if (subject && 'prayingHumanId' in subject) {
@@ -37,7 +37,12 @@ export function recordIslandEvent(
       if (recent.category === category && recent.humanId === entry.humanId && recent.message === text) return
     }
   }
-  journal.push(entry)
+  // A pair of people can leave the population on the same tick, one from an earlier bite,
+  // the other from the hunger sustained during the tick. Keep their times in order.
+  let index = journal.length
+  while (index > 0 && journal[index - 1].at > at) index--
+  if (index === journal.length) journal.push(entry)
+  else journal.splice(index, 0, entry)
   if (journal.length > capacity) journal.splice(0, journal.length - capacity)
 }
 
