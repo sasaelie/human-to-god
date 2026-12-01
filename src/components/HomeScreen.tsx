@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { CircleAlert, CircleHelp, Compass, HardDrive, Play, Plus, RotateCw, Save } from 'lucide-react'
 import { version } from '../../package.json'
+import type { RunningSpeed } from '../types/simulation'
 import { NavigationGuide } from './NavigationGuide'
 import './home-screen.css'
 
@@ -141,6 +142,39 @@ export function formatAbsence(seconds: number): string {
   return parts.join(' ')
 }
 
+interface LegacyAbsenceProps {
+  seconds: number
+  speed: RunningSpeed
+  busy: boolean
+  error: string | null
+  onResolve(replay: boolean): void
+  onHome(): void
+}
+
+export function LegacyAbsenceScreen({ seconds, speed, busy, error, onResolve, onHome }: LegacyAbsenceProps) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const id = useId()
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+
+  return <main className="catch-up-screen">
+    <section className="catch-up-panel glass legacy-absence" aria-labelledby={id}>
+      <img src="/atlas.svg" width="43" height="43" alt="" />
+      <h1 id={id} ref={heading} tabIndex={-1}>Reprendre cette ancienne partie</h1>
+      <p>L’ancienne règle comptait les absences comme du temps de jeu. La durée relevée à l’ouverture de la sauvegarde est de <strong>{formatAbsence(seconds)}</strong>.</p>
+      <div className="legacy-choice">
+        <button type="button" className="home-action home-main-action" aria-describedby={id + '-pause'} disabled={busy} onClick={() => onResolve(false)}>Reprendre en pause</button>
+        <p id={id + '-pause'}>Retrouvez immédiatement l’île à l’instant sauvegardé. Cette absence sera comptée comme une pause.</p>
+      </div>
+      <div className="legacy-choice">
+        <button type="button" className="home-action home-secondary" aria-describedby={id + '-replay'} disabled={busy} onClick={() => onResolve(true)}>Rejouer l’ancienne absence à ×{speed}</button>
+        <p id={id + '-replay'}>Les habitants vivront cette période à la vitesse sauvegardée. La carte s’ouvrira en pause à la fin du calcul.</p>
+      </div>
+      {error && <p className="legacy-error" role="alert">{error}</p>}
+      <button type="button" className="home-action home-save" disabled={busy} onClick={onHome}>Retour à l’accueil</button>
+    </section>
+  </main>
+}
+
 interface CatchUpProps {
   totalSeconds: number
   remainingSeconds: number
@@ -163,7 +197,7 @@ export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome, onPlayNo
       <section className="catch-up-panel glass" aria-labelledby="catch-up-title">
         <img src="/atlas.svg" width="43" height="43" alt="" />
         <h1 id="catch-up-title" ref={heading} tabIndex={-1}>Reprise de l’archipel</h1>
-        <p>L’île simule ce qui s’est passé pendant votre absence.</p>
+        <p>L’île rejoue l’absence que vous avez choisie. La carte s’ouvrira en pause à la fin du calcul.</p>
         <div className="catch-up-meter">
           <label htmlFor="catch-up-progress">Temps d’absence simulé</label>
           <span aria-hidden="true">{percent} %</span>
@@ -176,7 +210,7 @@ export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome, onPlayNo
         <button type="button" className="home-action home-main-action" aria-describedby={`${durationId}-pause`} onClick={onPlayNowPaused}>
           Jouer maintenant en pause
         </button>
-        <p id={`${durationId}-pause`}>L’île garde les événements déjà simulés. Le temps d’absence restant sera passé en pause.</p>
+        <p id={`${durationId}-pause`}>L’île garde les événements déjà simulés et compte le reste de l’absence comme une pause.</p>
         <button type="button" className="home-action home-secondary" onClick={onHome}>
           Retour à l’accueil
         </button>

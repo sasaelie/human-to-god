@@ -16,7 +16,7 @@ import { TopBar } from './components/TopBar'
 import { worldAgeYears } from './engine/time'
 import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
-import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
+import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import { inspectAnimalBreeding } from './engine/animalSociety'
 import { climateOf } from './engine/climate'
@@ -27,7 +27,7 @@ import type { LanguageCommand } from './engine/language'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
-import type { Human, IslandJournalEntry, Position, SimulationSpeed, WeatherControl, World, WorldStats } from './types/simulation'
+import type { Human, IslandJournalEntry, Position, WeatherControl, World, WorldStats } from './types/simulation'
 
 function entityCounts(world: World) {
   return {
@@ -59,7 +59,6 @@ function Game({ simulation, restored, game }: GameProps) {
   const [power, setPower] = useState<MapPower>('inspect')
   const [climate, setClimate] = useState(() => climateOf(world))
   const [moisture, setMoisture] = useState(world.surfaceMoisture ?? 0)
-  const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
   const [ageYears, setAgeYears] = useState(() => worldAgeYears(world.elapsedSeconds))
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
@@ -181,7 +180,6 @@ function Game({ simulation, restored, game }: GameProps) {
         const entries = world.journal ?? []
         setJournalEntries(previous => previous.at(-1) === entries.at(-1) ? previous : entries.slice())
       }
-      setSpeed(simulation.speed)
       setAgeYears(worldAgeYears(world.elapsedSeconds))
       const next = climateOf(world)
       setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
@@ -190,11 +188,6 @@ function Game({ simulation, restored, game }: GameProps) {
     refreshFrame()
     return onFrame(refreshFrame)
   }, [simulation, world, onFrame, catchingUp, refreshCounts, refreshObservation, islandPanel])
-
-  function changeSpeed(next: SimulationSpeed) {
-    game.onSpeedChange(next)
-    setSpeed(simulation.speed)
-  }
 
   function selectPower(next: MapPower) {
     setPower(next)
@@ -282,7 +275,7 @@ function Game({ simulation, restored, game }: GameProps) {
     const outcome = populationBefore === populationAfter
       ? `l’île compte toujours ${populationAfter} ${people}.`
       : `la population est passée de ${populationBefore} à ${populationAfter} ${people}.`
-    returnMessage = `Après ${formatAbsence(seconds)} d’absence, ${outcome}`
+    returnMessage = `Après le rejeu de ${formatAbsence(seconds)} d’absence, ${outcome}`
   }
   const message = notice?.text || returnMessage ||
     (showWelcome ? 'Mode Dieu actif — touchez un humain pour observer son apprentissage' : '')
@@ -295,13 +288,13 @@ function Game({ simulation, restored, game }: GameProps) {
       onWheelCapture={dismissReturnSummary}
     >
       <TopBar
-        speed={speed}
+        speed={simulation.speed}
         resumeSpeed={simulation.resumeSpeed}
         ageYears={ageYears}
         climate={climate}
         population={counts.humans}
         showSignals={showSignals}
-        onSpeedChange={changeSpeed}
+        onSpeedChange={game.onSpeedChange}
         onToggleSignals={() => {
           setShowSignals(!showSignals)
           setNotice({ text: showSignals ? 'Micro-icônes masquées.' : 'Micro-icônes affichées.' })
@@ -440,7 +433,7 @@ export default function App() {
         lastSavedAt={game.lastSavedAt}
         busy={game.status === 'loading' || game.status === 'saving' || game.status === 'resetting'}
         error={game.error}
-        canSave={game.played && !game.confirmRestore}
+        canSave={game.played && !game.confirmRestore && !game.session?.awaitingSavedChoice}
         confirmRestore={game.played && game.confirmRestore}
         onContinue={game.onContinue}
         onNew={game.onReset}
@@ -449,6 +442,8 @@ export default function App() {
       />
     )
   }
+  if (game.pendingAbsence) return <LegacyAbsenceScreen {...game.pendingAbsence}
+    busy={game.status === 'saving'} error={game.error} onResolve={game.onResolveAbsence} onHome={game.onHome} />
   return (
     <Game
       key={game.session.id}

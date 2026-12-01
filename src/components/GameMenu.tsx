@@ -135,7 +135,7 @@ export function GameMenu({
             <p className="game-menu-period"><Clock3 aria-hidden="true" size={17} />
               Sauvegarde automatique toutes les 30 secondes sur cet appareil.
             </p>
-            <p>À la reprise, l’île simule le temps d’absence à la vitesse choisie. Pour suspendre le temps, sélectionnez Pause avant de quitter.</p>
+            <p>L’île se met en pause quand vous quittez le jeu ou masquez l’onglet. À votre retour, touchez Reprendre pour retrouver la vitesse précédente.</p>
             <dl className="game-menu-date">
               <dt>Dernière sauvegarde</dt>
               <dd aria-live="polite">

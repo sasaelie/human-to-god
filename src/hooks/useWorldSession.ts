@@ -12,9 +12,11 @@ interface Session {
   engine: SimulationEngine
   restored: boolean
   id: number
+  awaitingSavedChoice: boolean
 }
 
 interface SaveState {
+  pendingAbsence: WorldPlayback['pendingAbsence']
   catchUp: CatchUpProgress | null
   returnSummary: ReturnSummary | null
   screen: 'home' | 'game'
@@ -28,6 +30,7 @@ interface SaveState {
 }
 
 const initial: SaveState = {
+  pendingAbsence: null,
   catchUp: null,
   returnSummary: null,
   screen: 'home',
@@ -78,6 +81,7 @@ export function useWorldSession() {
     retry(): void
     reset(): void
     resume(): void
+    resolveAbsence(replay: boolean): void
     playNowPaused(): void
     home(): void
   } | null>(null)
@@ -103,7 +107,8 @@ export function useWorldSession() {
       const before = current.screen === 'game' ? current.session : null
       current = { ...current, ...patch }
       const after = current.screen === 'game' ? current.session : null
-      if (before !== after) current = { ...current, catchUp: null, returnSummary: null }
+      if (before !== after) current = { ...current, catchUp: null, returnSummary: null,
+        pendingAbsence: after?.playback.pendingAbsence ?? null }
       setState(current)
       if (before !== after) {
         before?.playback.stop()
@@ -125,7 +130,9 @@ export function useWorldSession() {
       )
     }
 
-    function session(engine: SimulationEngine, restored: boolean, through: number): Session {
+    function session(engine: SimulationEngine, restored: boolean, through: number,
+      remainingReplayMs = 0, awaitingSavedChoice = false): Session {
+      if (restored || document.hidden || pageHidden) engine.setSpeed(0)
       const playback = new WorldPlayback(engine, through, {
         frame() {
           for (const listener of frameListeners.current) listener()
@@ -135,10 +142,10 @@ export function useWorldSession() {
         },
         caughtUp(summary) {
           update({ catchUp: null, returnSummary: summary.seconds >= 60 ? summary : null })
-          if (summary.seconds >= 5) void save()
+          void save()
         },
-      })
-      return { engine, playback, restored, id: ++sequence }
+      }, remainingReplayMs)
+      return { engine, playback, restored, id: ++sequence, awaitingSavedChoice }
     }
 
     function fail(error: unknown, operation: 'read' | 'save' | 'reset') {
@@ -154,7 +161,7 @@ export function useWorldSession() {
     }
 
     async function save() {
-      if (disposed || !current.session || current.confirmRestore) return
+      if (disposed || !current.session || current.confirmRestore || current.session.awaitingSavedChoice) return
       if (busy && current.status !== 'saving') return
       // Take the snapshot now, even when an earlier autosave is still committing.
       // A pause followed immediately by pagehide must enqueue the newer state.
@@ -167,6 +174,8 @@ export function useWorldSession() {
           world: engine.world,
           clock: engine.clock,
           simulatedThrough: playback.checkpointThrough,
+          remainingReplayMs: playback.remainingReplayMs,
+          awaitingReplayChoice: playback.pendingAbsence !== null,
         })
         if (write === latestWrite) update({ status: 'idle', lastSavedAt: savedAt })
         else update({ lastSavedAt: savedAt })
@@ -198,6 +207,7 @@ export function useWorldSession() {
               new SimulationEngine(stored.world, undefined, stored.clock),
               true,
               stored.simulatedThrough,
+              stored.remainingReplayMs, stored.awaitingReplayChoice,
             )
           : keepLocal
             ? current.session
@@ -300,6 +310,7 @@ export function useWorldSession() {
         if (!active || active.engine.speed === next) return
         active.engine.setSpeed(next)
         active.playback.start()
+        if (current.confirmRestore) update({})
         void save()
       },
       power(command) {
@@ -309,6 +320,13 @@ export function useWorldSession() {
       save,
       reset,
       resume,
+      resolveAbsence(replay) {
+        const active = current.session
+        if (current.screen !== 'game' || !active || !active.playback.resolveAbsence(replay)) return
+        active.awaitingSavedChoice = false
+        update({ pendingAbsence: null, returnSummary: null })
+        void save()
+      },
       playNowPaused() {
         if (current.screen !== 'game' || !current.session?.playback.playNowPaused()) return
         update({ catchUp: null, returnSummary: null })
@@ -323,12 +341,16 @@ export function useWorldSession() {
       suspended = true
       if (current.screen !== 'game') return
       current.session?.playback.stop()
+      update({ catchUp: null, returnSummary: null, pendingAbsence: current.session?.playback.pendingAbsence ?? null })
       autosave()
     }
     const wake = () => {
       if (pageHidden || document.hidden) return
       suspended = false
-      if (current.screen === 'game') current.session?.playback.start()
+      if (current.screen === 'game') {
+        current.session?.playback.start()
+        for (const listener of frameListeners.current) listener()
+      }
       else if (current.screen === 'home' && !current.session && current.status === 'idle')
         void read('open')
     }
@@ -368,6 +390,7 @@ export function useWorldSession() {
     onRetry: () => actions.current?.retry(),
     onReset: () => actions.current?.reset(),
     onContinue: () => actions.current?.resume(),
+    onResolveAbsence: (replay: boolean) => actions.current?.resolveAbsence(replay),
     onPlayNowPaused: () => actions.current?.playNowPaused(),
     onHome: () => actions.current?.home(),
   }

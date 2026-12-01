@@ -40,33 +40,41 @@ function slowDevice(t: TestContext, engine: SimulationEngine, wall: number) {
   } }
 }
 
-test('le rattrapage exact vise la date du retour et exclut le temps passé devant le calcul, même après suspension', t => {
+test('seule l’ancienne absence choisie est rejouée, même après réflexion et interruption du calcul', t => {
   const start = 80_000
   const engine = new SimulationEngine(generateWorld(210))
   const reference = new SimulationEngine(structuredClone(engine.world))
+  engine.setSpeed(0)
   const { state, next } = slowDevice(t, engine, start + 2_000)
   let secondsSimulated = 0
   const playback = new WorldPlayback(engine, start, {
     frame() {}, progress() {}, caughtUp(summary) { secondsSimulated = summary.seconds },
-  })
+  }, 2_000)
   playback.start()
   state.wall += 5_000
+  assert.deepEqual(playback.pendingAbsence, { seconds: 2, speed: 1 })
+  assert.equal(engine.world.elapsedSeconds, 0)
+  assert.equal(playback.settleForInput(), false)
+  assert.ok(playback.resolveAbsence(true))
   next()
-  assert.ok(playback.timeline.simulatedThrough > start && playback.timeline.simulatedThrough < start + 2_000)
-  const outstanding = start + 2_000 - playback.timeline.simulatedThrough
-  assert.equal(state.wall - playback.checkpointThrough, outstanding)
+  const outstanding = playback.remainingReplayMs
+  assert.ok(outstanding > 0 && outstanding < 2_000)
   playback.stop()
-  assert.equal(state.wall - playback.timeline.simulatedThrough, outstanding)
-  state.wall += 1_000 // A genuine new absence while the screen was hidden.
+  assert.equal(engine.speed, 0)
+  state.wall += 1_000
   playback.start()
+  assert.equal(playback.pendingAbsence?.seconds, outstanding / 1000)
+  assert.ok(playback.resolveAbsence(true))
   for (let turn = 0; !secondsSimulated && turn < 100; turn++) {
     state.wall += 250
     next()
   }
-  assert.equal(secondsSimulated, 3)
-  reference.advance(3)
+  assert.equal(secondsSimulated, outstanding / 1000)
+  reference.advance(2)
   assert.deepEqual(engine.world, reference.world)
   assert.equal(playback.timeline.simulatedThrough, state.wall)
+  assert.equal(engine.speed, 0)
+  assert.equal(playback.remainingReplayMs, 0)
   playback.stop()
 })
 
@@ -74,11 +82,13 @@ test('le joueur peut interrompre une longue absence au point atteint et reprendr
   const engine = new SimulationEngine(generateWorld(211))
   engine.advance(0.013)
   engine.setSpeed(50)
+  engine.setSpeed(0)
   const { state, next } = slowDevice(t, engine, 28_801_000)
   const replay = new WorldPlayback(engine, 1_000, {
     frame() {}, progress() {}, caughtUp() { assert.fail('L’absence a été interrompue.') },
-  })
+  }, 28_800_000)
   replay.start()
+  assert.ok(replay.resolveAbsence(true))
   next()
   const before = structuredClone(engine.world)
   const remainder = engine.clock.remainder
@@ -87,11 +97,63 @@ test('le joueur peut interrompre une longue absence au point atteint et reprendr
   assert.ok(replay.playNowPaused())
   assert.equal(replay.playNowPaused(), false)
   assert.equal(engine.speed, 0)
+  assert.equal(engine.resumeSpeed, 50)
   assert.equal(replay.checkpointThrough, state.wall)
   assert.equal(engine.clock.remainder, remainder)
   assert.deepEqual(engine.world, before)
   assert.ok(replay.settleForInput())
   replay.stop()
+})
+
+test('en quittant la carte le monde est figé, sa vitesse et son reliquat sont conservés sans dette au retour', t => {
+  const engine = new SimulationEngine(generateWorld(213))
+  engine.setSpeed(10)
+  const { state, next } = slowDevice(t, engine, 1_000)
+  const driver = new WorldPlayback(engine, state.wall, {
+    frame() {}, progress() { assert.fail() }, caughtUp() { assert.fail() },
+  })
+  driver.start()
+  state.wall += 11
+  next()
+  driver.stop()
+  const before = structuredClone(engine.world)
+  const clock = engine.clock
+  assert.equal(clock.speed, 0)
+  assert.equal(clock.resumeSpeed, 10)
+  state.wall += 86_400_000
+  driver.start()
+  driver.start() // focus and pageshow can arrive together.
+  assert.equal(driver.pendingAbsence, null)
+  assert.equal(driver.checkpointThrough, state.wall)
+  assert.ok(driver.settleForInput())
+  assert.deepEqual(engine.world, before)
+  assert.deepEqual(engine.clock, clock)
+  engine.setSpeed(engine.resumeSpeed)
+  driver.start()
+  state.wall += 20
+  next()
+  assert.ok(engine.world.elapsedSeconds > before.elapsedSeconds)
+  driver.stop()
+})
+
+test('choisir la reprise immédiate d’une ancienne partie préserve exactement son dernier état', t => {
+  const engine = new SimulationEngine(generateWorld(214))
+  engine.setSpeed(3)
+  engine.advance(0.127)
+  engine.setSpeed(0)
+  const before = structuredClone({ world: engine.world, clock: engine.clock })
+  const { state } = slowDevice(t, engine, 901_000)
+  const driver = new WorldPlayback(engine, 1_000, {
+    frame() {}, progress() { assert.fail() }, caughtUp() { assert.fail() },
+  }, 900_000)
+  driver.start()
+  state.wall += 90_000
+  assert.ok(driver.resolveAbsence(false))
+  assert.equal(driver.resolveAbsence(true), false)
+  assert.equal(driver.remainingReplayMs, 0)
+  assert.equal(driver.checkpointThrough, state.wall)
+  assert.deepEqual({ world: engine.world, clock: engine.clock }, before)
+  driver.stop()
 })
 
 test('une trame coûteuse à ×50 ralentit la carte et laisse les commandes accessibles', t => {

@@ -426,6 +426,98 @@ test('sans date de progression explicite, la sauvegarde conserve l’heure de ca
   assert.equal(savedAt, now)
 })
 
+test('deux onglets retrouvent le même solde ancien sans modifier la partie ni prolonger son absence', async t => {
+  const db = database(t)
+  let now = Date.UTC(2026, 8, 24)
+  t.mock.method(Date, 'now', () => now)
+  const writer = db.open()
+  await writer.load()
+  const engine = new SimulationEngine(generateWorld(1625))
+  engine.setSpeed(10)
+  engine.advance(0.013)
+  const through = now - 11_000
+  await writer.save({ world: engine.world, clock: engine.clock, simulatedThrough: through })
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object')
+    Reflect.deleteProperty(state, 'remainingReplayMs')
+    Reflect.deleteProperty(state, 'awaitingReplayChoice')
+    await raw.put('world', state, 'state')
+    const revision: unknown = await raw.get('world', 'revision')
+    const terrain: unknown = await raw.get('world', 'terrain')
+    now += 1_000
+    const [first, second] = [db.open(), db.open()]
+    const [a, b] = await Promise.all([first.load(), second.load()])
+    assert.ok(a && b)
+    assert.equal(a.remainingReplayMs, 12_000)
+    assert.equal(a.awaitingReplayChoice, true)
+    assert.deepEqual(a.clock, engine.clock)
+    assert.deepEqual(a, b)
+
+    now += 7 * 86400_000
+    const later = await db.open().load()
+    assert.deepEqual(later, a)
+    assert.deepEqual(await raw.get('world', 'state'), state)
+    assert.deepEqual(await raw.get('world', 'terrain'), terrain)
+    assert.equal(await raw.get('world', 'revision'), revision)
+
+    await first.save({ ...a, remainingReplayMs: 8_000, awaitingReplayChoice: false })
+    await assert.rejects(second.save({ ...b, remainingReplayMs: 0, awaitingReplayChoice: false }), SaveConflictError)
+    const continued = await db.open().load()
+    assert.equal(continued?.remainingReplayMs, 8_000)
+    assert.equal(continued?.awaitingReplayChoice, false)
+    const replacement = generateWorld(1626)
+    await first.reset({ world: replacement, clock: engine.clock })
+    const fresh = await db.open().load()
+    assert.equal(fresh?.remainingReplayMs, 0)
+    assert.equal(fresh?.world.seed, replacement.seed)
+  } finally { raw.close() }
+})
+
+test('un échec pendant la migration ne touche pas à la sauvegarde et une ancienne pause ne crée aucun solde', async t => {
+  const db = database(t)
+  const session = db.open()
+  await session.load()
+  const world = generateWorld(1627)
+  const snapshot = { world, clock: { speed: 3, remainder: 0.02 } as const, simulatedThrough: 1_000 }
+  await session.save(snapshot)
+  for (const invalid of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(session.save({ ...snapshot, remainingReplayMs: invalid }), InvalidSaveError)
+  }
+  await assert.rejects(session.save({ ...snapshot, awaitingReplayChoice: true }), InvalidSaveError)
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object')
+    Reflect.deleteProperty(state, 'remainingReplayMs')
+    Reflect.deleteProperty(state, 'awaitingReplayChoice')
+    await raw.put('world', state, 'state')
+    const revision: unknown = await raw.get('world', 'revision')
+    const put = FakeObjectStore.prototype.put
+    const blocked = t.mock.method(FakeObjectStore.prototype, 'put', function (
+      this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+    ) {
+      if (key === 'legacyAbsence') this.transaction.abort()
+      return put.call(this, value, key)
+    })
+    try { await assert.rejects(db.open().load()) }
+    finally { blocked.mock.restore() }
+    assert.deepEqual(await raw.get('world', 'state'), state)
+    assert.equal(await raw.get('world', 'revision'), revision)
+    assert.equal(await raw.get('world', 'legacyAbsence'), undefined)
+
+    const pausedClock = { speed: 0, resumeSpeed: 3, remainder: 0.02 }
+    await raw.put('world', { ...state, clock: pausedClock }, 'state')
+    const paused = await db.open().load()
+    assert.equal(paused?.remainingReplayMs, 0)
+    assert.deepEqual(paused?.clock, pausedClock)
+    assert.equal(await raw.get('world', 'legacyAbsence'), undefined)
+    await raw.put('world', { ...state, remainingReplayMs: null }, 'state')
+    await assert.rejects(db.open().load(), InvalidSaveError)
+  } finally { raw.close() }
+})
+
 test('une sauvegarde en cours de rattrapage conserve le temps restant sans rejouer le temps traité', async t => {
   const db = database(t)
   const writer = db.open()

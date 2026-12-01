@@ -189,8 +189,9 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Quitter et reprendre',
         items: [
-          { label: 'Sauvegarder', icon: Save, text: 'La partie est enregistrée sur cet appareil toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date, sauvegarder tout de suite ou réessayer après une erreur.' },
-          { label: 'Continuer après une absence', icon: House, text: 'Continuer rejoue l’absence à la vitesse enregistrée. Pendant ce calcul, Jouer maintenant en pause conserve les événements déjà rejoués, traite en pause le temps restant et vous rend la main. Mettez en pause avant de quitter pour retrouver l’île au même instant.' },
+          { label: 'Sauvegarder', icon: Save, text: 'La sauvegarde automatique se déclenche toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date de la dernière sauvegarde sur cet appareil, enregistrer tout de suite ou réessayer après une erreur.' },
+          { label: 'Continuer après une absence', icon: House, text: 'L’île se met en pause au retour à l’accueil, à la fermeture du jeu ou quand l’onglet passe en arrière-plan. Continuer ouvre la carte à l’instant sauvegardé. Touchez Reprendre pour relancer la vitesse précédente, ou choisissez une autre vitesse.' },
+          { label: 'Anciennes sauvegardes', icon: House, text: 'La durée d’une ancienne absence est fixée à la première ouverture de la sauvegarde. Continuer propose alors deux choix. Reprendre en pause conserve l’île à l’instant sauvegardé. Rejouer l’ancienne absence simule cette période à la vitesse enregistrée, puis ouvre la carte en pause. Pendant le calcul, Jouer maintenant en pause conserve les événements déjà rejoués.' },
           { label: 'Nouvelle partie', icon: Plus, text: 'Depuis Partie ou l’accueil, choisissez Nouvelle partie. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
           { label: 'Guide de jeu', icon: CircleHelp, text: 'Rouvrez ce guide depuis le point d’interrogation en haut de l’écran ou depuis la légende.' },
         ],

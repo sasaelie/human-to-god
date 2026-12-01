@@ -11,6 +11,9 @@ export interface WorldSnapshot {
   clock: SimulationClock
   /** Wall-clock time represented by this world, including any offline time already processed. */
   simulatedThrough?: number
+  /** Fixed wall-time balance from an older save, independent of later absences. */
+  remainingReplayMs?: number
+  awaitingReplayChoice?: boolean
 }
 
 export interface StoredWorld extends WorldSnapshot {
@@ -33,7 +36,7 @@ export class InvalidSaveError extends Error {
 }
 
 interface WorldDatabase extends DBSchema {
-  world: { key: 'revision' | 'terrain' | 'state'; value: unknown }
+  world: { key: 'revision' | 'terrain' | 'state' | 'legacyAbsence'; value: unknown }
 }
 
 type Terrain = Pick<World, 'seed' | 'width' | 'height' | 'islands' | 'tiles' | 'hydrologyVersion'>
@@ -69,6 +72,38 @@ function validTimestamp(value: unknown): value is number {
     Number.isFinite(new Date(value).getTime())
 }
 
+function validReplayMs(value: unknown, awaiting: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 &&
+    (awaiting === undefined || awaiting === false || (awaiting === true && value > 0))
+}
+
+/** Freeze the old clock once across tabs, keeping the simulation record and its revision intact. */
+async function freezeLegacyAbsence(
+  db: IDBPDatabase<WorldDatabase>, revision: string, simulatedThrough: number,
+): Promise<number> {
+  const firstSeen = Date.now()
+  const tx = db.transaction('world', 'readwrite')
+  try {
+    const [current, marker] = await Promise.all([tx.store.get('revision'), tx.store.get('legacyAbsence')])
+    if (current !== revision) throw new SaveConflictError()
+    if (record(marker) && marker.revision === revision) {
+      if (!validReplayMs(marker.remainingReplayMs, marker.awaitingReplayChoice) ||
+          marker.awaitingReplayChoice !== (marker.remainingReplayMs > 0)) throw new InvalidSaveError()
+      await tx.done
+      return marker.remainingReplayMs
+    }
+    const remainingReplayMs = Math.max(0, firstSeen - simulatedThrough)
+    if (!validReplayMs(remainingReplayMs, undefined)) throw new InvalidSaveError()
+    await tx.store.put({ revision, remainingReplayMs, awaitingReplayChoice: remainingReplayMs > 0 }, 'legacyAbsence')
+    await tx.done
+    return remainingReplayMs
+  } catch (error) {
+    try { tx.abort() } catch { /* the transaction may already have aborted */ }
+    await tx.done.catch(() => undefined)
+    throw error
+  }
+}
+
 /** The earlier save format recorded divine teaching as French text, independently of learned scores. */
 function restoreRecordedRevelations(world: World): void {
   const teaching = /^(?!La foudre\b).+ sait désormais que (?:les baies ambre sont comestibles|les baies pourpres sont toxiques|les proies peuvent nourrir les humains|les loups sont dangereux)(?: \(confiance 100 %\))?\.$/u
@@ -97,7 +132,13 @@ function restore(state: unknown, terrain: unknown): StoredWorld {
   }
   if (!isValidWorld(world)) throw new InvalidSaveError()
   restoreRecordedRevelations(world)
-  return { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
+  const restored: StoredWorld = { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
+  if (Object.hasOwn(state, 'remainingReplayMs') || Object.hasOwn(state, 'awaitingReplayChoice')) {
+    if (!validReplayMs(state.remainingReplayMs, state.awaitingReplayChoice)) throw new InvalidSaveError()
+    restored.remainingReplayMs = state.remainingReplayMs
+    restored.awaitingReplayChoice = state.awaitingReplayChoice === true
+  }
+  return restored
 }
 
 /**
@@ -161,6 +202,11 @@ export class WorldStorage {
       this.unreadable = true
       if (this.revision === empty || this.revision === damaged) throw new InvalidSaveError()
       const snapshot = restore(state, terrain)
+      if (snapshot.remainingReplayMs === undefined) {
+        snapshot.remainingReplayMs = snapshot.clock.speed === 0 ? 0 :
+          await freezeLegacyAbsence(db, this.revision, snapshot.simulatedThrough)
+        snapshot.awaitingReplayChoice = snapshot.remainingReplayMs > 0
+      }
       this.activeTiles = snapshot.world.tiles
       this.savedTerrainVersion = snapshot.world.hydrologyVersion
       // An older map acquires its waterways once. The next save writes the upgraded terrain.
@@ -186,6 +232,9 @@ export class WorldStorage {
   private async write(snapshot: WorldSnapshot, replace: boolean): Promise<number> {
     const simulatedThrough = snapshot.simulatedThrough === undefined ? Date.now() : snapshot.simulatedThrough
     if (!validTimestamp(simulatedThrough)) throw new InvalidSaveError('Date de progression invalide.')
+    const remainingReplayMs = snapshot.remainingReplayMs === undefined ? 0 : snapshot.remainingReplayMs
+    if (!validReplayMs(remainingReplayMs, snapshot.awaitingReplayChoice)) throw new InvalidSaveError()
+    const awaitingReplayChoice = snapshot.awaitingReplayChoice === true
     const { seed, width, height, tiles, islands, hydrologyVersion, ...dynamic } = snapshot.world
     const previous = this.terrainCache.get(tiles)
     const cached = !replace && previous?.hydrologyVersion === hydrologyVersion ? previous : undefined
@@ -208,7 +257,7 @@ export class WorldStorage {
       try {
         const actual = revisionOf(await tx.store.get('revision'))
         if (actual !== this.revision) throw new SaveConflictError()
-        await tx.store.put({ version: 1, savedAt, simulatedThrough, simulation, clock }, 'state')
+        await tx.store.put({ version: 1, savedAt, simulatedThrough, remainingReplayMs, awaitingReplayChoice, simulation, clock }, 'state')
         if (replace || !this.activeTiles || this.savedTerrainVersion !== hydrologyVersion) {
           await tx.store.put(terrain, 'terrain')
         }
