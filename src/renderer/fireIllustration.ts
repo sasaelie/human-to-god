@@ -1,4 +1,5 @@
 import type { World } from '../types/simulation'
+import { rootedTreesAt } from '../engine/forest'
 import type { MapBounds } from './camera'
 
 type Ink = CanvasRenderingContext2D
@@ -39,12 +40,15 @@ export class BurnedGround {
         this.ash.moveTo(x - 0.27, y + 0.15)
         this.ash.quadraticCurveTo(x + 0.03, y + 0.08, x + 0.32, y - 0.12)
       }
-      // Include the full canopy higher up the page, as well as sprite shadows.
-      if (!dirty) dirty = { left: x - 5, top: y - 6, right: x + 5, bottom: y + 2 }
+      // Include each actual crown, even if a very tall pine stood on the charred tile.
+      const trees = rootedTreesAt(world, cell)
+      const radius = Math.max(5, ...trees.map(tree => tree.width * .55 + 1))
+      const height = Math.max(6, ...trees.map(tree => tree.height + 1))
+      if (!dirty) dirty = { left: x - radius, top: y - height, right: x + radius, bottom: y + 2 }
       else {
-        dirty.left = Math.min(dirty.left, x - 5)
-        dirty.right = Math.max(dirty.right, x + 5)
-        dirty.top = Math.min(dirty.top, y - 6)
+        dirty.left = Math.min(dirty.left, x - radius)
+        dirty.right = Math.max(dirty.right, x + radius)
+        dirty.top = Math.min(dirty.top, y - height)
         dirty.bottom = Math.max(dirty.bottom, y + 2)
       }
     }

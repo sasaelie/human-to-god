@@ -1,6 +1,6 @@
 import type { Animal, Human, Remains, World } from '../types/simulation'
 import { BONES_DECAY_START, RESOURCES } from './constants'
-import { dropMaterialsAtDeath } from './materials'
+import { canLiftHide, dropMaterialsAtDeath } from './materials'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
@@ -39,7 +39,7 @@ export function hideWithinReach(world: World, human: Human, sourceId?: string) {
     const body = bodies[i]
     if (!hasAvailableHide(body) || (sourceId !== undefined && body.sourceId !== sourceId)) continue
     const squared = (body.x - human.x) ** 2 + (body.y - human.y) ** 2
-    if (squared > distance || traversableFraction(world, human, body) !== 1) continue
+    if (squared > distance || traversableFraction(world, human, body) !== 1 || !canLiftHide(world, human, body.species)) continue
     best = body
     distance = squared
   }

@@ -1,4 +1,4 @@
-import type { Position, World } from '../types/simulation'
+import type { Position, TreeSpecies, World } from '../types/simulation'
 import { landscapeMarks, type LandscapeMark } from '../engine/forest'
 import type { MapBounds } from './camera'
 
@@ -22,6 +22,7 @@ const silhouettes = {
   trunk: 'M-9 3 Q-4 -3 -5 -12 L-18 -32 Q-12 -29 -4 -20 L-5 -42 L1 -39 L3 -22 L16 -36 L17 -31 Q7 -20 4 -12 Q3 -4 8 1 L9 3 Q4 1 1 2 Q-2 1 -9 3Z',
   oak: 'M-9 -19 C-18 -13 -28 -17 -30 -23 C-39 -22 -46 -28 -45 -36 C-54 -41 -49 -53 -42 -56 C-45 -65 -39 -72 -31 -73 C-32 -82 -21 -88 -12 -84 C-8 -95 5 -96 14 -88 C24 -93 34 -86 34 -77 C45 -74 49 -65 43 -56 C52 -48 49 -38 41 -35 C43 -25 35 -18 26 -20 C22 -11 10 -12 5 -17 Q-3 -12 -9 -19Z',
   alder: 'M-6 -17 C-16 -14 -23 -20 -24 -27 C-34 -29 -37 -38 -32 -45 C-38 -53 -34 -63 -26 -66 C-29 -76 -22 -82 -15 -83 C-17 -90 -8 -97 -3 -93 C3 -100 12 -94 14 -86 C22 -87 28 -78 26 -71 C35 -65 37 -56 31 -49 C38 -41 34 -30 26 -28 C26 -20 17 -16 11 -18 Q1 -12 -6 -17Z',
+  pine: 'M0 -98 Q-4 -87 -12 -75 Q-10 -74 -7 -76 Q-11 -64 -24 -54 Q-18 -53 -13 -57 Q-18 -46 -32 -37 Q-26 -34 -17 -39 Q-25 -26 -40 -19 Q-32 -14 -19 -18 Q0 -11 18 -17 Q30 -13 40 -19 Q27 -26 18 -39 Q27 -34 33 -37 Q21 -45 15 -57 Q23 -52 27 -54 Q14 -65 9 -76 Q14 -73 15 -75 Q5 -87 0 -98Z',
 }
 
 // Each original is drawn about a ground contact at (0, 0), facing the same light.
@@ -51,7 +52,7 @@ function paintOriginal(ctx: Ink, model: Model): void {
     return
   }
 
-  if (model === 'oak' || model === 'alder') {
+  if (model === 'oak' || model === 'alder' || model === 'pine') {
     fill('rgba(40,63,43,.24)', 'M-23 2 C-19 -4 1 -6 17 -4 C34 -6 52 -2 44 2 C38 6 18 8 6 6 C-11 9 -28 6 -23 2Z')
     fill('#5c5542', silhouettes.trunk)
     line('#ac9d76', 1.5, 'M-4 0 Q-1 -7 -2 -16')
@@ -61,11 +62,15 @@ function paintOriginal(ctx: Ink, model: Model): void {
       fill('#7f975f', 'M-39 -50 Q-37 -58 -29 -59 Q-32 -70 -22 -72 Q-17 -79 -10 -76 Q-7 -88 3 -88 Q14 -90 18 -81 Q9 -82 6 -75 Q-3 -80 -10 -71 Q-10 -63 -18 -64 Q-25 -69 -29 -58 Q-34 -59 -39 -50Z M4 -52 Q10 -63 19 -61 Q27 -65 32 -58 Q24 -59 21 -53 Q11 -57 4 -52Z')
       line('#496a4e', 1.6, 'M-33 -46 Q-28 -41 -24 -44 Q-20 -37 -13 -40 M-4 -62 Q3 -61 5 -66 M13 -37 Q20 -35 24 -41')
       line('#a3ae76', 1.8, 'M-24 -72 Q-20 -77 -14 -76 M-6 -83 Q-2 -88 3 -87')
-    } else {
+    } else if (model === 'alder') {
       fill('#455f46', silhouettes.alder)
       fill('#789164', 'M-11 -23 C-19 -21 -24 -28 -21 -33 C-32 -35 -34 -43 -27 -48 C-33 -54 -28 -62 -22 -64 C-25 -71 -17 -81 -11 -78 C-13 -86 -7 -92 -2 -90 C5 -97 12 -88 10 -82 C19 -83 24 -75 21 -69 C29 -68 31 -58 23 -54 C29 -48 27 -39 19 -37 C20 -29 11 -25 5 -30 Q-2 -21 -11 -23Z')
       fill('#a1ae76', 'M-28 -49 Q-28 -59 -18 -60 Q-20 -69 -12 -71 Q-15 -78 -8 -82 Q-7 -89 -2 -90 Q2 -92 5 -87 Q0 -84 1 -78 Q-7 -74 -7 -67 Q-16 -66 -18 -58 Q-23 -59 -28 -49Z')
       line('#5c7756', 1.7, 'M-17 -45 Q-12 -40 -8 -43 M4 -62 Q9 -58 15 -63 M0 -36 Q8 -32 12 -38')
+    } else {
+      fill('#30584e', silhouettes.pine)
+      fill('#527a65', 'M0 -93 Q-2 -80 -9 -73 L-5 -76 Q-9 -63 -19 -55 Q-13 -56 -8 -61 Q-16 -46 -27 -39 Q-19 -40 -12 -46 Q-21 -31 -34 -21 Q-21 -23 -10 -29 Q-6 -32 -2 -39 L0 -36 L5 -46 L9 -44 Q4 -52 1 -58 L6 -56 Q2 -66 1 -75 L5 -71Z')
+      line('#88a384', 1.7, 'M-12 -61 L-7 -67 M-19 -44 Q-12 -49 -10 -53 M-24 -28 Q-15 -32 -11 -37')
     }
     return
   }
@@ -85,6 +90,10 @@ function paintOriginal(ctx: Ink, model: Model): void {
     fill('#c5c6ac', 'M-24 -39 Q-21 -46 -16 -46 Q-14 -53 -5 -53 Q1 -54 6 -48 Q-2 -49 -5 -44 Q-15 -46 -19 -39Z M-44 -21 Q-41 -28 -35 -28 Q-31 -28 -27 -25 Q-36 -25 -39 -20Z')
     line('#576d61', 1.8, 'M-19 -23 Q-11 -31 -3 -31 Q-2 -38 4 -40 M2 -9 Q8 -16 11 -23 M34 -9 Q38 -13 43 -12')
   }
+}
+
+export function paintTreeSwatch(ctx: Ink, species: TreeSpecies): void {
+  paintOriginal(ctx, species)
 }
 
 // Small and large originals prevent both oversampling at overview and blurred crowns at zoom.
@@ -109,11 +118,11 @@ export function createLandscapeSymbols(world: World) {
     const scaleX = Math.hypot(matrix.a, matrix.b)
     const scaleY = Math.hypot(matrix.c, matrix.d)
     for (const mark of landscapeMarks(world)) {
-      if (mark.y > bounds.bottom + 7) break
+      if (mark.y > bounds.bottom + 14) break
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
       const charred = burned?.has(cell)
-      const model = charred && (mark.model === 'oak' || mark.model === 'alder') ? 'snag' : mark.model
+      const model = charred && 'species' in mark ? 'snag' : mark.model
       if ((!relief && model !== 'grass' && model !== 'snag') || (charred && model === 'grass')) continue
       const w = mark.width / 100, h = mark.height / 100
       const x = mark.x + left * w, y = mark.y + top * h
@@ -136,16 +145,18 @@ export function createLandscapeSymbols(world: World) {
     }
   }
 
-  function pickTree(ctx: Ink, point: Position, relief: boolean): (Position & { id: string }) | undefined {
+  function pickTree(ctx: Ink, point: Position, relief: boolean, tolerance: number): (Position & { id: string }) | undefined {
     const marks = landscapeMarks(world)
+    let nearest: (Position & { id: string }) | undefined
+    let distance = tolerance
     // Match the exact painted canopy and trunk in reverse order of occlusion.
     for (let i = marks.length - 1; i >= 0; i--) {
       const mark = marks[i]
-      if (mark.y < point.y - 0.2) break
+      if (mark.y < point.y - 0.7 - tolerance) break
       if (mark.model === 'grass') continue
       const x = (point.x - mark.x) * 100 / mark.width
       const y = (point.y - mark.y) * 100 / mark.height
-      if (Math.abs(x) > 80 || y < -100 || y > 5) continue
+      if (Math.abs(x) > 80 + 100 * tolerance / mark.width || y < -100 - 100 * tolerance / mark.height || y > 5 + 100 * tolerance / mark.height) continue
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
       const burned = world.burnScars?.includes(cell)
@@ -155,6 +166,12 @@ export function createLandscapeSymbols(world: World) {
         continue
       }
       if (!('id' in mark)) continue
+      if (tolerance > 0) {
+        const dx = point.x - mark.x
+        const dy = point.y - mark.y
+        const separation = Math.min(Math.hypot(dx, dy), Math.hypot(dx, dy + mark.height * (burned ? .25 : .55)))
+        if (separation < distance) { nearest = mark; distance = separation }
+      }
       if (burned) {
         if (ctx.isPointInPath(outline(silhouettes.snag), x, y)) return { x: mark.x, y: mark.y, id: mark.id }
         continue
@@ -163,6 +180,7 @@ export function createLandscapeSymbols(world: World) {
         return { x: mark.x, y: mark.y, id: mark.id }
       }
     }
+    return nearest && { x: nearest.x, y: nearest.y, id: nearest.id }
   }
 
   return Object.assign(draw, { pickTree })

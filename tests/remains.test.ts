@@ -8,6 +8,7 @@ import { createFounder } from '../src/engine/mapGenerator'
 import { decayStage } from '../src/engine/remains'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
+import { isPredatorSpecies } from '../src/types/simulation'
 import type { Animal, Human, World } from '../src/types/simulation'
 
 const centre = { x: 0.5, y: 0.5 }
@@ -24,7 +25,7 @@ function island(): World {
 }
 
 function animal(id: string, species: Animal['species']): Animal {
-  return species === 'wolf' ? { id, species, kind: 'predator', ...centre } : { id, species, kind: 'prey', ...centre }
+  return isPredatorSpecies(species) ? { id, species, kind: 'predator', ...centre } : { id, species, kind: 'prey', ...centre }
 }
 
 function bodyOf(world: World, entity: Human | Animal) {

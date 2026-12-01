@@ -4,6 +4,8 @@ import {
   Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
+import { fauna } from '../engine/fauna'
+import { animalSpecies } from '../types/simulation'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
 import { mapBiomes, mapEntities, mapMaterials, mapSignals, mapWaters } from './MapLegend'
@@ -30,9 +32,10 @@ export interface GuideSection {
 const powerTips = {
   inspect: 'Touchez un humain, un animal, un buisson, un arbre ou une dépouille pour ouvrir sa fiche et retrouver sa famille.',
   spawn_human: 'Faites apparaître un adulte aux traits tirés au hasard. Il commence sans savoirs ni souvenirs.',
-  spawn_prey: 'Faites apparaître un lapin ou un cerf. Observez sa réaction quand un humain ou un loup approche.',
-  spawn_predator: 'Placez un loup près d’une proie ou d’un humain pour observer une poursuite.',
-  spawn_food: 'Faites pousser un buisson de baies ambre mûres à l’endroit touché.',
+  spawn_prey: 'Choisissez un lapin, un cerf, un bouquetin ou un castor avec Espèce à placer. Touchez ensuite le sol de l’une des îles.',
+  spawn_predator: 'Choisissez le loup ou le renard puis touchez la terre ferme. Le renard chasse les lapins et s’éloigne des humains.',
+  spawn_food: 'Dans Flore, choisissez les baies ambre comestibles ou les baies pourpres toxiques, puis touchez la terre. Les humains découvrent leurs effets en les goûtant.',
+  spawn_tree: 'Dans Flore, choisissez un chêne, un aulne ou un pin sylvestre, puis sa taille. Touchez une case libre de prairie ou de forêt intacte. La jeune pousse grandit au fil des années.',
   spawn_spring: 'Touchez la terre ferme pour y faire jaillir de l’eau douce. Un humain qui boit à cette nouvelle source peut en mémoriser l’emplacement.',
   smite: 'Touchez une entité visible pour la foudroyer, ou visez le terrain. L’éclair frappe aussi l’eau. Sur l’herbe, les arbres ou un buisson, il peut déclencher un incendie.',
 } satisfies Record<MapPower, string>
@@ -48,8 +51,8 @@ const biomeTips = {
 
 const entityTips = {
   Humain: 'Repérez la silhouette à tunique claire. Inspectez-la pour suivre ce qu’elle apprend.',
-  Proie: 'Par instinct, lapins et cerfs broutent et fuient les menaces. Une chasse humaine réussie réduit la faim de 60 points.',
-  Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Une morsure peut coûter 25 points de santé. Après un repas suffisant, le loup reprend sa patrouille.',
+  Proie: 'Lapins, cerfs, bouquetins et castors se nourrissent dans leurs habitats respectifs et fuient les menaces proches. Une chasse humaine réussie réduit la faim de 60 points.',
+  Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Une morsure peut coûter 25 points de santé. Le renard chasse le lapin et craint les humains.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
   Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
@@ -67,7 +70,7 @@ const waterTips = {
 export const guideSections: readonly GuideSection[] = [
   {
     id: 'pouvoirs', label: 'Pouvoirs', icon: Zap,
-    intro: 'Choisissez un pouvoir puis touchez sa cible. Sur chacune des trois îles, visez la terre ferme pour placer un humain, une proie, un prédateur, un buisson de baies ou une source.',
+    intro: 'Choisissez un pouvoir puis touchez sa cible. Sur chacune des trois îles, visez la terre ferme pour placer un humain, une proie, un prédateur, un arbre, un buisson de baies ou une source.',
     groups: [
       {
         title: 'Agir sur la carte',
@@ -99,6 +102,10 @@ export const guideSections: readonly GuideSection[] = [
         items: mapEntities.map(({ title, color, icon }) => ({ label: title, color, icon, text: entityTips[title] })),
       },
       {
+        title: 'Espèces animales et habitats',
+        items: animalSpecies.map(id => ({ label: fauna[id].label, icon: PawPrint, text: fauna[id].habitat + '. ' + fauna[id].description })),
+      },
+      {
         title: 'Objets et matières',
         items: mapMaterials.map(({ title, color, icon, text }) => ({ label: title, color, icon, text })),
       },
@@ -110,7 +117,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
           { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée ou Espace agit au centre. Les touches + et − règlent le zoom.' },
-          { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche humains, animaux, buissons et dépouilles. Relief affiche les silhouettes des chênes et des aulnes. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
+          { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche humains, animaux, buissons et dépouilles. Relief affiche les chênes, les aulnes et les pins sylvestres. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
         ],
       },
     ],
@@ -128,8 +135,8 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Humidité corporelle', icon: Droplets, color: '#8bdfcd', text: 'Cette valeur indique à quel point l’humain est mouillé. La pluie, la neige et la traversée d’un haut-fond ou d’une rivière la font monter. La neige mouille plus lentement que la pluie. Sur terre, par temps sec, la chaleur et le vent accélèrent le séchage.' },
           { label: 'Couvert des arbres', icon: Trees, text: 'Près du tronc d’un arbre adulte vivant, le feuillage atténue les précipitations et le vent. Le pourcentage de couvert diminue vers le bord du feuillage. Par temps frais, le sommeil rend moins d’énergie. Le vent et un corps mouillé accentuent cet effet.' },
           { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
-          { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'En forêt, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
-          { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
+          { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'Avec une fibre végétale en main ou à portée, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
+          { label: 'Protection d’écorce', icon: Shield, text: 'Avec une branche en main ou à portée, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
           { label: 'Dernière décision', icon: ScanEye, text: 'Ouvrez Savoirs dans la fiche d’un humain pour voir son dernier choix. Retrouvez dans le journal individuel les conséquences vécues et les circonstances dans lesquelles il emploie des mots.' },
           { label: 'Objets transportés', icon: Hand, text: 'Touchez Objets dans une fiche humaine pour inspecter les pièces transportées. Gestes et découvertes indique comment la personne a appris et sa confiance. Au sol, certains assemblages abritent de la pluie. Le couvert des objets apparaît dans la fiche d’un humain lorsqu’il en bénéficie.' },
@@ -155,7 +162,10 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Observer la faune',
         items: [
+          { label: 'Fourrage sur cette case', icon: Sprout, text: 'La fiche d’un herbivore indique le stock de végétation de sa case et s’il peut y brouter. Au calme dans son habitat, il en prélève pour refaire ses réserves de reproduction. Les coordonnées changent quand il se déplace.' },
+          { label: 'Faim des animaux', icon: Wheat, text: 'Les réserves des herbivores servent actuellement à la reproduction. Chez les prédateurs, la faim déclenche la chasse. Le jeu ne simule pas encore la mort de faim des animaux.' },
           { label: 'Appétit du loup', icon: PawPrint, text: 'La fiche du loup indique sa faim. À partir de 55 sur 100, il peut chasser ou suivre l’appel d’un congénère. Un lapin capturé retire 35 points, un cerf ou une prise humaine mortelle en retire 75. Une morsure qui blesse sans tuer laisse le loup sur sa faim.' },
+          { label: 'Apprentissage des humains', icon: Eye, text: 'Les humains évaluent les proies et les prédateurs par groupe. Une morsure de loup peut leur apprendre à éviter aussi le renard.' },
           { label: 'Alertes et appels', icon: MessageCircle, text: 'Un lapin ou un cerf qui repère une menace alerte ses congénères proches. Un loup peut appeler les autres loups vers une proie repérée. La fiche de l’animal permet de retrouver ses derniers appels ou alertes.' },
           { label: 'Naissance d’un petit', icon: PawPrint, text: 'Inspectez un adulte. Dans Reproduction, lisez ses réserves, la population de son espèce sur l’île et ce qui retarde une naissance. Deux adultes compatibles doivent se rencontrer au calme, avec assez de nourriture et de place. Laissez le temps avancer et retrouvez le petit dans Journal de l’île → Naissances. Sa fiche mène à chacun de ses parents.' },
         ],
@@ -163,8 +173,8 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Observer les plantes',
         items: [
-          { label: 'Chênes et aulnes', icon: Trees, text: 'Un chêne a une couronne arrondie, un aulne une silhouette plus étroite. Au printemps, le pollen peut passer entre deux adultes de la même espèce. Si le sol s’y prête, une pousse apparaît près de l’arbre qui le reçoit.' },
-          { label: 'Buissons à baies', icon: Sprout, text: 'Deux buissons mûrs de la même espèce peuvent donner une graine. Elle germe au bout de 20 secondes simulées. La jeune pousse donne ses premiers fruits 60 secondes plus tard.' },
+          { label: 'Chênes, aulnes et pins', icon: Trees, text: 'Le chêne a une couronne arrondie, l’aulne une silhouette étroite et le pin des branches étagées. Inspectez l’arbre pour voir la largeur de sa couronne et sa réserve de branches. Au printemps, le pollen peut passer entre deux adultes de la même espèce. Si le sol s’y prête, une pousse apparaît près de l’arbre qui le reçoit.' },
+          { label: 'Buissons à baies', icon: Sprout, text: 'La fiche affiche la réserve de fibres du buisson. Un prélèvement la diminue. Deux buissons mûrs de la même espèce peuvent donner une graine. Elle germe au bout de 20 secondes simulées. La jeune pousse donne ses premiers fruits 60 secondes plus tard.' },
           { label: 'Signaux de stress', icon: MessageCircle, text: 'Dans cette simulation, un arbre touché par le feu ou un buisson dont les baies sont cueillies peut avertir un voisin de la même espèce. Le voisin suspend sa floraison pendant 18 secondes simulées. Sa fiche indique l’origine du signal.' },
         ],
       },

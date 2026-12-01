@@ -1,8 +1,9 @@
-import type { Animal, GodPower, Human, Position, Resource, WeatherControl, World, WorldEvent } from '../types/simulation'
+import type { Animal, BerryKind, GodPower, Human, Position, PredatorSpecies, PreySpecies, Resource, TreeSize, TreeSpecies, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
 import { nextSerial } from './entityIds'
-import { archiveDeath, individualLabel, remainsLabel } from './family'
-import { inspectTree } from './forest'
+import { isPredatorSpecies, isPreySpecies } from '../types/simulation'
+import { animalNames, archiveDeath, individualLabel, remainsLabel } from './family'
+import { inspectTree, plantTree, stopTreeGrowth } from './forest'
 import { materialLabel } from './materials'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
@@ -13,7 +14,11 @@ import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export type { TeachingKind } from './teaching'
-type MapCommand = { power: MapPower; point: Position; radius: number; targetId?: string; terrainOnly?: boolean }
+type MapCommand = { point: Position; radius: number; targetId?: string; terrainOnly?: boolean; treeSpecies?: TreeSpecies; treeSize?: TreeSize; berryKind?: BerryKind } & (
+  | { power: 'spawn_prey'; species?: PreySpecies }
+  | { power: 'spawn_predator'; species?: PredatorSpecies }
+  | { power: MapPower; species?: never }
+)
 type TeachCommand = { power: 'teach'; humanId: string } & (
   { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
 )
@@ -69,8 +74,7 @@ function smite(world: World, impact: Position, target?: Entity): GodResult {
     world.humans.splice(world.humans.indexOf(target), 1)
     leaveRemains(world, target)
   } else if (target.kind === 'prey' || target.kind === 'predator') {
-    const species = target.species === 'rabbit' ? 'le lapin' : target.species === 'deer' ? 'le cerf' : 'le loup'
-    message = `La foudre a tué ${species}.`
+    message = `La foudre a tué le ${animalNames[target.species].toLocaleLowerCase('fr-FR')}.`
     world.animals.splice(world.animals.indexOf(target), 1)
     leaveRemains(world, target)
   } else {
@@ -166,6 +170,10 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
       }
       return { ok: false, message: 'Touchez un individu ou une dépouille pour ouvrir sa fiche.' }
     }
+    if (!target && !command.terrainOnly && command.targetId?.startsWith('tree-')) {
+      const tree = inspectTree(world, command.targetId)
+      if (tree) return smite(world, tree)
+    }
     if (command.targetId !== undefined && !command.terrainOnly && !target) {
       return { ok: false, message: 'Cette cible a disparu.' }
     }
@@ -174,12 +182,17 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
 
   if (command.power === 'spawn_spring') {
     if (!addSpring(world, command.point)) return { ok: false, message: 'Pour créer une source, touchez la terre ferme.' }
+    stopTreeGrowth(world, Math.floor(y) * world.width + Math.floor(x))
     extinguishAtSpring(world, command.point)
     return { ok: true, message: 'Une source d’eau douce jaillit.' }
   }
   const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
     ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
   if (!isDryIslandTile(tile)) return { ok: false, message: 'Touchez un terrain sec sur l’une des trois îles.' }
+  if (command.power === 'spawn_tree') {
+    const planted = plantTree(world, command.point, command.treeSpecies ?? 'oak', command.treeSize ?? 'adult')
+    return planted.id ? { ok: true, plantId: planted.id, message: planted.message } : { ok: false, message: planted.message }
+  }
   if (command.power === 'spawn_human') {
     const serial = nextSerial(world.humans, 'human-', world.nextHumanId, world.remains)
     const human = createFounder(`human-${serial}`, founderNames[(serial - 1) % founderNames.length], { x, y }, random)
@@ -188,21 +201,26 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     return { ok: true, humanId: human.id, message: `${human.name} apparaît sur l’île.` }
   }
   if (command.power === 'spawn_food') {
+    const kind = command.berryKind ?? 'berry_safe'
+    if (kind !== 'berry_safe' && kind !== 'berry_toxic') return { ok: false, message: 'Cette espèce de baies est inconnue.' }
     const serial = nextSerial(world.resources, 'resource-', world.nextResourceId)
-    world.resources.push({ id: `resource-${serial}`, kind: 'berry_safe', x, y, regrowthRemaining: 0 })
+    world.resources.push({ id: `resource-${serial}`, kind, x, y, regrowthRemaining: 0 })
     world.nextResourceId = serial + 1
-    return { ok: true, message: 'Un buisson de baies ambre a poussé.' }
+    return { ok: true, message: kind === 'berry_safe' ? 'Un buisson de baies ambre a poussé.' : 'Un buisson de baies pourpres a poussé.' }
   }
 
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const id = `animal-${serial}`
   if (command.power === 'spawn_prey') {
-    const species = random() < 0.5 ? 'rabbit' : 'deer'
+    if (command.species !== undefined && !isPreySpecies(command.species)) return { ok: false, message: 'Cette espèce ne correspond pas à une proie.' }
+    const species = command.species ?? (random() < 0.5 ? 'rabbit' : 'deer')
     world.animals.push({ id, kind: 'prey', species, x, y })
     world.nextAnimalId = serial + 1
-    return { ok: true, message: species === 'rabbit' ? 'Un lapin apparaît.' : 'Un cerf apparaît.' }
+    return { ok: true, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
   }
-  world.animals.push({ id, kind: 'predator', species: 'wolf', x, y })
+  if (command.species !== undefined && !isPredatorSpecies(command.species)) return { ok: false, message: 'Cette espèce ne correspond pas à un prédateur.' }
+  const species = command.species ?? 'wolf'
+  world.animals.push({ id, kind: 'predator', species, x, y })
   world.nextAnimalId = serial + 1
-  return { ok: true, message: 'Un loup apparaît.' }
+  return { ok: true, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
 }

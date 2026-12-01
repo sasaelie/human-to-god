@@ -1,3 +1,4 @@
+import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
@@ -248,6 +249,7 @@ test('la vannerie enseignée modifie un essai réel et un échec peut encore nua
   assert.equal(pupil.basket, undefined, 'la leçon ne remplace pas les fibres')
   assert.equal(pupil.energy, originalEnergy)
   world.tiles[cell].biome = 'forest'
+  depositMaterial(world, 'fiber', pupil)
   weave(0.99)
   assert.equal(pupil.basket, undefined)
   assert.ok(pupil.craftKnowledge && pupil.craftKnowledge.value < 1, 'l’échec modifie la valeur apprise')

@@ -1,3 +1,4 @@
+import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { EntityExperience } from '../src/engine/brain/AgentBrain'
@@ -135,6 +136,7 @@ test('les essais de vannerie entraînent le modèle avec la capacité gagnée ou
     const world = meadow('forest')
     const human = world.humans[0]
     human.energy = 100
+    depositMaterial(world, 'fiber', human)
     const before = perceive(world, human)
     assert.ok(before.fibresHere)
     applyDecision(world, human, { type: 'weave' }, brain, () => success ? 0.2 : 0.9)

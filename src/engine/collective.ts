@@ -3,6 +3,7 @@ import type { Animal, Human, Knowledge, Position, World, WorldEventSink } from '
 import type { AgentBrain, CollectiveDecision, SocialExperience } from './brain/AgentBrain'
 import { logHuman, remember } from './brain/cognitiveMemory'
 import type { WildlifeBite } from './systems/wildlifeSystem'
+import { animalNames } from './family'
 import { traversableFraction } from './terrainMovement'
 
 import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent } from './brain/collectiveChoice'
@@ -64,7 +65,7 @@ function socialLearning(brain: AgentBrain, previous: Knowledge, experience: Soci
 export function observeWolfBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain, emit?: WorldEventSink): void {
   for (const bite of bites) {
     if (bite.intercepted || !Number.isFinite(bite.damage) || bite.damage <= 0) continue
-    const wolf = world.animals.find(animal => animal.id === bite.predatorId && animal.kind === 'predator')
+    const wolf = world.animals.find(animal => animal.id === bite.predatorId && animal.species === 'wolf')
     const victim = world.humans.find(human => human.id === bite.humanId)
     if (!wolf || !victim) continue
     for (const observer of world.humans) {
@@ -165,7 +166,7 @@ function offerDisplay(world: World, caller: Human, predatorId: string, leaderId?
   state.nextDisplayAt = world.elapsedSeconds + 6
   caller.energy -= displayEffort
   caller.activity = 'acting'
-  if (!leaderId) logHuman(caller, 'A proposé un geste commun face au loup.')
+  if (!leaderId) logHuman(caller, `A proposé un geste commun face au ${animalNames[wolf.species].toLocaleLowerCase('fr-FR')}.`)
 }
 
 function settleGroup(world: World, wolf: Animal, group: Human[], brain: AgentBrain, random: () => number, emit?: WorldEventSink): void {
@@ -180,13 +181,13 @@ function settleGroup(world: World, wolf: Animal, group: Human[], brain: AgentBra
     })
     if (person === leader) {
       const names = group.slice(1).map(peer => peer.name).join(', ')
-      logHuman(leader, gains[i] > 0.5 ? `A pris l’initiative avec ${names} et vu le loup reculer.` :
+      logHuman(leader, gains[i] > 0.5 ? `A pris l’initiative avec ${names} et vu le ${animalNames[wolf.species].toLocaleLowerCase('fr-FR')} reculer.` :
         `A pris l’initiative avec ${names} sans gagner de distance.`, world)
     } else {
       own.lastFollow = { leaderId: leader.id, predatorId: wolf.id, at: world.elapsedSeconds }
       const credit = Math.max(-0.45, Math.min(0.42, gains[i] / 5 - 0.2))
       adjustTrust(person, leader.id, credit)
-      logHuman(person, gains[i] > 0.5 ? `A suivi ${leader.name} et vu le loup reculer.` :
+      logHuman(person, gains[i] > 0.5 ? `A suivi ${leader.name} et vu le ${animalNames[wolf.species].toLocaleLowerCase('fr-FR')} reculer.` :
         `A suivi ${leader.name} sans gagner de distance.`, world)
     }
     if (person !== group[0]) emit?.({ kind: 'transmission', from: { x: group[0].x, y: group[0].y },

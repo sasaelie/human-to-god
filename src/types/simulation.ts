@@ -39,6 +39,21 @@ export interface DNA {
 
 export type BerryKind = 'berry_safe' | 'berry_toxic'
 export type AnimalKind = 'prey' | 'predator'
+export const preySpecies = ['rabbit', 'deer', 'ibex', 'beaver'] as const
+export const predatorSpecies = ['wolf', 'fox'] as const
+export const animalSpecies = [...preySpecies, ...predatorSpecies] as const
+export type PreySpecies = typeof preySpecies[number]
+export type PredatorSpecies = typeof predatorSpecies[number]
+export type AnimalSpecies = typeof animalSpecies[number]
+export function isPreySpecies(value: unknown): value is PreySpecies {
+  return preySpecies.some(species => species === value)
+}
+export function isPredatorSpecies(value: unknown): value is PredatorSpecies {
+  return predatorSpecies.some(species => species === value)
+}
+export function isAnimalSpecies(value: unknown): value is AnimalSpecies {
+  return isPreySpecies(value) || isPredatorSpecies(value)
+}
 export type KnowledgeKind = BerryKind | AnimalKind | 'human'
 export type PracticalKind = 'rest' | 'basket' | 'barkGuard' | 'hide'
 
@@ -138,8 +153,8 @@ export type Animal = Entity & {
   signal?: { kind: 'alarm' | 'hunt'; fromId: string; x: number; y: number; until: number }
   logs?: string[]
 } & (
-  | { kind: 'prey'; species: 'rabbit' | 'deer' }
-  | { kind: 'predator'; species: 'wolf'; hunger?: number }
+  | { kind: 'prey'; species: PreySpecies }
+  | { kind: 'predator'; species: PredatorSpecies; hunger?: number }
 )
 
 export interface Remains extends Position {
@@ -153,6 +168,8 @@ export interface Remains extends Position {
 }
 
 export interface Resource extends Entity {
+  /** Kilograms of harvestable stem fibre remaining after the first cut. */
+  fiberReserveKg?: number
   kind: BerryKind
   parentIds?: [string, string] | null
   generation?: number
@@ -170,6 +187,7 @@ export type GodPower =
   | 'spawn_prey'
   | 'spawn_predator'
   | 'spawn_food'
+  | 'spawn_tree'
   | 'spawn_spring'
   | 'smite'
   | 'teach'
@@ -217,12 +235,30 @@ export interface IslandJournalEntry {
 export interface FamilyRecord {
   id: string
   label: string
-  species: 'human' | Animal['species'] | BerryKind | 'oak' | 'alder'
+  species: 'human' | Animal['species'] | BerryKind | TreeSpecies
   parentIds: [string, string] | null
   generation: number
 }
 
-export type TreeSpecies = 'oak' | 'alder'
+export const treeSpeciesKinds = ['oak', 'alder', 'pine'] as const
+export const treeSizes = ['sapling', 'adult', 'giant'] as const
+export type TreeSpecies = typeof treeSpeciesKinds[number]
+export type TreeSize = typeof treeSizes[number]
+
+export interface PlantedTree extends Position {
+  id: string
+  species: TreeSpecies
+  size: TreeSize
+  plantedAt: number
+  stoppedAt?: number
+}
+
+export interface TreeHarvest {
+  treeId: string
+  at: number
+  /** Accessible wood still missing immediately after this harvest, in kilograms. */
+  removedKg: number
+}
 
 export interface ForestRecruit extends Position {
   id: string
@@ -230,9 +266,17 @@ export interface ForestRecruit extends Position {
   generation: number
   parentIds: [string, string]
   bornAt: number
+  stoppedAt?: number
+}
+
+export interface ForagePatch {
+  cell: number
+  remaining: number
+  at: number
 }
 
 export interface World {
+  foragePatches?: ForagePatch[]
   brinePools?: BrinePool[]
   /** Mass of volatile matter released by heated wood, in kilograms. */
   emittedMatterKg?: number
@@ -243,6 +287,10 @@ export interface World {
   wordbook?: { word: string; concept: WordConcept }[]
   /** Founding trees are reconstructed from the terrain and seed. */
   forestRecruits?: ForestRecruit[]
+  /** Stable positions of wild founder pines on maps generated with this species. */
+  nativePines?: (Position & { stoppedAt?: number })[]
+  plantedTrees?: PlantedTree[]
+  treeHarvests?: TreeHarvest[]
   forestPollen?: { fromId: string; toId: string; at: number }[]
   forestStress?: { fromId: string; toId: string; at: number }[]
   familyArchive?: FamilyRecord[]

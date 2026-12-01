@@ -1,5 +1,8 @@
 import type { Tile, World } from '../types/simulation'
+import { animalSpecies, isAnimalSpecies, isPredatorSpecies, isPreySpecies, treeSizes, treeSpeciesKinds } from '../types/simulation'
 import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
+import { forestTrees, MAX_TREE_BRANCH_KG } from '../engine/forest'
+import { SHRUB_FIBER_CAPACITY_KG } from '../engine/systems/resourceSystem'
 import { frenchWords, normalizeWord, personalWordLimit, wordbookLimit } from '../engine/language'
 import { materialKinds } from '../types/materials'
 import { materialGestures, practiceLimit } from '../types/materialPractice'
@@ -13,8 +16,10 @@ const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability']
 const topics = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human']
 const islandIds = new Set(['main', 'northwest', 'southeast'])
 const landBiomes = new Set(['sand', 'grass', 'forest', 'rock'])
-const remainsSpecies = new Set(['human', 'rabbit', 'deer', 'wolf'])
-const familySpecies = new Set([...remainsSpecies, 'oak', 'alder', 'berry_safe', 'berry_toxic'])
+const remainsSpecies = new Set(['human', ...animalSpecies])
+const treeSpecies = new Set<string>(treeSpeciesKinds)
+const sizeNames = new Set<string>(treeSizes)
+const familySpecies = new Set([...remainsSpecies, ...treeSpecies, 'berry_safe', 'berry_toxic'])
 const materialNames = new Set<string>(materialKinds)
 const gestures = new Set<string>(materialGestures)
 const bonesBySpecies = new Map<string, number>(Object.entries(boneYields))
@@ -131,8 +136,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!optional(person.craftKnowledge, knowledge) || !optional(person.basket, basket => record(basket) &&
       (basket.berry === undefined || basket.berry === 'berry_safe' || basket.berry === 'berry_toxic'))) return false
 
-  if (!validParents(person.parentIds, person.id) || !optional(person.hide, hide =>
-    hide === 'rabbit' || hide === 'deer' || hide === 'wolf') || !optional(person.hideKnowledge, knowledge)) return false
+  if (!validParents(person.parentIds, person.id) || !optional(person.hide, isAnimalSpecies) ||
+      !optional(person.hideKnowledge, knowledge)) return false
   if (!optional(person.belief, belief => record(belief) && between(belief.confidence, 0, 1) &&
     (belief.source === 'revelation' || belief.source === 'testimony') &&
     optional(belief.fromId, text) && optional(belief.fromName, text))) return false
@@ -154,8 +159,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
 }
 
 function animal(entry: Fields, inside: (point: Fields) => boolean): boolean {
-  const speciesMatches = (entry.kind === 'prey' && (entry.species === 'rabbit' || entry.species === 'deer')) ||
-    (entry.kind === 'predator' && entry.species === 'wolf')
+  const speciesMatches = (entry.kind === 'prey' && isPreySpecies(entry.species)) ||
+    (entry.kind === 'predator' && isPredatorSpecies(entry.species))
   if (!speciesMatches || (entry.hunger !== undefined && (entry.kind !== 'predator' || !gauge(entry.hunger))) ||
       !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
       !optional(entry.generation, positiveInteger) || !optional(entry.age, nonNegative) ||
@@ -170,6 +175,7 @@ function animal(entry: Fields, inside: (point: Fields) => boolean): boolean {
 
 function resource(entry: Fields): boolean {
   return (entry.kind === 'berry_safe' || entry.kind === 'berry_toxic') && nonNegative(entry.regrowthRemaining) &&
+    optional(entry.fiberReserveKg, mass => between(mass, 0, SHRUB_FIBER_CAPACITY_KG)) &&
     optional(entry.parentIds, parents => validParents(parents, entry.id)) && optional(entry.generation, positiveInteger) &&
     optional(entry.germinatesAt, nonNegative) && optional(entry.pollination, pollen => record(pollen) &&
       text(pollen.partnerId) && pollen.partnerId !== entry.id && nonNegative(pollen.at)) &&
@@ -215,10 +221,11 @@ function objectSerial(id: unknown): number {
   return positiveInteger(serial) ? serial : 0
 }
 
-function validObjects(world: Fields, inside: (point: Fields) => boolean, living: ReadonlyMap<string, unknown>,
+function validObjects(world: Fields, inside: (point: Fields) => boolean, living: ReadonlyMap<string, Fields>,
   occupiedIds: Set<string>, archived: ReadonlyMap<string, string>): boolean {
   const hands = new Map<string, number>()
   const wearing = new Set<string>()
+  const tools = new Set<string>()
   const nextId = world.nextObjectId
   if (!optional(nextId, positiveInteger) ||
       !optional(world.materialStockPending, flag => flag === true && Array.isArray(world.objects))) return false
@@ -227,27 +234,38 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
         !between(object.wetness, 0, 1) || !between(object.abrasion, 0, 1) ||
         !Array.isArray(object.parts) || !record(object.parts[0]) || object.parts[0].id !== object.id) return false
     const location = object.location
+    const tool = location.tool
+    if (tool !== undefined && ((tool !== 'basket' && tool !== 'barkGuard') || object.parts.length !== 1 ||
+        object.parts[0].kind !== (tool === 'basket' ? 'fiber' : 'branch'))) return false
     if (location.kind === 'carried') {
-      if (!text(location.humanId) || !living.has(location.humanId) || location.x !== undefined || location.y !== undefined) return false
-      if (location.worn === undefined) {
+      if (!text(location.humanId) || location.x !== undefined || location.y !== undefined || location.berry !== undefined) return false
+      const owner = living.get(location.humanId)
+      if (!owner) return false
+      if (tool === 'basket' || tool === 'barkGuard') {
+        if (location.worn !== undefined || !owner[tool]) return false
+        const slot = location.humanId + '/' + tool
+        if (tools.has(slot)) return false
+        tools.add(slot)
+      } else if (location.worn === undefined) {
         const count = (hands.get(location.humanId) ?? 0) + 1
         if (count > MATERIAL_HAND_LIMIT) return false
         hands.set(location.humanId, count)
       } else {
         const hide = object.parts[0]
         if (location.worn !== true || wearing.has(location.humanId) || object.parts.length !== 1 || hide.kind !== 'hide' ||
-            !text(hide.species) || hide.species !== living.get(location.humanId) || hide.fragmentOf !== undefined) return false
+            !text(hide.species) || hide.species !== owner.hide || hide.fragmentOf !== undefined) return false
         wearing.add(location.humanId)
       }
-    } else if (location.kind !== 'ground' || !inside(location) || location.humanId !== undefined ||
-        location.worn !== undefined) return false
+    } else if (location.kind !== 'ground' || !inside(location) || location.humanId !== undefined || location.worn !== undefined ||
+        !optional(location.berry, berry => tool === 'basket' && (berry === 'berry_safe' || berry === 'berry_toxic'))) return false
     return list(object.parts, part => {
       if (!record(part) || !text(part.id) || !text(part.kind) || !materialNames.has(part.kind) ||
           !finite(part.mass) || part.mass <= 0 || part.mass > MAX_PART_MASS ||
           !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
           occupiedIds.has(part.id) || archived.has(part.id)) return false
-      if (!optional(part.species, species => part.kind === 'hide' && (species === 'rabbit' || species === 'deer' || species === 'wolf')) ||
-          !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide') && id !== part.id && objectSerial(id) > 0)) return false
+      if (!optional(part.species, species => part.kind === 'hide' && isAnimalSpecies(species)) ||
+          !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide' || part.kind === 'branch') &&
+            id !== part.id && objectSerial(id) > 0)) return false
       const serial = objectSerial(part.id)
       if (!serial || (typeof nextId === 'number' && serial >= nextId)) return false
       occupiedIds.add(part.id)
@@ -301,8 +319,7 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
     optional(entry.prayer, flag => flag === true && entry.category === 'human' && text(entry.humanId)), 120))
 }
 
-/** Validate data read back from IndexedDB before giving it to the engine or the renderer. */
-export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
+function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): value is World {
   if (!record(value)) return false
   const { width, height, tiles, maxGeneration, nextHumanId, elapsedSeconds } = value
   if (!positiveInteger(width) || !positiveInteger(height) || !Array.isArray(tiles) ||
@@ -346,14 +363,59 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
     }, limit)
   }
   if (!optional(value.forestRecruits, recruits => entities(recruits, entry =>
-    (entry.species === 'oak' || entry.species === 'alder') && nonNegative(entry.bornAt) &&
+    text(entry.species) && treeSpecies.has(entry.species) && nonNegative(entry.bornAt) &&
+    optional(entry.stoppedAt, time => finite(entry.bornAt) && between(time, entry.bornAt, elapsedSeconds)) &&
     positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), 24))) return false
-  const livingHumans = new Map<string, unknown>()
+  const plantedCells = new Set<number>()
+  if (!optional(value.nativePines, pines => list(pines, pine => {
+    if (!record(pine) || !inside(pine) || !finite(pine.x) || !finite(pine.y) ||
+        !optional(pine.stoppedAt, time => between(time, 0, elapsedSeconds))) return false
+    const cell = Math.floor(pine.y) * width + Math.floor(pine.x)
+    const id = `tree-native-pine-${plantedCells.size + 1}`
+    if (plantedCells.has(cell) || ids.has(id) || archived.has(id)) return false
+    ids.add(id)
+    plantedCells.add(cell)
+    return true
+  }, 6))) return false
+  if (!optional(value.plantedTrees, planted => entities(planted, entry => {
+    if (!text(entry.id) || !/^tree-divine-[1-9]\d*$/.test(entry.id) || !positiveInteger(Number(entry.id.slice('tree-divine-'.length))) ||
+        !text(entry.species) || !treeSpecies.has(entry.species) || !text(entry.size) || !sizeNames.has(entry.size) ||
+        !between(entry.plantedAt, 0, elapsedSeconds) ||
+        !optional(entry.stoppedAt, time => finite(entry.plantedAt) && between(time, entry.plantedAt, elapsedSeconds)) ||
+        !finite(entry.x) || !finite(entry.y)) return false
+    const cell = Math.floor(entry.y) * width + Math.floor(entry.x)
+    if (plantedCells.has(cell)) return false
+    plantedCells.add(cell)
+    return true
+  }, tiles.length))) return false
+  const harvests = new Set<string>()
+  if (!optional(value.treeHarvests, entries => list(entries, entry => {
+    if (!record(entry) || !text(entry.treeId) || harvests.has(entry.treeId) || !between(entry.at, 0, elapsedSeconds) ||
+        !between(entry.removedKg, 0, MAX_TREE_BRANCH_KG) || entry.removedKg === 0) return false
+    harvests.add(entry.treeId)
+    return true
+  }))) return false
+  const grazedCells = new Set<number>()
+  if (!optional(value.foragePatches, patches => list(patches, patch => {
+    if (!record(patch) || !between(patch.cell, 0, tiles.length - 1) || !Number.isInteger(patch.cell) ||
+        grazedCells.has(patch.cell) || !between(patch.at, 0, elapsedSeconds) || !between(patch.remaining, 0, 1)) return false
+    grazedCells.add(patch.cell)
+    return true
+  }, tiles.length))) return false
+  const livingHumans = new Map<string, Fields>()
   return entities(value.humans, entry => {
     // Births use this counter directly. Parents may have died and left the island.
     if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds) || !validHumanSerial(entry.id, nextHumanId)) return false
-    if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry.hide)
+    if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry)
     return true
   }) && entities(value.animals, entry => animal(entry, inside)) && entities(value.resources, resource) &&
     validObjects(value, inside, livingHumans, ids, archived) && validBrine(value, inside)
+}
+
+/** Reconstruct tree IDs only after validating their seed, terrain and all dynamic records. */
+export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
+  if (!validWorldFields(value, validatedTiles)) return false
+  if (!value.treeHarvests?.length) return true
+  const sources = new Set(forestTrees(value).map(tree => tree.id))
+  return value.treeHarvests.every(harvest => sources.has(harvest.treeId))
 }

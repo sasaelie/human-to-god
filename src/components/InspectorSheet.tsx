@@ -203,6 +203,7 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           <KnowledgeRow {...knowledgeTopics.human} entry={human.knowledge.human} />
         </tbody>
       </table>
+      <p className="obs-fauna-learning">Les humains apprennent à reconnaître les proies et les prédateurs par groupe. Après une morsure de loup, ils peuvent aussi craindre le renard.</p>
       <dl className="obs-equipment" aria-label="Croyance">
         <div>
           <dt><Sparkles size={16} aria-hidden="true" />Croyance en une présence divine</dt>

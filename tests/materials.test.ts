@@ -3,10 +3,11 @@ import { test } from 'node:test'
 import type { MaterialAction, MaterialKind, MaterialObject } from '../src/types/materials'
 import type { Human, Remains, World } from '../src/types/simulation'
 import { climateOf, SEASON_SECONDS } from '../src/engine/climate'
-import { forestTrees, hasMatureCrown } from '../src/engine/forest'
+import { forestTrees, hasMatureCrown, treeBranchSource } from '../src/engine/forest'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { applyMaterialAction, availableBones, boneYields, carriedObjects, depositMaterial, initializeMaterials,
   materialMass, materialOpportunities, materialPosition, materialShelterAt, skeletalRevision, updateMaterialGrowth } from '../src/engine/materials'
+import { availableShrubFiber, SHRUB_FIBER_CAPACITY_KG, updateResources } from '../src/engine/systems/resourceSystem'
 import { leaveRemains } from '../src/engine/remains'
 import { interceptBite, useTool } from '../src/engine/toolSystem'
 
@@ -48,6 +49,7 @@ test('la carte produit un stock fini et traçable sur les trois îles ; la migra
   const old = structuredClone(world)
   delete old.objects
   delete old.nextObjectId
+  delete old.treeHarvests
   const rng = old.randomState
   initializeMaterials(old)
   assert.deepEqual(old.objects, initial)
@@ -107,7 +109,7 @@ test('les os disponibles diminuent à chaque prélèvement ; un éclat d’abras
   const { world, human } = clearing()
   const source: Remains = { ...position, species: 'rabbit', sourceId: 'animal-8', decay: 0 }
   world.remains = [source]
-  const detach = { gesture: 'detach', targetId: source.sourceId } as const
+  const detach = { gesture: 'detach', targetId: source.sourceId, material: 'bone' } as const
   assert.equal(tryGesture(world, human, detach), undefined)
   source.decay = 1
   assert.equal(availableBones(source), boneYields.rabbit)
@@ -277,4 +279,112 @@ test('le raclage répété sépare une lanière utilisable avant toute morsure',
   take(world, human, strip)
   take(world, human, stone)
   assert.ok(tryGesture(world, human, { gesture: 'join', targetId: stone.id, otherId: strip.id })?.success)
+})
+
+test('la fibre dépend de tissus mûrs, de mains libres et d’une repousse en saison douce et humide', () => {
+  const { world, human } = clearing()
+  const plant = world.resources[0] = { id: 'resource-1', kind: 'berry_toxic', ...position, regrowthRemaining: 3 }
+  const action = { gesture: 'detach', targetId: plant.id, material: 'fiber' } as const
+  const shrub = world.resources[0]
+  assert.equal(availableShrubFiber(world, shrub), SHRUB_FIBER_CAPACITY_KG)
+  const stone = loose(world, 'stone')
+  take(world, human, stone)
+  take(world, human, loose(world, 'stone'))
+  const energy = human.energy
+  assert.equal(tryGesture(world, human, action), undefined)
+  assert.equal(human.energy, energy)
+  assert.equal(shrub.fiberReserveKg, undefined)
+  for (const piece of carriedObjects(world, human.id)) tryGesture(world, human, { gesture: 'drop', targetId: piece.id })
+
+  const nextId = world.nextObjectId
+  world.nextObjectId = Number.MAX_SAFE_INTEGER
+  assert.equal(tryGesture(world, human, action), undefined)
+  assert.equal(shrub.fiberReserveKg, undefined, 'une création impossible ne débite rien')
+  world.nextObjectId = nextId
+  assert.ok(materialOpportunities(world, human).some(o => o.gesture === 'detach' && o.targetId === plant.id))
+  for (const remaining of [0.09, 0]) {
+    assert.equal(tryGesture(world, human, action)?.massMoved, 0.09)
+    assert.equal(shrub.fiberReserveKg, remaining)
+  }
+  assert.ok(carriedObjects(world, human.id).every(piece => piece.parts[0].sourceId === plant.id))
+  for (const piece of carriedObjects(world, human.id)) tryGesture(world, human, { gesture: 'drop', targetId: piece.id })
+  assert.equal(tryGesture(world, human, action), undefined)
+  assert.equal(shrub.regrowthRemaining, 3)
+  assert.equal(human.knowledge.berry_toxic.confidence, 0)
+
+  world.elapsedSeconds = SEASON_SECONDS * 3.4
+  world.weatherControl = 'wet'
+  updateResources(world, 0.25)
+  assert.equal(shrub.fiberReserveKg, 0)
+  world.elapsedSeconds = SEASON_SECONDS * 1.4
+  updateResources(world, 0.25)
+  assert.ok((shrub.fiberReserveKg ?? 0) > 0)
+  world.burnScars = [Math.floor(position.y) * world.width + Math.floor(position.x)]
+  const before = shrub.fiberReserveKg
+  updateResources(world, 0.25)
+  assert.equal(availableShrubFiber(world, shrub), 0)
+  assert.equal(shrub.fiberReserveKg, before)
+  world.burnScars = []
+  shrub.germinatesAt = world.elapsedSeconds + 1
+  assert.equal(availableShrubFiber(world, shrub), 0)
+})
+
+test('la branche conserve exactement sa masse ; la distance et l’épuisement empêchent un nouveau prélèvement', () => {
+  const world = generateWorld(42091)
+  const tree = forestTrees(world).find(candidate => (treeBranchSource(world, candidate.id)?.availableKg ?? 0) >= 0.45)
+  assert.ok(tree)
+  const human = world.humans[0]
+  Object.assign(human, { x: tree.x, y: tree.y })
+  const option = materialOpportunities(world, human).find(o => o.gesture === 'detach' && o.material === 'branch')
+  assert.ok(option)
+  const source = treeBranchSource(world, option.targetId)!
+  assert.ok(tryGesture(world, human, option)?.success)
+  const branch = carriedObjects(world, human.id)[0]
+  assert.equal(branch.parts[0].sourceId, source.id)
+  assert.ok(Math.abs((treeBranchSource(world, source.id)?.availableKg ?? 0) + materialMass(branch) - source.availableKg) < 1e-10)
+  human.x += 8
+  const remaining = treeBranchSource(world, source.id)?.availableKg
+  assert.equal(tryGesture(world, human, option), undefined)
+  assert.equal(treeBranchSource(world, source.id)?.availableKg, remaining)
+  Object.assign(human, { x: source.x, y: source.y })
+  tryGesture(world, human, { gesture: 'drop', targetId: branch.id })
+  const portions = Math.floor((remaining ?? 0) / materialMass(branch))
+  for (let i = 0; i < portions; i++) {
+    assert.equal(tryGesture(world, human, option)?.massMoved, materialMass(branch))
+    const [piece] = carriedObjects(world, human.id)
+    tryGesture(world, human, { gesture: 'drop', targetId: piece.id })
+  }
+  assert.equal(tryGesture(world, human, option), undefined)
+})
+
+test('panier et brassard gardent leur constituant, leur contenu et leur forme au sol ; une morsure casse le bois', () => {
+  const { world, human } = clearing()
+  const basket = depositMaterial(world, 'fiber', human, 0.09, 'resource-2')!
+  const guard = depositMaterial(world, 'branch', human, 0.45, 'tree-2')!
+  const energy = human.energy
+  assert.equal(useTool(world, human, { type: 'weave' }, () => 0.99)?.kind, 'basket')
+  assert.equal(basket.location.kind, 'ground')
+  assert.equal(human.energy, energy - 6)
+  useTool(world, human, { type: 'weave' }, () => 0)
+  useTool(world, human, { type: 'makeGuard' }, () => 0)
+  assert.deepEqual(basket.location, { kind: 'carried', humanId: human.id, tool: 'basket' })
+  assert.deepEqual(guard.location, { kind: 'carried', humanId: human.id, tool: 'barkGuard' })
+  assert.equal(world.objects?.length, 2)
+  human.basket = { berry: 'berry_toxic' }
+  leaveRemains(world, human)
+  world.humans = []
+  assert.deepEqual(basket.location, { kind: 'ground', ...position, tool: 'basket', berry: 'berry_toxic' })
+  assert.deepEqual(guard.location, { kind: 'ground', ...position, tool: 'barkGuard' })
+  const heir = createFounder('human-2', 'Iris', position, () => 0.5)
+  world.humans.push(heir)
+  take(world, heir, basket)
+  take(world, heir, guard)
+  assert.deepEqual(heir.basket, { berry: 'berry_toxic' })
+  assert.equal(heir.barkGuard, true)
+  assert.equal(interceptBite(world, heir, 'wolf'), true)
+  const debris = world.objects!.filter(obj => obj.parts[0].fragmentOf === guard.id)
+  assert.equal(debris.length, 2)
+  assert.ok(debris.every(obj => obj.location.kind === 'ground' && obj.parts[0].sourceId === 'tree-2'))
+  assert.ok(Math.abs(debris.reduce((kg, obj) => kg + materialMass(obj), 0) - 0.45) < 1e-10)
+  assert.equal(useTool(world, heir, { type: 'makeGuard' }, () => 0), undefined)
 })

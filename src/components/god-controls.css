@@ -333,3 +333,42 @@
 @media (orientation: landscape) and (min-width: 540px) and (max-width: 599px) {
   .god-header .god-clock button { min-width: 31px; }
 }
+
+.spawn-options {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background-color: #15292fee;
+}
+.spawn-options label {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  font-size: .66rem;
+  color: #d3ddce;
+}
+.spawn-options select {
+  min-height: 34px;
+  padding: 2px 6px;
+  border: 1px solid #87978b;
+  border-radius: 5px;
+  background: #243a3e;
+  color: #f0dfb8;
+  font: 500 .81rem/1.2 Inter, sans-serif;
+  color-scheme: dark;
+}
+.spawn-options select:focus-visible { outline: 2px solid #f1cf94; outline-offset: 1px; }
+@media (pointer: coarse) { .spawn-options select { min-height: 44px; } }
+@media (min-width: 740px) and (min-height: 541px) {
+  .map-stage:has(.spawn-options) .map-notice { bottom: 161px; }
+}
+@media (max-width: 739px) and (orientation: portrait), (max-width: 539px) {
+  .map-stage:has(.spawn-options) :is(.legend, .map-actions) { bottom: 153px; }
+  .map-stage:has(.spawn-options) .legend { max-height: min(46%, calc(100% - 168px)); }
+}

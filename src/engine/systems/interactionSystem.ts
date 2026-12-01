@@ -12,11 +12,12 @@ import { climateOf } from '../climate'
 import { groundWord } from '../language'
 import { coverAt } from '../exposure'
 import { traversableFraction } from '../terrainMovement'
-import { hasForestMaterials, useTool } from '../toolSystem'
-import { applyMaterialAction, materialOpportunities } from '../materials'
+import { useTool } from '../toolSystem'
+import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach } from '../materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { hideWithinReach } from '../remains'
 import { consumeBerry } from './resourceSystem'
+import { animalNames } from '../family'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
 import { PerceptionIndex, SIGHT_RADIUS } from './perceptionIndex'
@@ -55,7 +56,8 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   } else {
     inReach = distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
   }
-  const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance }
+  const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance,
+    ...('species' in target ? { species: target.species } : {}) }
   if (target.kind === 'human' && target.activity === 'sleeping') return { distance, order, percept: { ...percept, sleeping: true } }
   const offer = target.kind === 'human' && target.cooperation?.rally
   if (offer && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) {
@@ -80,7 +82,11 @@ export function senseContext(world: World, human: Human, temperature = climateOf
 /** Only sensory data and the observer's own memories cross the brain boundary. */
 export function perceive(world: World, human: Human, context = senseContext(world, human), index?: PerceptionIndex): AgentPerception {
   const observations: Observation[] = []
+  const localShrubs: Resource[] = []
   const visit = (entity: LocalEntity, order: number) => {
+    if ('regrowthRemaining' in entity && Math.abs(human.x - entity.x) <= 2 && Math.abs(human.y - entity.y) <= 2) {
+      localShrubs.push(entity)
+    }
     const match = observe(world, human, entity, order, index)
     if (match) observations.push(match)
   }
@@ -102,11 +108,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     })
   }
   const waterKnowledge = getWaterKnowledge(human)
-  const forestMaterials = hasForestMaterials(world, human)
+  const surroundings = materialsInReach(world, human)
+  const materials = craftMaterialSources(world, human, surroundings)
   observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
-    materialOptions: materialOpportunities(world, human),
+    materialOptions: materialOpportunities(world, human, surroundings, localShrubs),
     materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
     neuralContext: { ...context },
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
@@ -117,7 +124,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
-    fibresHere: forestMaterials, barkHere: forestMaterials,
+    fibresHere: !!materials.fiber, barkHere: !!materials.branch,
     hideSourceHere: hideWithinReach(world, human)?.sourceId,
     hideKnowledge: { ...(human.hideKnowledge ?? unknownRest) },
     barkGuard: !!human.barkGuard,
@@ -186,7 +193,7 @@ function learn(world: World, human: Human, experience: EntityExperience | WaterE
 
 const nouns: Record<LearningKind, string> = {
   berry_safe: 'une baie ambrée', berry_toxic: 'une baie pourpre',
-  prey: 'une proie', predator: 'un loup', human: 'un autre humain',
+  prey: 'une proie', predator: 'un prédateur', human: 'un autre humain',
   fresh_water: 'l’eau douce', salt_water: 'l’eau salée',
 }
 
@@ -347,13 +354,14 @@ export function applyDecision(
   } else {
     // An actual bite already supplied the outcome for this pair during this tick.
     if (target.kind === 'predator' && bites.some(bite => bite.humanId === human.id && bite.predatorId === target.id && (bite.intercepted || bite.damage > 0))) return
+    if (target.kind !== 'human' && target.kind !== 'predator') return
     const firstObservation = human.knowledge[target.kind].confidence === 0
     const notable = learn(world, human, {
       kind: target.kind, position, deltaHealth: human.health - beforeHealth,
       deltaHunger: human.hunger - beforeHunger, action: 'encounter',
     }, brain, emit, context)
     if (firstObservation) {
-      const description = target.kind === 'human' ? `A rencontré ${target.name} sans incident.` : 'A approché un loup sans subir de morsure.'
+      const description = target.kind === 'human' ? `A rencontré ${target.name} sans incident.` : `A approché un ${animalNames[target.species].toLocaleLowerCase('fr-FR')} sans subir de morsure.`
       logHuman(human, description, notable ? world : undefined)
     }
   }

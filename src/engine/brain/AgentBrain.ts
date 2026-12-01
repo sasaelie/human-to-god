@@ -1,5 +1,5 @@
 import type { Cooperation } from '../../types/cooperation'
-import type { BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
+import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 import type { NeuralContext, NeuralMemory } from '../../types/neural'
 import type { MaterialAction, MaterialOpportunity } from '../../types/materials'
 import type { MaterialPractice } from '../../types/materialPractice'
@@ -8,6 +8,7 @@ import type { MaterialPractice } from '../../types/materialPractice'
 export interface PerceivedEntity extends Readonly<Position> {
   readonly id: string
   readonly kind: KnowledgeKind | WaterKind
+  readonly species?: AnimalSpecies
   readonly rallyFor?: string
   readonly sleeping?: boolean
   readonly inReach: boolean

@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { Box, Droplets } from 'lucide-react'
 import { brineConcentration, describeComposition } from '../engine/chemistry'
-import { animalNames, archivedIndividual, remainsLabel } from '../engine/family'
+import { animalNames, archivedIndividual, individualLabel, remainsLabel } from '../engine/family'
 import { inspectTree } from '../engine/forest'
 import { materialLabel, materialMass, materialNames, materialPosition, materialProperties, materialShelterAt } from '../engine/materials'
 import { describePractice } from '../engine/brain/materialLearning'
@@ -13,7 +13,7 @@ import { CloseObservation, ObservationDialog } from './InspectorSheet'
 const quantity = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 const coordinates = (p: Position) => `x ${quantity.format(p.x)} · y ${quantity.format(p.y)}`
 const percentage = (n: number) => `${quantity.format(n * 100)} %`
-function mass(kg: number) {
+export function mass(kg: number) {
   if (kg > 0 && kg < .00001) return '< 0,01 g'
   return kg >= 1 ? `${quantity.format(kg)} kg` : `${quantity.format(kg * 1000)} g`
 }
@@ -35,8 +35,9 @@ function originOf(world: World, id: string): Origin {
   const pool = world.brinePools?.find(p => p.id === id)
   if (pool) return { text: 'Bassin côtier', link: { kind: 'pool', id, label: 'Voir le bassin d’origine' } }
   const tree = id.startsWith('tree-') ? inspectTree(world, id) : undefined
+  const shrub = id.startsWith('resource-') ? world.resources.find(plant => plant.id === id) : undefined
   const body = world.remains?.find(item => item.sourceId === id)
-  const label = tree?.label ?? archivedIndividual(world, id)?.label ?? (body && remainsLabel(body))
+  const label = tree?.label ?? (shrub && individualLabel(shrub)) ?? archivedIndividual(world, id)?.label ?? (body && remainsLabel(body))
   return label ? { text: label, link: { kind: 'individual', id, label: `Voir la fiche de ${label}` } } : { text: id }
 }
 
@@ -70,6 +71,8 @@ function ObjectDetails({ subject, onOpen }: { subject: ReturnType<typeof materia
     <dl className="material-properties">
       <div><dt>Emplacement</dt><dd>{carrier ? <button className="material-link" onClick={() => onOpen(carrier)}>Porté par {carrier.label}</button> : 'Au sol'}</dd></div>
       {object.location.kind === 'carried' && object.location.worn && <div><dt>Port</dt><dd>Sur les épaules</dd></div>}
+      {object.location.tool && <div><dt>Façonnage</dt><dd>{object.location.tool === 'basket' ? 'Panier tressé' : 'Brassard d’écorce'}</dd></div>}
+      {object.location.kind === 'ground' && object.location.tool === 'basket' && <div><dt>Contenu du panier</dt><dd>{object.location.berry === 'berry_safe' ? 'Baie ambre' : object.location.berry === 'berry_toxic' ? 'Baie pourpre' : 'Vide'}</dd></div>}
       {point && <div><dt>Position</dt><dd>{coordinates(point)}</dd></div>}
       {subject.basinId && <div><dt>Terrain</dt><dd><button className="material-link" onClick={() => {
         if (subject.basinId) onOpen({kind: 'pool', id: subject.basinId})

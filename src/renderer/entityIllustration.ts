@@ -33,7 +33,7 @@ function person(ctx: Ink, human: Human): void {
   ink(ctx, 'M-3.4-10.4 Q-.3-9.4 2.8-10.6 L3-9.6 Q.1-8.8-3.7-9.5 Z', '#805f43')
   ink(ctx, 'M1.3-9.6 Q1.3-7.9 2-6.5 L.7-7.1 Z', '#bb965e')
   if (human.hide) {
-    const fur = { rabbit: '#bfbbb0', deer: '#b99263', wolf: '#8b9490' }[human.hide]
+    const fur = { rabbit: '#bfbbb0', deer: '#b99263', ibex: '#a38b73', beaver: '#876446', wolf: '#8b9490', fox: '#ca7950' }[human.hide]
     ink(ctx, 'M-4.9 -13.6 Q-4.3 -15.1 -2.4 -15.2 Q-.2 -13.6 2.5 -14.6 L4.9 -12.8 L4 -10.2 L3.2 -10.9 L2.1 -9.5 L.4 -10.8 L-.5 -10.1 L-2 -11.2 L-4.6 -10.9 Z', fur, outline)
   }
   ink(ctx, 'M-2.4-15.3 L-2-17 1-17.3 1.6-14.1 Q.1-12.9-2.4-15.3 Z', skin, outline, .6)
@@ -91,11 +91,56 @@ function wolf(ctx: Ink): void {
   dot(ctx, 11.1, -10.9, .69, .42, '#263239')
 }
 
-function animal(ctx: Ink, individual: Animal): void {
+function ibex(ctx: Ink, juvenile: boolean) {
+  const edge = '#5c4c40'
+  dot(ctx, -.3, 0, 8, 1.2, 'rgba(42,49,41,.29)')
+  ink(ctx, 'M-6 -9 L-7 -5 -7.6 -.6 -6.2 -.3 -4.7 -5 -3 -8 M1 -8 L2.4 -4 3.2 -.3 4.7 -.3 4.1 -5 5.2 -9Z', '#907b68', edge)
+  ink(ctx, 'M-7 -8 L-4.1 -4.8 -4.6 -.5 -3.2 -.25 -2.4 -5.3 -3.2 -9 M2 -9 L1 -4.2 .1 -.8 1.8 -.5 3.2 -3.7 4.4 -9Z', '#b69f80', edge)
+  ink(ctx, 'M-7.5 -11.2 L-9.7 -12.7 -9.1 -10 -7.8 -9.3 Q-7.3 -6.9 -4.8 -7.3 Q-.2 -6.7 2.8 -7.6 L4.7 -9 6.3 -11.2 7 -10.3 7.4 -11.4 9.2 -11.7 Q10.8 -12.8 9 -13.6 L7.8 -14.6 6.3 -14.7 3.9 -16.3 4.4 -14.3 1 -11.8 Q-1 -11.4 -3.2 -12 Q-6.7 -12.8 -7.5 -11.2Z', '#a78c72', edge)
+  ink(ctx, 'M2.6 -9.4 Q4.8 -9.7 6.8 -13.8 L8.8 -12.5 7 -12.3 6.3 -10.5 4.7 -9 4.7 -11Z', '#d2bd97')
+  if (!juvenile) {
+    strokeInk(ctx, 'M6.5 -14.8 C6.4 -19 2 -21.9 -.8 -20.7 Q-2.7 -20 -2.2 -18.3', '#5d4d3e', 2.25)
+    strokeInk(ctx, 'M5.9 -15.7 Q4.5 -20.6 .1 -20.4', '#d5ba89', .75)
+  }
+  dot(ctx, 7.7, -13.8, .38, .36, edge)
+}
+
+function beaver(ctx: Ink) {
+  const edge = '#554a37'
+  dot(ctx, -.4, 0, 8, 1.2, 'rgba(42,49,41,.29)')
+  ink(ctx, 'M-4.7 -3 Q-8 -3 -11.4 -.8 Q-14.4 1 -12.8 2 Q-10.9 3 -6.5 .8 L-3.6 -1.3Z', '#77644c', edge)
+  strokeInk(ctx, 'M-11.3 1.2 L-8.5 -.2 M-9.8 .2 L-9.1 1', '#a4906d', .55)
+  ink(ctx, 'M-6.8 -3.4 Q-6.7 -8.7 -2.6 -10.1 Q.7 -11 3.2 -8.7 L4.3 -8.4 Q4.7 -9.9 5.7 -9.5 Q6.5 -9.3 6.2 -7.8 Q8.1 -7.2 8.9 -5.5 L9.5 -4.2 Q9.2 -3.1 7.3 -3 L5.3 -2.9 Q4.7 -1.5 3.4 -1.2 L4.8 -.6 5 -.1 2.4 -.1 .8 -.8 Q-1.6 -.2 -3.7 -.9 L-5 -.3 -6.7 -.3 -6.1 -1.4Z', '#946d49', edge)
+  ink(ctx, 'M-5.3 -6.2 Q-3.8 -10.3 -.5 -9 Q1 -8.8 1.8 -7.9 Q-2 -8.5 -5.3 -6.2Z M6 -5.2 Q7.9 -5.2 9 -4.3 L7.5 -3.6 5.8 -4Z', '#bd9662')
+  dot(ctx, 6.6, -6.5, .47, .44, '#332e28')
+}
+
+function fox(ctx: Ink) {
+  const edge = '#5e493a'
+  dot(ctx, -.5, 0, 8.2, 1.25, 'rgba(42,49,41,.29)')
+  ink(ctx, 'M-5 -7.4 L-6 -3.8 -7.4 -.7 -6 -.4 -4.1 -3.4 -2.7 -7 M2 -7 L3.7 -3 4.1 -.4 5.5 -.4 5.4 -3.8 4.5 -7Z', '#715548', edge)
+  ink(ctx, 'M-6.7 -8.3 Q-9.3 -9.4 -13 -6 Q-14.6 -4.4 -15.4 -2.5 Q-11.5 -3.5 -9.6 -3.3 Q-6.2 -3.7 -4.9 -6.4Z', '#c67b4e', edge)
+  ink(ctx, 'M-12 -6.5 Q-14.2 -5 -15 -3 Q-12.6 -3.7 -11.7 -3.8 L-10.6 -5 -12 -4.8Z', '#f1ded0')
+  ink(ctx, 'M-6.3 -8.7 Q-3.4 -10 0 -8.8 L3 -10.2 4.1 -14 5.9 -12.4 7.2 -14 7.8 -11.5 10.6 -9.7 12.7 -9 Q12.5 -8.3 10.8 -8 L8 -7.5 6 -5.9 3.6 -6 .3 -5.6 -3.7 -6.1 -4.2 -3.9 -3.7 -.6 -5.1 -.5 -5.9 -4.2Z', '#c47a50', edge)
+  ink(ctx, 'M3.3 -8.9 Q5.6 -8.4 6.7 -10.2 Q8.8 -8.9 11.6 -8.7 L8 -7.8 6 -6.3 4.4 -6.4Z', '#e9d8bd')
+  dot(ctx, 8.05, -10.2, .4, .34, '#352f2b')
+  dot(ctx, 12.2, -8.95, .53, .32, '#352f2b')
+}
+
+export function paintAnimalSwatch(ctx: Ink, species: Animal['species'], juvenile = false): void {
+  switch (species) {
+    case 'rabbit': return rabbit(ctx)
+    case 'deer': return deer(ctx, juvenile)
+    case 'ibex': return ibex(ctx, juvenile)
+    case 'beaver': return beaver(ctx)
+    case 'wolf': return wolf(ctx)
+    case 'fox': return fox(ctx)
+  }
+}
+
+function drawAnimal(ctx: Ink, individual: Animal): void {
   if (individual.motion && Math.cos(individual.motion.heading) < 0) ctx.scale(-1, 1)
-  if (individual.species === 'rabbit') rabbit(ctx)
-  else if (individual.species === 'deer') deer(ctx, growthOfAnimal(individual) < 1)
-  else wolf(ctx)
+  paintAnimalSwatch(ctx, individual.species, growthOfAnimal(individual) < 1)
 }
 
 const berries = [[-3.9, -3.7], [-.6, -5.1], [2.7, -3.5], [.1, -2.1]] as const
@@ -174,8 +219,26 @@ export interface MapHit {
 }
 
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */
-export function pickIllustration(world: World, point: Position, scale: number): MapHit {
+export function pickIllustration(world: World, point: Position, scale: number, requireInk = false): MapHit {
   const margin = 2 / scale
+  let probe: Ink | null | undefined
+  // Only for overlapping objects, on input. Reuse the artwork to distinguish an actual foreground mark from the touch margin.
+  function marked(feet: Position, unit: number, draw: (ctx: Ink) => void): boolean {
+    if (!requireInk) return true
+    if (probe === undefined) {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 1
+      probe = sample.getContext('2d', { willReadFrequently: true })
+    }
+    if (!probe) return true
+    probe.resetTransform()
+    probe.clearRect(0, 0, 1, 1)
+    probe.save()
+    probe.setTransform(3, 0, 0, 3, .5 - 3 * (point.x - feet.x) / unit, .5 - 3 * (point.y - feet.y) / unit)
+    draw(probe)
+    probe.restore()
+    return probe.getImageData(0, 0, 1, 1).data[3] > 90
+  }
   function covers(feet: Position, halfWidth: number, height: number): boolean {
     return Math.abs(point.x - feet.x) <= halfWidth + margin &&
       point.y >= feet.y - height - margin && point.y <= feet.y + margin
@@ -183,7 +246,8 @@ export function pickIllustration(world: World, point: Position, scale: number): 
   for (let i = world.humans.length - 1; i >= 0; i--) {
     const human = world.humans[i]
     const unit = humanUnit(human, scale)
-    if (human.health > 0 && covers(human, 6.8 * unit, 23.5 * unit)) {
+    if (human.health > 0 && covers(human, 6.8 * unit, 23.5 * unit) &&
+      (Math.hypot(point.x - human.x, point.y - human.y) <= unit || marked(human, unit, ctx => person(ctx, human)))) {
       return { humanId: human.id, entityId: human.id }
     }
   }
@@ -191,9 +255,11 @@ export function pickIllustration(world: World, point: Position, scale: number): 
     const animal = world.animals[i]
     const growth = growthOfAnimal(animal)
     const unit = animalUnit(scale, growth)
-    const width = animal.species === 'rabbit' ? 6.5 : animal.species === 'wolf' ? 14 : 11
-    const height = animal.species === 'deer' ? (growth < 1 ? 19.5 : 23) : 16
-    if (covers(animal, width * unit, height * unit)) return { entityId: animal.id, animalId: animal.id }
+    const width = { rabbit: 6.5, deer: 11, ibex: 10, beaver: 14, wolf: 14, fox: 16 }[animal.species]
+    const height = animal.species === 'deer' || animal.species === 'ibex' ? (growth < 1 ? 19.5 : 23) : animal.species === 'beaver' ? 10.5 : 16
+    if (covers(animal, width * unit, height * unit) && marked(animal, unit, ctx => drawAnimal(ctx, animal))) {
+      return { entityId: animal.id, animalId: animal.id }
+    }
   }
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const plant = world.resources[i]
@@ -201,7 +267,11 @@ export function pickIllustration(world: World, point: Position, scale: number): 
     const unit = stage === 'sapling' ? saplingUnit(plantUnit(scale), plantGrowth(plant, world.elapsedSeconds)) : plantUnit(scale)
     const width = stage === 'seed' ? 5.2 : 7.5
     const height = stage === 'seed' ? 5.0 : 8.8
-    if (covers(plant, width * unit, height * unit)) return { entityId: plant.id, plantId: plant.id }
+    if (covers(plant, width * unit, height * unit) && marked(plant, unit, ctx => {
+      if (stage === 'seed') seed(ctx)
+      else if (stage === 'sapling') sapling(ctx)
+      else shrub(ctx, stage === 'ripe', plant.kind === 'berry_safe')
+    })) return { entityId: plant.id, plantId: plant.id }
   }
   const objects = world.objects ?? []
   const objectUnit = materialUnit(scale)
@@ -209,7 +279,8 @@ export function pickIllustration(world: World, point: Position, scale: number): 
     const object = objects[i], pointOnGround = object.location
     if (pointOnGround.kind !== 'ground') continue
     if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
-        point.y >= pointOnGround.y - 10 * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin) {
+        point.y >= pointOnGround.y - 10 * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
+        marked(pointOnGround, objectUnit, ctx => paintMaterial(ctx, materialSprite(object, pointOnGround)))) {
       return { objectId: object.id }
     }
   }
@@ -220,14 +291,18 @@ export function pickIllustration(world: World, point: Position, scale: number): 
     if (body.bonesTaken && !availableBones(body)) continue
     const halfWidth = body.species === 'rabbit' && !hasAvailableHide(body) ? 9 : 14
     if (Math.abs(body.x - point.x) <= halfWidth * unit + margin &&
-        point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin) {
+        point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin && marked(body, unit, ctx => {
+          if (body.bonesTaken) paintRemainingBones(ctx, availableBones(body))
+          else paintRemains(ctx, body.species, decayStage(body.decay))
+          if (hasAvailableHide(body)) paintLooseHide(ctx)
+        })) {
       return { remainsId: body.sourceId }
     }
   }
   for (const pool of world.brinePools ?? []) {
     const dx = (point.x - pool.x) / (11 * objectUnit + margin)
     const dy = (point.y - pool.y) / (5 * objectUnit + margin)
-    if (dx * dx + dy * dy <= 1) return { poolId: pool.id }
+    if (dx * dx + dy * dy <= 1 && marked(pool, objectUnit, ctx => paintBrinePool(ctx, pool))) return { poolId: pool.id }
   }
   return {}
 }
@@ -434,8 +509,9 @@ export class EntityIllustrations {
     for (const individual of world.animals) {
       const facesLeft = individual.motion && Math.cos(individual.motion.heading) < 0
       const growth = growthOfAnimal(individual)
-      const key = individual.species + (facesLeft ? '-left' : '') + (individual.species === 'deer' && growth < 1 ? '-fawn' : '')
-      this.stamp(ctx, individual, animalUnit(scale, growth), animalBox, key, animal)
+      const juvenileHorns = (individual.species === 'deer' || individual.species === 'ibex') && growth < 1
+      const key = individual.species + (facesLeft ? '-left' : '') + (juvenileHorns ? '-young' : '')
+      this.stamp(ctx, individual, animalUnit(scale, growth), animalBox, key, drawAnimal)
     }
     for (const human of world.humans) {
       if (human.health <= 0) continue

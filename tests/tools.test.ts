@@ -1,3 +1,4 @@
+import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
@@ -32,10 +33,11 @@ function shrub(world: World, kind: BerryKind, id = 'arbuste'): Resource {
 
 test('la vannerie peut être découverte en forêt et une technique acquise change les choix et la réussite', () => {
   const { world, human } = grove()
+  depositMaterial(world, 'fiber', human)
   const original = perceive(world, human)
   assert.deepEqual(original.craftKnowledge, { value: 0, confidence: 0 })
   assert.notEqual(brain.decide(original, exploit).type, 'weave')
-  const draws = [0, 0.6]
+  const draws = [0, 0.36]
   const trial = brain.decide(original, () => draws.shift() ?? 0)
   assert.deepEqual(trial, { type: 'weave' })
   applyDecision(world, human, trial, brain, () => 0.5)
@@ -44,6 +46,7 @@ test('la vannerie peut être découverte en forêt et une technique acquise chan
   assert.ok((human.craftKnowledge?.value ?? 0) < 0)
 
   const experienced = grove()
+  depositMaterial(experienced.world, 'fiber', experienced.human)
   applyDecision(experienced.world, experienced.human, trial, brain, () => 0.2)
   assert.deepEqual(experienced.human.basket, {})
   const acquired = experienced.human.craftKnowledge
@@ -136,6 +139,7 @@ test('la résolution exige des fibres, de l’énergie et un arbuste mûr access
   assert.equal(human.basket, undefined, 'la forêt carbonisée ne fournit plus de fibres')
   world.burnScars = []
   world.burnRevision = 2
+  depositMaterial(world, 'fiber', human)
   human.energy = 2
   applyDecision(world, human, { type: 'weave' }, brain, () => 0)
   assert.equal(human.basket, undefined)
@@ -152,9 +156,10 @@ test('la résolution exige des fibres, de l’énergie et un arbuste mûr access
 
 test('le brassard est une expérience distincte et protège contre une seule morsure qui aurait touché', () => {
   const { world, human } = grove()
+  depositMaterial(world, 'branch', human)
   const view = perceive(world, human)
   assert.deepEqual(view.guardKnowledge, { value: 0, confidence: 0 })
-  const draws = [0, 0.82]
+  const draws = [0, 0.33]
   const trial = brain.decide(view, () => draws.shift() ?? 0)
   assert.deepEqual(trial, { type: 'makeGuard' })
   applyDecision(world, human, trial, brain, () => 0.2)

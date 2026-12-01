@@ -289,3 +289,4 @@
   .obs-actions, .obs-inspector .obs-actions { padding-block: 5px; }
 }
 @media (prefers-reduced-motion: reduce) { .obs-dialog[open] { animation: none; } }
+.obs-fauna-learning { margin: 7px 0; color: var(--obs-muted); font-size: .78rem; }

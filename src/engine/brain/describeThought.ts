@@ -3,13 +3,13 @@ import type { MaterialAction } from '../../types/materials'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'les baies ambrées', berry_toxic: 'les baies pourpres',
-  human: 'cette personne', predator: 'ce loup', prey: 'cet animal',
+  human: 'cette personne', predator: 'cet animal', prey: 'cet animal',
   fresh_water: 'ce point d’eau', salt_water: 'ce point d’eau',
 }
 
 const attempts: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'Je vais goûter une baie ambrée.', berry_toxic: 'Je vais goûter une baie pourpre.',
-  human: 'Je vais à la rencontre de cette personne.', predator: 'Je vais observer ce loup de près.',
+  human: 'Je vais à la rencontre de cette personne.', predator: 'Je vais observer cet animal de près.',
   prey: 'Je vais essayer d’attraper cet animal.',
   fresh_water: 'Je vais boire ici.', salt_water: 'Je vais boire ici.',
 }
@@ -17,7 +17,7 @@ const attempts: Record<PerceivedEntity['kind'], string> = {
 const materialThoughts: Record<MaterialAction['gesture'], string> = {
   take: 'Je vais essayer de ramasser cet objet.',
   drop: 'Je vais poser cet objet ici.',
-  detach: 'Je vais essayer de détacher un morceau de ce squelette.',
+  detach: 'Je vais essayer de détacher un morceau de ce que je touche.',
   rub: 'Je vais frotter ces deux surfaces l’une contre l’autre.',
   join: 'Je vais essayer de faire tenir ces deux pièces ensemble.',
   wear: 'Je vais essayer de porter cette peau sur les épaules.',

@@ -11,16 +11,17 @@ export interface MaterialSprite extends Position {
   second?: MaterialKind
   wet: boolean
   fragment?: boolean
+  tool?: MaterialObject['location']['tool']
 }
 
 export function materialSprite(object: MaterialObject, point: Position): MaterialSprite {
   const first = object.parts[0].kind
   const second = object.parts.length > 1 ? object.parts.find(part => part.kind !== first)?.kind ?? first : undefined
-  return { x: point.x, y: point.y, first, second, wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf }
+  return { x: point.x, y: point.y, first, second, wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf, tool: object.location.tool }
 }
 
 export function materialSpriteKey(shape: MaterialSprite): string {
-  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}`
+  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}/${shape.tool ?? ''}`
 }
 
 function drawPart(ctx: Ink, kind: MaterialKind) {
@@ -74,7 +75,15 @@ export function paintMaterial(ctx: Ink, shape: MaterialSprite) {
     drawPart(ctx, shape.second)
     ctx.restore()
   }
-  drawPart(ctx, shape.first)
+  if (shape.tool === 'basket') {
+    strokeInk(ctx, 'M-4.9 -4 Q-4.5 -11.2 .1 -11 Q5.1 -11.2 5 -4', '#8e7849', 1.6)
+    ink(ctx, 'M-8 -5.3 Q-.2 -7 8 -5.3 L5.3 1.2 Q.3 4 -5.6 1.2Z', '#c4a26c', '#62523a')
+    strokeInk(ctx, 'M-6.7 -3 Q0 -.8 6.7 -3 M-6 -.7 Q0 1.2 6 -.8 M-4.6 -4.8 L-3.1 1.5 M-1.6 -5.2 L-1.1 2 M2 -5 L1.6 2 M5.4 -4.9 L4.2 1.3', '#806742', .65)
+  } else if (shape.tool === 'barkGuard') {
+    ink(ctx, 'M-7.8 -4.5 Q-7.7 -7 -3.2 -8.8 L4.6 -6.9 Q8.7 -5.6 7.7 -2 L6.9 1 Q6.5 3.8 2.4 3.4 L-5.8 -.1 Q-8 -.6 -7.8 -4.5Z', '#886344', '#5b4836')
+    ink(ctx, 'M1.5 -3.2 Q1.6 -7.2 4.7 -6.5 Q7.2 -6 6.7 -2.6 L6.2 .7 Q5.8 2.2 3.9 1.8 Q.7 .6 1.5 -3.2Z', '#4b4439')
+    strokeInk(ctx, 'M-4.3 -7.5 Q-6.1 -3.6 -5.3 -.5 M-1.7 -6.9 Q-3.8 -3 -2.7 .5', '#cab384', .95)
+  } else drawPart(ctx, shape.first)
   if (shape.wet) strokeInk(ctx, 'M-3.5 -.9 Q-2.7 -1.8 -1.4 -1.7', '#bedbd7', .9)
   ctx.restore()
 }

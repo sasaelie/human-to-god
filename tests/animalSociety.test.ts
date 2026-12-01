@@ -9,6 +9,7 @@ import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { isValidWorld } from '../src/storage/validateWorld'
+import { isPredatorSpecies } from '../src/types/simulation'
 import type { Animal, World, WorldEvent } from '../src/types/simulation'
 
 const speciesNames = { rabbit: 'lapin', deer: 'cerf', wolf: 'loup' } as const
@@ -24,7 +25,7 @@ function grassland(): World {
 
 function animal(species: Animal['species'], serial: number, x: number): Animal {
   const base = { id: `animal-${serial}`, x, y: 5.5, motion: { heading: 0, biteCooldown: 0, wanderRemaining: 3 } }
-  return species === 'wolf' ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
+  return isPredatorSpecies(species) ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
 }
 
 test('face à 92 humains, deux loups cessent de mordre après leur repas puis rechassent quand la faim revient', () => {
@@ -120,7 +121,11 @@ function generationsAfter450Seconds(seed: number, humanBrain?: AgentBrain): numb
   engine.setSpeed(10)
   for (let second = 0; second < 450; second++) {
     engine.advance(0.1)
-    for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
+    for (const a of engine.world.animals) {
+      if (a.species === 'rabbit' || a.species === 'deer' || a.species === 'wolf') {
+        generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
+      }
+    }
   }
   return Object.values(generations)
 }
@@ -137,9 +142,9 @@ test('les groupes fondateurs restent sur leur île dans les deux orientations et
     assert.notEqual(tile.freshwater, 'lake')
     assert.ok(!a.parentIds && (a.reproductionCooldown ?? 0) > 0)
   }
-  // Keep the historical hunting and movement policy fixed for this fauna regression.
-  const outcomes = [38, 46].map(seed => generationsAfter450Seconds(seed, new LocalLearningBrain()))
-  assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les deux mondes')
+  // Use the same local brain across four ordinary islands; hunting and habitat vary with the seed.
+  const outcomes = [38, 46, 54, 62].map(seed => generationsAfter450Seconds(seed, new LocalLearningBrain()))
+  assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les quatre mondes')
   assert.ok(outcomes.some(generations => generations.every(n => n >= 3)), 'les trois espèces ont des petits-enfants dans le même monde')
 })
 

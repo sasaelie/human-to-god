@@ -296,3 +296,6 @@
   .guide-icon:has(.guide-symbol) { forced-color-adjust: none; }
   .guide-choose, .home-guide-link, .legend-guide-link { border: 1px solid ButtonText; }
 }
+.legend-rows.legend-species { gap: 3px; max-height: min(17rem, 27dvh); overflow: auto; overscroll-behavior: contain; }
+.legend-rows.legend-species canvas { flex: none; }
+.legend-rows.legend-species svg { margin-inline: 8px; }

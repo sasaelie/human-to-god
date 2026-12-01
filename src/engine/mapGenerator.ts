@@ -9,11 +9,14 @@ import type {
   World,
 } from '../types/simulation'
 import { SeededRandom } from './random'
+import { initializeNativePines } from './forest'
 import { initializeMaterials } from './materials'
 import { emptyKnowledge } from './systems/physiologySystem'
 import { HYDRATION, PHYSIOLOGY } from './constants'
 import { initializeHydrology } from './hydrology'
 import { emptyWaterKnowledge } from './brain/waterKnowledge'
+import { inAnimalHabitat } from './fauna'
+import { isPredatorSpecies } from '../types/simulation'
 import { crossesLand, maturityAge } from './animalSociety'
 
 const WIDTH = 240
@@ -248,11 +251,34 @@ export function generateWorld(
         id: `animal-${animals.length + 1}`, ...point, age: maturity + herds.next() * maturity,
         reproductionCooldown: 2 + herds.next() * 9,
       }
-      animals.push(founder.species === 'wolf' ? { ...start, kind: 'predator', species: 'wolf' }
+      animals.push(isPredatorSpecies(founder.species) ? { ...start, kind: 'predator', species: founder.species }
         : { ...start, kind: 'prey', species: founder.species })
     }
   }
+  // Enumerate in landscape order so portrait worlds are exact transpositions.
+  for (const species of ['ibex', 'beaver', 'fox'] as const) {
+    const sites: Position[] = []
+    for (let row = 0; row < HEIGHT; row++) {
+      for (let col = 0; col < WIDTH; col++) {
+        const point = orient({ x: col + 0.5, y: row + 0.5 })
+        const tile = tiles[Math.floor(point.y) * width + Math.floor(point.x)]
+        if (tile.island === 'main' && inAnimalHabitat(world, species, point.x, point.y)) sites.push(point)
+      }
+    }
+    if (!sites.length) continue
+    const centre = sites[Math.floor(herds.next() * sites.length)]
+    const local = sites.filter(point => Math.hypot(point.x - centre.x, point.y - centre.y) <= 5 && crossesLand(world, centre, point, 'main'))
+    const n = Math.min(local.length, species === 'fox' ? 2 : 4)
+    for (let i = 0; i < n; i++) {
+      const index = Math.floor(herds.next() * local.length)
+      const [point] = local.splice(index, 1)
+      const age = maturityAge(species) * (1 + herds.next())
+      const founder = { ...point, id: `animal-${animals.length + 1}`, age, reproductionCooldown: 2 + herds.next() * 5 }
+      animals.push(species === 'fox' ? { ...founder, species, kind: 'predator' } : { ...founder, species, kind: 'prey' })
+    }
+  }
   world.nextAnimalId = animals.length + 1
+  initializeNativePines(world)
   initializeMaterials(world)
   initializeChemistry(world)
   return world

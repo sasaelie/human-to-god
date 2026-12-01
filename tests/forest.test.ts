@@ -3,8 +3,11 @@ import { test } from 'node:test'
 import type { ForestRecruit, TreeSpecies, World } from '../src/types/simulation'
 import { SEASON_SECONDS } from '../src/engine/climate'
 import { igniteFromLightning } from '../src/engine/fireSystem'
-import { forestRevision, forestTrees, inspectTree, updateForest } from '../src/engine/forest'
+import { forestRevision, forestTrees, harvestTreeBranch, inspectTree, nearbyTreeBranches, treeBranchSource, updateForest } from '../src/engine/forest'
 import { generateWorld } from '../src/engine/mapGenerator'
+
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { canopyCoverAt } from '../src/engine/exposure'
 
 const year = 4 * SEASON_SECONDS
 const blossom = SEASON_SECONDS / 2
@@ -17,13 +20,16 @@ function yearOfFlowers(world: World) {
 
 test('la migration des arbres conserve les positions, silhouettes et tailles de l’atlas original', () => {
   const landscape = generateWorld(42091)
+  delete landscape.nativePines
   const trees = forestTrees(landscape)
   assert.equal(trees.length, 155)
   assert.equal(landscape.forestRecruits, undefined)
   const first = trees[0]
   assert.deepEqual([first.species, first.x, first.y, first.width, first.height],
     ['oak', 34.91590680476837, 28.340009570186957, 5.208419459345506, 4.577125631459057])
-  const portrait = forestTrees(generateWorld(8, 'portrait'))
+  const oldPortrait = generateWorld(8, 'portrait')
+  delete oldPortrait.nativePines
+  const portrait = forestTrees(oldPortrait)
   assert.equal(portrait.length, 191)
   assert.deepEqual([portrait[0].species, portrait[0].x, portrait[0].y], ['oak', 16.098497647405384, 22.91892719419586])
   assert.equal(new Set(trees.map(tree => tree.id)).size, trees.length)
@@ -31,6 +37,7 @@ test('la migration des arbres conserve les positions, silhouettes et tailles de 
 
 test('le pollen, les deux parents, la maturation et les IDs de semis persistent entre deux sessions', () => {
   const world = generateWorld(42091)
+  const initialTreeCount = forestTrees(world).length
   const before = forestRevision(world)
   updateForest(world, blossom - 0.2)
   assert.equal(world.forestPollen?.length ?? 0, 0)
@@ -39,7 +46,7 @@ test('le pollen, les deux parents, la maturation et les IDs de semis persistent 
   world.elapsedSeconds = blossom
   const seedling = world.forestRecruits?.[0]
   assert.ok(seedling)
-  assert.equal(forestTrees(world).length, 156)
+  assert.equal(forestTrees(world).length, initialTreeCount + 1)
   assert.notEqual(forestRevision(world), before)
   const observation = inspectTree(world, seedling.id)
   assert.equal(observation?.stage, 'sapling')
@@ -104,4 +111,166 @@ test('une rive d’eau profonde ou la différence d’espèce empêche la pollin
   updateForest(world, 0.1)
   assert.equal(world.forestPollen?.length ?? 0, 0)
   assert.equal(world.forestRecruits?.length, 3)
+})
+
+
+function meadow(): World {
+  const width = 24, height = 16
+  return { width, height, seed: 42091, randomState: 42, elapsedSeconds: 0, humans: [], resources: [], animals: [],
+    maxGeneration: 1, nextHumanId: 1, islands: [{ id: 'main', name: 'Prairie', x: 10, y: 8 }],
+    tiles: Array.from({ length: width * height }, () => ({ island: 'main', biome: 'grass', elevation: 0.3 })) }
+}
+
+test('la création divine distingue espèces et tailles et vérifie le sol, l’occupation et la pause', () => {
+  const world = meadow(), engine = new SimulationEngine(world)
+  engine.setSpeed(0)
+  const point = { x: 5.5, y: 8.5 }
+  const action = { power: 'spawn_tree' as const, point, radius: 1 }
+  const rng = world.randomState
+  const pine = engine.usePower({ ...action, treeSpecies: 'pine', treeSize: 'giant' })
+  assert.ok(pine.ok && pine.plantId)
+  const crown = inspectTree(world, pine.plantId)!
+  assert.equal(crown.species, 'pine')
+  assert.equal(crown.origin, 'divine')
+  assert.equal(crown.appearedAt, 0)
+  assert.equal(crown.size, 'giant')
+  assert.equal(crown.parentIds, null)
+  assert.ok(crown.branchMass > 5)
+  assert.equal(engine.usePower(action).ok, false)
+  const standard = engine.usePower({ ...action, point: { x: 12.5, y: 8.5 } })
+  assert.ok(standard.plantId)
+  assert.equal(inspectTree(world, standard.plantId)?.species, 'oak')
+  assert.equal(inspectTree(world, standard.plantId)?.size, 'adult')
+  assert.ok(canopyCoverAt(world, point.x + 2, point.y) > 0)
+  assert.equal(canopyCoverAt(world, 12.5 + 2, 8.5), 0)
+  world.tiles[4 * world.width + 3].freshwater = 'river'
+  world.tiles[5 * world.width + 3].biome = 'rock'
+  for (const pos of [{ x: 3.5, y: 4.5 }, { x: 3.5, y: 5.5 }, { x: -1, y: 8 }]) {
+    assert.equal(engine.usePower({ ...action, point: pos }).ok, false)
+  }
+  engine.advance(1500)
+  assert.equal(world.randomState, rng)
+  assert.equal(world.elapsedSeconds, 0)
+  assert.equal(world.plantedTrees?.length, 2)
+  const witness = engine.usePower({ power: 'spawn_human', point, radius: 1 })
+  assert.ok(witness.humanId)
+  const memory = structuredClone(world.humans[0].knowledge)
+  assert.ok(engine.usePower({ power: 'spawn_food', point, radius: 1 }).ok)
+  assert.ok(engine.usePower({ power: 'spawn_food', berryKind: 'berry_toxic', point, radius: 1 }).ok)
+  assert.deepEqual(world.resources.map(plant => plant.kind), ['berry_safe', 'berry_toxic'])
+  assert.deepEqual(world.humans[0].knowledge, memory)
+  assert.deepEqual(inspectTree(structuredClone(world), pine.plantId), crown)
+})
+
+test('une pousse créée gagne une couronne, se reproduit et devient un très grand pin', () => {
+  const world = meadow(), engine = new SimulationEngine(world)
+  const action = { power: 'spawn_tree' as const, radius: 1, treeSize: 'sapling' as const, treeSpecies: 'pine' as const }
+  const first = engine.usePower({ ...action, point: { x: 6.5, y: 8.5 } }).plantId!
+  const second = engine.usePower({ ...action, point: { x: 10.5, y: 8.5 } }).plantId!
+  const baby = inspectTree(world, first)!
+  assert.equal(baby.stage, 'sapling')
+  assert.equal(baby.branchMass, 0)
+  assert.equal(canopyCoverAt(world, baby.x, baby.y), 0)
+  world.elapsedSeconds = year
+  assert.ok(inspectTree(world, first)!.crownWidth > baby.crownWidth)
+  world.elapsedSeconds = 2 * year
+  const mature = inspectTree(world, first)!
+  assert.equal(mature.stage, 'adult')
+  assert.ok(mature.branchMass > 0 && canopyCoverAt(world, baby.x, baby.y) > 0)
+  world.elapsedSeconds = 2 * year + blossom - 0.05
+  updateForest(world, 0.05)
+  const child = world.forestRecruits?.[0]
+  assert.ok(child?.species === 'pine' && child.parentIds.includes(first) && child.parentIds.includes(second))
+  world.elapsedSeconds = 55 * year
+  const giant = inspectTree(world, first)!
+  assert.equal(giant.size, 'giant')
+  assert.ok(giant.crownWidth > mature.crownWidth * 2)
+  assert.deepEqual(inspectTree(structuredClone(world), first), giant)
+})
+
+test('une branche déduite ne réapparaît pas pendant la pause ; la reprise et la proximité d’une rivière modulent le stock vivant', () => {
+  const world = meadow(), engine = new SimulationEngine(world)
+  const origins = [{ x: 5.5, y: 5.5 }, { x: 15.5, y: 7.5 }]
+  world.tiles[5 * world.width + 6].freshwater = 'river'
+  const ids = origins.map(point => engine.usePower({ power: 'spawn_tree', treeSpecies: 'alder', treeSize: 'adult', point, radius: 1 }).plantId!)
+  ids.forEach(id => {
+    const source = treeBranchSource(world, id)!
+    assert.ok(nearbyTreeBranches(world, source.x, source.y, 1).some(tree => tree.id === id))
+    assert.ok(harvestTreeBranch(world, id, source.availableKg))
+    assert.equal(harvestTreeBranch(world, id, 0.01), false)
+    assert.equal(treeBranchSource(world, id), undefined)
+  })
+  const loaded = structuredClone(world)
+  loaded.elapsedSeconds = year
+  const [wet, dry] = ids.map(id => treeBranchSource(loaded, id)!.availableKg)
+  assert.ok(dry > 0 && wet > dry)
+  assert.ok(Math.abs(wet - 0.9) < 1e-10 && Math.abs(dry - 0.6) < 1e-10)
+  assert.equal(world.treeHarvests?.length, 2)
+})
+
+test('une foudre ciblée sur la couronne abat le bon arbre ; le bois tombé conserve son origine et le tronc ne repousse plus', () => {
+  const world = meadow(), engine = new SimulationEngine(world)
+  const point = { x: 9.5, y: 7.5 }
+  const id = engine.usePower({ power: 'spawn_tree', treeSize: 'giant', point, radius: 1 }).plantId!
+  const before = inspectTree(world, id)!
+  world.elapsedSeconds = 25
+  const impact = engine.usePower({ power: 'smite', point: { x: 9.5, y: 3.5 }, radius: 1, targetId: id })
+  assert.ok(impact.ok && world.fires?.length)
+  assert.equal(inspectTree(world, id)?.stage, 'dead')
+  assert.equal(world.plantedTrees?.[0].stoppedAt, 25)
+  assert.equal(canopyCoverAt(world, point.x, point.y), 0)
+  assert.equal(harvestTreeBranch(world, id, 0.01), false)
+  const branches = world.objects!.filter(object => object.parts[0].sourceId === id)
+  assert.equal(branches.length, 1)
+  assert.ok(branches[0].parts[0].mass <= before.branchMass)
+  assert.deepEqual(branches[0].location, { kind: 'ground', ...point })
+  engine.usePower({ power: 'smite', point, radius: 1, targetId: id })
+  assert.equal(world.objects!.filter(object => object.parts[0].sourceId === id).length, 1)
+  world.elapsedSeconds += year * 100
+  assert.equal(treeBranchSource(world, id), undefined)
+  const sapling = engine.usePower({ power: 'spawn_tree', treeSize: 'sapling', point: { x: 5.5, y: 5.5 }, radius: 1 }).plantId!
+  assert.ok(engine.usePower({ power: 'spawn_spring', point: { x: 5.5, y: 5.5 }, radius: 1 }).ok)
+  world.elapsedSeconds += year * 60
+  const flooded = inspectTree(world, sapling)!
+  assert.equal(flooded.stage, 'dead')
+  assert.equal(flooded.size, 'sapling')
+  assert.equal(flooded.branchMass, 0)
+})
+
+test('un ancien semis déjà brûlé garde sa silhouette à la reprise sans créer des branches après coup', () => {
+  const world = meadow(), x = 6.5, y = 5.5
+  world.forestRecruits = [{ id: 'tree-young-1', species: 'oak', x, y, bornAt: 0,
+    parentIds: ['tree-1', 'tree-5'], generation: 2 }]
+  world.elapsedSeconds = year / 2
+  world.burnScars = [Math.floor(y) * world.width + Math.floor(x)]
+  const before = inspectTree(world, 'tree-young-1')!
+  assert.equal(before.stage, 'dead')
+  assert.equal(world.forestRecruits[0].stoppedAt, undefined)
+  updateForest(world, 0.05)
+  const copy = structuredClone(world)
+  copy.elapsedSeconds += 100 * year
+  const after = inspectTree(copy, 'tree-young-1')!
+  assert.deepEqual([after.size, after.crownWidth, after.branchMass], [before.size, before.crownWidth, 0])
+  assert.equal(copy.objects, undefined)
+})
+
+test('les pins sauvages poussent en paires identifiées sur une carte neuve ; les anciens atlas gardent leurs seuls fondateurs', () => {
+  const world = generateWorld(42091)
+  const pines = forestTrees(world).filter(tree => tree.species === 'pine')
+  assert.equal(pines.length, 6)
+  assert.equal(new Set(pines.map(tree => world.tiles[Math.floor(tree.y) * world.width + Math.floor(tree.x)].island)).size, 3)
+  for (const tree of pines) {
+    const details = inspectTree(world, tree.id)!
+    assert.equal(details.origin, 'wild')
+    assert.equal(details.generation, 1)
+    assert.equal(details.parentIds, null)
+    assert.ok(details.branchMass > 0 && details.stage === 'adult')
+  }
+  const old = structuredClone(world)
+  delete old.nativePines
+  assert.ok(forestTrees(old).every(tree => tree.species !== 'pine'))
+  assert.deepEqual(forestTrees(old), forestTrees(world).filter(tree => tree.species !== 'pine'))
+  assert.deepEqual(forestTrees(structuredClone(world)), forestTrees(world))
+  world.elapsedSeconds = 55 * year
+  assert.ok(pines.every(pine => inspectTree(world, pine.id)?.size === 'giant'))
 })

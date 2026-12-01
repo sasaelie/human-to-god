@@ -1,16 +1,19 @@
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome } from '../types/materials'
-import type { Animal, Human, IslandId, Position, Remains, World } from '../types/simulation'
+import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { climateOf, SEASON_SECONDS } from './climate'
 import { BONES_DECAY_START } from './constants'
-import { forestTrees, hasMatureCrown } from './forest'
+import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource } from './forest'
+import { availableShrubFiber, harvestShrubFiber } from './systems/resourceSystem'
 import { SeededRandom } from './random'
 import { traversableFraction } from './terrainMovement'
 
 export const MATERIAL_PART_LIMIT = 6
 export const MATERIAL_HAND_LIMIT = 2
 export const MAX_PART_MASS = 50
-export const boneYields = { rabbit: 3, deer: 12, wolf: 8, human: 10 } as const
+export const boneYields = { rabbit: 3, deer: 12, wolf: 8, ibex: 10, beaver: 5, fox: 6, human: 10 } as const satisfies Record<Remains['species'], number>
+const boneMassKg = { rabbit: 0.012, deer: 0.28, wolf: 0.11, ibex: 0.20, beaver: 0.06, fox: 0.05, human: 0.20 } as const
+const hideMassKg = { rabbit: 0.18, deer: 1.4, wolf: 0.83, ibex: 1.0, beaver: 0.45, fox: 0.36 } as const
 export const materialNames = {
   stone: 'pierre', branch: 'branche', fiber: 'fibre végétale', bone: 'os',
   salt: 'sel', charcoal: 'charbon de bois', clay: 'argile', mineral: 'minéral', hide: 'peau',
@@ -38,6 +41,8 @@ export function mainMaterial(object: MaterialObject): MaterialKind {
 }
 
 export function materialLabel(object: MaterialObject): string {
+  if (object.location.tool === 'basket') return 'panier en fibres'
+  if (object.location.tool === 'barkGuard') return 'brassard d’écorce'
   return object.parts.map(part => part.fragmentOf ? `fragment de ${materialNames[part.kind]}` : materialNames[part.kind]).join(' + ')
 }
 
@@ -59,13 +64,9 @@ export function availableBones(body: Remains): number {
 }
 
 export function depositMaterial(world: World, kind: MaterialKind, point: Position, mass: number = materialProperties[kind].mass,
-  sourceId?: string): MaterialObject | undefined {
+  sourceId?: string, debit?: () => boolean): MaterialObject | undefined {
   if (!(point.x >= 0 && point.x < world.width && point.y >= 0 && point.y < world.height && mass > 0 && mass <= MAX_PART_MASS)) return
-  if (!world.objects) {
-    world.objects = []
-    world.materialStockPending = true
-  }
-  const objects = world.objects
+  const objects = world.objects ?? []
   let serial = world.nextObjectId
   if (serial === undefined) {
     serial = 1
@@ -79,6 +80,8 @@ export function depositMaterial(world: World, kind: MaterialKind, point: Positio
   const part = sourceId ? { id, kind, mass, sourceId } : { id, kind, mass }
   const object: MaterialObject = { id, parts: [part], location: { kind: 'ground', x: point.x, y: point.y },
     wetness: 0, abrasion: 0 }
+  if (debit && !debit()) return
+  if (!world.objects) { world.objects = objects; world.materialStockPending = true }
   objects.push(object)
   world.nextObjectId = serial + 1
   return object
@@ -118,7 +121,9 @@ export function initializeMaterials(world: World): void {
     for (const kind of ['stone', 'branch', 'fiber'] as const) {
       for (const site of groups.get(`${island}:${kind}`)?.sites ?? []) {
         const mass = Math.round(materialProperties[kind].mass * (0.65 + 0.70 * random()) * 1000) / 1000
-        depositMaterial(world, kind, site, mass, site.sourceId)
+        const source = site.sourceId
+        const debit = kind === 'branch' && source ? () => harvestTreeBranch(world, source, mass) : undefined
+        depositMaterial(world, kind, site, mass, site.sourceId, debit)
       }
     }
   }
@@ -150,7 +155,10 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
     if (windfall) {
       const trees = forestTrees(world)
       const tree = trees[Math.floor(random() * trees.length)]
-      if (tree && hasMatureCrown(world, tree) && canProduce('branch', tree)) depositMaterial(world, 'branch', tree, undefined, tree.id)
+      if (tree && hasMatureCrown(world, tree) && canProduce('branch', tree)) {
+        const mass = materialProperties.branch.mass
+        depositMaterial(world, 'branch', tree, mass, tree.id, () => harvestTreeBranch(world, tree.id, mass))
+      }
     }
     if (growth) {
       for (let trial = 0; trial < 24; trial++) {
@@ -187,7 +195,7 @@ function wearableSpecies(object: MaterialObject): Animal['species'] | undefined 
 export function equipNewHide(world: World, human: Human, species: Animal['species'], sourceId?: string): MaterialObject | undefined {
   const existing = carriedObjects(world, human.id).find(worn)
   if (existing) return !sourceId && wearableSpecies(existing) === species ? existing : undefined
-  const object = depositMaterial(world, 'hide', human, { rabbit: 0.18, deer: 1.4, wolf: 0.83 }[species], sourceId)
+  const object = depositMaterial(world, 'hide', human, hideMassKg[species], sourceId)
   if (!object) return
   object.parts[0].species = species
   object.location = { kind: 'carried', humanId: human.id, worn: true }
@@ -195,62 +203,171 @@ export function equipNewHide(world: World, human: Human, species: Animal['specie
   return object
 }
 
+/** Older saves record the finished tool and basket contents but no physical constituent. */
+function materializeEquippedTool(world: World, human: Human, tool: 'basket' | 'barkGuard'): MaterialObject | undefined {
+  if (!human[tool]) return
+  const existing = carriedObjects(world, human.id).find(object => object.location.tool === tool)
+  if (existing) return existing
+  const material = tool === 'basket' ? 'fiber' : 'branch'
+  const historical = depositMaterial(world, material, human)
+  if (historical) historical.location = { kind: 'carried', humanId: human.id, tool }
+  return historical
+}
+
+function releaseMaterial(human: Human, object: MaterialObject): void {
+  const tool = object.location.tool
+  const ground: MaterialObject['location'] = { kind: 'ground', x: human.x, y: human.y }
+  if (tool) {
+    ground.tool = tool
+    if (tool === 'basket') {
+      if (human.basket?.berry) ground.berry = human.basket.berry
+      delete human.basket
+    } else delete human.barkGuard
+  }
+  if (worn(object)) delete human.hide
+  object.location = ground
+}
+
 export function dropMaterialsAtDeath(world: World, human: Human): void {
   // A legacy skin may be the first object handled, e.g. a divine strike while paused.
   if (human.hide && !carriedObjects(world, human.id).some(worn)) equipNewHide(world, human, human.hide)
+  if (human.basket) materializeEquippedTool(world, human, 'basket')
+  if (human.barkGuard) materializeEquippedTool(world, human, 'barkGuard')
   for (const object of carriedObjects(world, human.id)) {
-    object.location = { kind: 'ground', x: human.x, y: human.y }
+    releaseMaterial(human, object)
     if (object.parts.length > 1) shelterIndices.delete(world)
   }
   delete human.hide
 }
 
-/** A torn skin loses protection; both offcuts retain the material and can still be handled or bound. */
+/** Splitting a worn piece returns both fragments to the ground with their actual origin and total mass. */
+function breakPiece(world: World, human: Human, piece: MaterialObject, fraction: number): void {
+  if (!world.objects) return
+  const original = piece.parts[0]
+  piece.location = { kind: 'ground', x: human.x, y: human.y }
+  const firstMass = original.mass * fraction
+  // If new fragment identities cannot be issued, the original material still falls.
+  if (!(firstMass > 0 && firstMass < original.mass) || !Number.isSafeInteger((world.nextObjectId ?? 1) + 2)) return
+  const first = depositMaterial(world, original.kind, human, firstMass, original.sourceId)
+  if (!first) return
+  const second = depositMaterial(world, original.kind, human, original.mass - firstMass, original.sourceId)
+  if (!second) { world.objects.splice(world.objects.indexOf(first), 1); return }
+  for (const fragment of [first, second]) {
+    fragment.parts[0].fragmentOf = original.id
+    if (original.species) fragment.parts[0].species = original.species
+    fragment.wetness = piece.wetness
+    fragment.abrasion = piece.abrasion
+  }
+  world.objects.splice(world.objects.indexOf(piece), 1)
+}
+
 export function tearWornHide(world: World, human: Human): void {
   if (!human.hide) return
   const skin = carriedObjects(world, human.id).find(worn) ?? equipNewHide(world, human, human.hide)
   delete human.hide
-  if (!skin || !world.objects) return
-  const original = skin.parts[0]
-  skin.location = { kind: 'ground', x: human.x, y: human.y }
-  const offcutMass = original.mass * 0.4
-  if (!(offcutMass > 0 && offcutMass < original.mass) || !Number.isSafeInteger((world.nextObjectId ?? 1) + 2)) return
-  const offcut = depositMaterial(world, 'hide', human, offcutMass, original.sourceId)
-  if (!offcut) return
-  const rest = depositMaterial(world, 'hide', human, original.mass - offcutMass, original.sourceId)
-  if (!rest) { world.objects.splice(world.objects.indexOf(offcut), 1); return }
-  for (const piece of [offcut, rest]) {
-    piece.parts[0].fragmentOf = original.id
-    piece.parts[0].species = original.species
-    piece.wetness = skin.wetness
-    piece.abrasion = skin.abrasion
-  }
-  world.objects.splice(world.objects.indexOf(skin), 1)
+  if (skin) breakPiece(world, human, skin, 0.4)
 }
 
-function boneMass(body: Remains): number {
-  return body.species === 'rabbit' ? 0.012 : body.species === 'wolf' ? 0.11 : body.species === 'deer' ? 0.28 : 0.20
+function inHand(object: MaterialObject): boolean {
+  return object.location.kind === 'carried' && !object.location.worn && !object.location.tool
+}
+
+function bodyMaterial(body: Remains): { kind: 'hide' | 'bone'; mass: number } | undefined {
+  if (availableBones(body)) return { kind: 'bone', mass: boneMassKg[body.species] }
+  if (body.species !== 'human' && !body.hideTaken && body.decay < BONES_DECAY_START) {
+    return { kind: 'hide', mass: hideMassKg[body.species] }
+  }
+}
+
+function detachMaterial(world: World, human: Human, sourceId: string, free: number, expected?: MaterialKind): MaterialObject | undefined {
+  const remove = (kind: MaterialKind, spot: Position, kg: number, debit: () => boolean) =>
+    (!expected || expected === kind) && kg <= free && withinReach(world, human, spot) ? depositMaterial(world, kind, spot, kg, sourceId, debit) : undefined
+  const body = world.remains?.find(candidate => candidate.sourceId === sourceId)
+  if (body) {
+    const tissue = bodyMaterial(body)
+    if (!tissue) return
+    const object = remove(tissue.kind, body, tissue.mass, () => {
+      if (tissue.kind === 'hide') body.hideTaken = true
+      else body.bonesTaken = (body.bonesTaken ?? 0) + 1
+      boneRevisions.set(world, skeletalRevision(world) + 1)
+      return true
+    })
+    if (object && tissue.kind === 'hide' && body.species !== 'human') object.parts[0].species = body.species
+    return object
+  }
+  const shrub = world.resources.find(candidate => candidate.id === sourceId)
+  if (shrub) {
+    const kg = materialProperties.fiber.mass
+    return remove('fiber', shrub, kg, () => harvestShrubFiber(world, shrub, kg))
+  }
+  const tree = treeBranchSource(world, sourceId)
+  if (tree) {
+    const kg = materialProperties.branch.mass
+    return remove('branch', tree, kg, () => harvestTreeBranch(world, tree.id, kg))
+  }
 }
 
 const liftingCapacity = (human: Human) => 2 + 4 * human.dna.strength
 const heldMass = (objects: MaterialObject[]) => objects.reduce((total, object) => total + materialMass(object), 0)
 
+export function canLiftHide(world: World, human: Human, species: Animal['species']): boolean {
+  const held = carriedObjects(world, human.id).filter(inHand)
+  return held.length < MATERIAL_HAND_LIMIT && heldMass(held) + hideMassKg[species] <= liftingCapacity(human)
+}
+
+interface MaterialVicinity {
+  held: MaterialObject[]
+  equipped: MaterialObject[]
+  ground: { object: MaterialObject; distance: number }[]
+}
+
+/** One read of the current positions for the crafting and manipulation senses of this decision. */
+export function materialsInReach(world: World, human: Human): MaterialVicinity {
+  const result: MaterialVicinity = { held: [], equipped: [], ground: [] }
+  for (const object of world.objects ?? []) {
+    if (object.location.kind === 'carried') {
+      if (object.location.humanId === human.id) (inHand(object) ? result.held : result.equipped).push(object)
+    } else {
+      const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
+      if (distance <= reachSquared) result.ground.push({ object, distance })
+    }
+  }
+  return result
+}
+
+/** Both hands have to be available for shaping; the worked piece may already occupy one. */
+export function craftMaterialSources(world: World, human: Human, surroundings = materialsInReach(world, human)): { fiber?: MaterialObject; branch?: MaterialObject } {
+  const sources: { fiber?: MaterialObject; branch?: MaterialObject } = {}
+  if (!world.objects || (human.basket && human.barkGuard)) return sources
+  const { held, ground } = surroundings
+  if (held.length > 1) return sources
+  for (const piece of held.length ? held : ground.map(candidate => candidate.object)) {
+    const part = piece.parts[0]
+    if (piece.location.tool || piece.parts.length !== 1 || part.fragmentOf || (part.kind !== 'fiber' && part.kind !== 'branch') ||
+        sources[part.kind] || (part.kind === 'fiber' ? !!human.basket : !!human.barkGuard)) continue
+    if (!held.length && (piece.location.kind !== 'ground' || !withinReach(world, human, piece.location))) continue
+    // A fibre bundle must be long enough to weave; a branch must have enough bark to wrap.
+    if (part.mass < (part.kind === 'fiber' ? 0.055 : 0.25) || part.mass > liftingCapacity(human)) continue
+    sources[part.kind] = piece
+    if (sources.branch && sources.fiber) break
+  }
+  return sources
+}
+
+export function breakBarkGuard(world: World, human: Human): void {
+  const piece = materializeEquippedTool(world, human, 'barkGuard')
+  delete human.barkGuard
+  if (piece) breakPiece(world, human, piece, 0.45)
+}
+
 /** Locally visible gestures; no potential reward, future transformation or target behind water is exposed. */
-export function materialOpportunities(world: World, human: Human): MaterialOpportunity[] {
+export function materialOpportunities(world: World, human: Human, surroundings = materialsInReach(world, human),
+  shrubs: readonly Resource[] = world.resources): MaterialOpportunity[] {
   if (!world.objects || human.health <= 0) return []
   type Candidate = { object: MaterialObject; distance: number }
-  const held: MaterialObject[] = [], local: Candidate[] = []
+  const { held, ground: local, equipped } = surroundings
   const actions: MaterialOpportunity[] = []
-  for (const object of world.objects) {
-    if (isHeld(object, human)) {
-      if (worn(object)) actions.push({ gesture: 'drop', targetId: object.id, material: mainMaterial(object) })
-      else held.push(object)
-      continue
-    }
-    if (object.location.kind !== 'ground') continue
-    const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
-    if (distance <= reachSquared) local.push({ object, distance })
-  }
+  for (const object of equipped) actions.push({ gesture: 'drop', targetId: object.id, material: mainMaterial(object) })
   const load = heldMass(held)
   const free = held.length < MATERIAL_HAND_LIMIT ? liftingCapacity(human) - load : 0
   const nearby = new Map<MaterialKind, Candidate>(), liftable = new Map<MaterialKind, Candidate>()
@@ -258,19 +375,35 @@ export function materialOpportunities(world: World, human: Human): MaterialOppor
     const { object, distance } = candidate
     const kind = mainMaterial(object)
     const closer = distance < (nearby.get(kind)?.distance ?? Infinity)
-    const usable = materialMass(object) <= free && distance < (liftable.get(kind)?.distance ?? Infinity)
+    const usable = (!object.location.tool || !human[object.location.tool]) && materialMass(object) <= free && distance < (liftable.get(kind)?.distance ?? Infinity)
     if ((!closer && !usable) || object.location.kind !== 'ground' || !withinReach(world, human, object.location)) continue
     if (closer) nearby.set(kind, candidate)
     if (usable) liftable.set(kind, candidate)
   }
   if (held.length < MATERIAL_HAND_LIMIT) {
     for (const [material, { object }] of liftable) actions.push({ gesture: 'take', targetId: object.id, material })
-    for (const body of world.remains ?? []) {
-      if (availableBones(body) && load + boneMass(body) <= liftingCapacity(human) && withinReach(world, human, body)) {
-        actions.push({ gesture: 'detach', targetId: body.sourceId, material: 'bone' })
-        break
+    const sources = new Map<MaterialKind, { id: string; distance: number }>()
+    const add = (kind: MaterialKind, id: string, point: Position, mass: number) => {
+      const distance = (human.x - point.x) ** 2 + (human.y - point.y) ** 2
+      const previous = sources.get(kind)
+      if (mass <= free && (!previous || distance < previous.distance || (distance === previous.distance && id < previous.id)) &&
+          withinReach(world, human, point)) {
+        sources.set(kind, { id, distance })
       }
     }
+    for (const body of world.remains ?? []) {
+      if ((human.x - body.x) ** 2 + (human.y - body.y) ** 2 > reachSquared) continue
+      const tissue = bodyMaterial(body)
+      if (tissue) add(tissue.kind, body.sourceId, body, tissue.mass)
+    }
+    for (const bush of shrubs) {
+      if ((human.x - bush.x) ** 2 + (human.y - bush.y) ** 2 <= reachSquared &&
+          availableShrubFiber(world, bush) >= materialProperties.fiber.mass) add('fiber', bush.id, bush, materialProperties.fiber.mass)
+    }
+    for (const tree of nearbyTreeBranches(world, human.x, human.y, Math.sqrt(reachSquared))) {
+      if (tree.availableKg >= materialProperties.branch.mass) add('branch', tree.id, tree, materialProperties.branch.mass)
+    }
+    for (const [material, source] of sources) actions.push({ gesture: 'detach', targetId: source.id, material })
   }
   for (const target of held) {
     const material = mainMaterial(target)
@@ -298,7 +431,7 @@ export function applyMaterialAction(world: World, human: Human, action: Material
   if (action.gesture === 'rub' || action.gesture === 'join') {
     if (typeof action.otherId !== 'string' || action.targetId === action.otherId) return
   } else if (action.gesture !== 'take' && action.gesture !== 'drop' && action.gesture !== 'wear' && action.gesture !== 'detach') return
-  const held = carriedObjects(world, human.id).filter(object => !worn(object))
+  const held = carriedObjects(world, human.id).filter(inHand)
   const cost = action.gesture === 'rub' ? 0.8 : action.gesture === 'join' ? 1 : action.gesture === 'drop' ? 0 : 0.35
   if (human.energy < cost) return
   const target = world.objects.find(object => object.id === action.targetId)
@@ -306,26 +439,29 @@ export function applyMaterialAction(world: World, human: Human, action: Material
   const result: MaterialOutcome = { gesture: action.gesture, material, energySpent: cost, massMoved: 0,
     abrasionGain: 0, joined: false, success: true, message: '' }
   if (action.gesture === 'detach') {
-    const body = world.remains?.find(body => body.sourceId === action.targetId)
-    if (!body || !availableBones(body) || !withinReach(world, human, body) || held.length >= MATERIAL_HAND_LIMIT ||
-        heldMass(held) + boneMass(body) > liftingCapacity(human)) return
-    const bone = depositMaterial(world, 'bone', body, boneMass(body), body.sourceId)
-    if (!bone) return
-    bone.location = { kind: 'carried', humanId: human.id }
-    body.bonesTaken = (body.bonesTaken ?? 0) + 1
-    boneRevisions.set(world, skeletalRevision(world) + 1)
-    result.massMoved = materialMass(bone)
-    result.message = 'A détaché un os du squelette et le porte.'
+    if (held.length >= MATERIAL_HAND_LIMIT) return
+    const piece = detachMaterial(world, human, action.targetId, liftingCapacity(human) - heldMass(held), action.material)
+    if (!piece) return
+    piece.location = { kind: 'carried', humanId: human.id }
+    result.material = mainMaterial(piece)
+    result.massMoved = materialMass(piece)
+    const descriptions: Partial<Record<MaterialKind, string>> = {
+      bone: 'un os du squelette', hide: 'la peau de l’animal', fiber: 'des fibres de l’arbuste', branch: 'une branche de l’arbre',
+    }
+    result.message = `A détaché ${descriptions[result.material]} et porte la matière prélevée.`
   } else if (action.gesture === 'take') {
     if (!target || target.location.kind !== 'ground' || !withinReach(world, human, target.location) ||
         held.length >= MATERIAL_HAND_LIMIT || heldMass(held) + materialMass(target) > liftingCapacity(human)) return
-    target.location = { kind: 'carried', humanId: human.id }
+    const { tool, berry } = target.location
+    if (tool && human[tool]) return
+    if (tool === 'basket') human.basket = berry ? { berry } : {}
+    if (tool === 'barkGuard') human.barkGuard = true
+    target.location = tool ? { kind: 'carried', humanId: human.id, tool } : { kind: 'carried', humanId: human.id }
     result.massMoved = materialMass(target)
     result.message = `A ramassé un objet (${materialLabel(target)}).`
   } else if (action.gesture === 'drop') {
     if (!target || !isHeld(target, human)) return
-    if (worn(target)) delete human.hide
-    target.location = { kind: 'ground', x: human.x, y: human.y }
+    releaseMaterial(human, target)
     result.massMoved = materialMass(target)
     result.message = `A déposé un objet (${materialLabel(target)}) au sol.`
   } else if (action.gesture === 'wear') {
@@ -338,8 +474,8 @@ export function applyMaterialAction(world: World, human: Human, action: Material
     result.message = 'A passé la peau sur ses épaules.'
   } else if ('otherId' in action) {
     const other = world.objects.find(object => object.id === action.otherId)
-    if (!target || !isHeld(target, human) || worn(target) || !other || target === other) return
-    const secondHeld = isHeld(other, human) && !worn(other)
+    if (!target || !isHeld(target, human) || !inHand(target) || !other || target === other) return
+    const secondHeld = isHeld(other, human) && inHand(other)
     if (!secondHeld && (other.location.kind !== 'ground' || !withinReach(world, human, other.location))) return
     result.otherMaterial = mainMaterial(other)
     if (action.gesture === 'rub') {

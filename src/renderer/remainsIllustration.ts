@@ -13,7 +13,11 @@ export function paintLooseHide(ctx: Ink): void {
 }
 
 // Each silhouette is drawn lying on its side, about a common ground position.
-const drawings = {
+interface BodyDrawing {
+  width: number; color: string; light: string; accent: string
+  body: string; patch: string; trim: string; folds: string; spine: string; skull: string; socket: string
+}
+const baseDrawings = {
   human: {
     width: 12, color: '#bd916a', light: '#e8d1a2', accent: '#655044',
     body: 'M-12 -2.6 Q-12.5 -5.3 -9.7 -5.8 Q-7.7 -6.3 -6.7 -3.8 L-4.1 -3.9 Q-2.6 -4.7 -.3 -3.6 L3.7 -1.5 L6.2 -1.1 L9.5 -2.6 Q10.7 -2.8 11 -1.7 L10.4 -.8 L6.7 1.1 L3.1 1 L7.8 2.2 L10.9 1.9 Q12 1.9 12.2 2.8 L11.4 3.3 L7.5 3.8 L1.7 2 L-2.6 1.6 Q-5.8 1.5 -6.7 -.9 L-7.8 -1.3 Q-9.9 .1 -11.2 -1.1 Z',
@@ -54,16 +58,32 @@ const drawings = {
     skull: 'M5.2 -1.5 Q5 -3.5 6.8 -3.8 Q8.6 -4.1 9.3 -2.6 L11.9 -1.7 L12.2 -.9 L10.8 -.3 L8.9 -.7 L7 -.1 Z',
     socket: 'M8.6 -2.7 L8.9 -2.1',
   },
-} satisfies Record<Remains['species'], {
-  width: number; color: string; light: string; accent: string
-  body: string; patch: string; trim: string; folds: string; spine: string; skull: string; socket: string
-}>
+} satisfies Partial<Record<Remains['species'], BodyDrawing>>
+
+const drawings = {
+  ...baseDrawings,
+  ibex: {
+    ...baseDrawings.deer, color: '#a38b73', light: '#cfb99a',
+    trim: 'M-8.6 -3.1 Q-10.4 -6.8 -7.8 -8.7 Q-4.9 -10.6 -2.7 -7.9 Q-5.3 -9.1 -7 -7.5 Q-8.1 -6 -6.9 -3.7Z',
+  },
+  fox: {
+    ...baseDrawings.wolf, color: '#c27b50', light: '#e5cbaa', accent: '#815b47',
+    body: 'M-14.4 1.8 Q-12.5 -1.2 -9.5 -2 Q-6.1 -3.8 -4.1 -3.3 Q-.7 -4.7 2.4 -3.5 L4 -3.9 L6.1 -3.6 L6.2 -5.9 L7.8 -4 L9 -4.6 L9.5 -3 12.8 -1.8 L12 -1 9.2 -.5 L8 .2 5 .3 7 1.5 9.3 1.7 9.2 2.5 6 2.4 2 .8 -.8 1.2 -3.8 2.1 -6.2 1.7 -5.6 .1 Q-8.1 .1 -10 1.2 Q-12.2 2.4 -14.4 1.8Z',
+    patch: 'M-14 1.6 Q-12.4 -.8 -10.8 -1.2 L-11 .2 -9.9 .1 -10.3 .8 Q-12 2 -14 1.6Z M5 -2.3 L6.5 -2.6 8.3 -1.8 11.6 -1.5 9.2 -.8 7.6 -.2 6.3 -.5Z',
+  },
+  beaver: {
+    ...baseDrawings.rabbit, width: 10, color: '#8f6d4a', light: '#b79566', accent: '#715b45',
+    body: 'M-8.3 -1.4 Q-8.5 -3.4 -6.2 -4.3 L-6 -5.5 Q-4.7 -5.6 -4.3 -4.8 Q-2.9 -6.2 .1 -6 Q4.7 -5.9 6.2 -3.8 Q6.9 -2.5 6.2 -.8 L8.6 .1 Q12.4 -.2 13.2 1.5 Q13.6 2.7 11 2.5 Q7.2 2.4 5 1 Q2.5 2.4 .3 1.2 L-2.3 2 -3.5 1.1 -1.5 .2 Q-4 .3 -5.5 -.2 L-7.5 -.2Z',
+    trim: 'M5.2 .4 L8.9 .7 Q11.6 .1 12.6 1.5 Q12.9 2.3 10.6 2 Q7.7 1.8 5.2 .4Z',
+    patch: 'M-6.9 -2.8 Q-5.3 -4 -4.2 -3.1 Q-5.1 -2.5 -6.9 -2.8Z M-.9 -4.8 Q2.5 -5.9 5 -3.4 Q2.4 -4.2 -.9 -4.8Z',
+  },
+} satisfies Record<Remains['species'], BodyDrawing>
 
 export function paintRemains(ctx: Ink, species: Remains['species'], stage: Stage): void {
   const drawing = drawings[species]
   dot(ctx, 0, 0.9, drawing.width, stage === 'bones' ? 1.35 : 2.05, 'rgba(49,52,37,.24)')
   if (stage === 'bones') {
-    if (species === 'deer') ink(ctx, drawing.trim, '#a99572', '#655c4a', 0.58)
+    if (species === 'deer' || species === 'ibex') ink(ctx, drawing.trim, '#a99572', '#655c4a', 0.58)
     strokeInk(ctx, drawing.spine, '#645f4d', 2)
     strokeInk(ctx, drawing.spine, '#e3d8b8', 1.12)
     ink(ctx, drawing.skull, '#ded5b7', '#655f4c', 0.75)

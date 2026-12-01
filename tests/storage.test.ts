@@ -12,6 +12,13 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
 import { WorldTimeline } from '../src/engine/worldTimeline'
+import { graze } from '../src/engine/animalSociety'
+import { availableForage } from '../src/engine/forage'
+import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/engine/forest'
+import { applyMaterialAction, availableBones } from '../src/engine/materials'
+import { updateRemains } from '../src/engine/remains'
+import { availableShrubFiber } from '../src/engine/systems/resourceSystem'
+import { useTool } from '../src/engine/toolSystem'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
 
@@ -1025,6 +1032,215 @@ test('un squelette animal, une lignée éteinte, la croyance et la peau d’un h
   assert.deepEqual(resumed.clock, simulation.clock)
 })
 
+test('bouquetin, castor et renard conservent une seule dépouille, une seule peau et un stock d’os fini', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(93)
+  const living = [{ kind: 'prey', species: 'ibex' }, { kind: 'prey', species: 'beaver' },
+    { kind: 'predator', species: 'fox' }] as const
+  for (const [index, animal] of living.entries()) {
+    const human = world.humans[index]
+    world.animals.push({ ...animal, x: human.x, y: human.y, id: `faune-${animal.species}`,
+      generation: 2, parentIds: [`mère-${animal.species}`, `père-${animal.species}`] })
+  }
+  const clock = { speed: 0, remainder: TICK_SECONDS / 2 } as const
+  await store.save({ world, clock })
+  const reader = db.open()
+  const read = await reader.load()
+  assert.ok(read)
+  assert.deepEqual(read.world, world)
+  const live = new SimulationEngine(read.world, undefined, read.clock)
+  for (const [index, { species }] of living.entries()) {
+    const victim = live.world.animals.find(animal => animal.id === `faune-${species}`)
+    assert.ok(victim)
+    const strike = { power: 'smite', point: victim, radius: 1, targetId: victim.id } as const
+    assert.ok(live.usePower(strike).ok)
+    assert.equal(live.usePower(strike).ok, false)
+    const survivor = live.world.humans[index]
+    const request = { type: 'takeHide', targetId: victim.id } as const
+    assert.ok(useTool(live.world, survivor, request, () => 0))
+    assert.equal(useTool(live.world, survivor, request, () => 0), undefined)
+    assert.equal(survivor.hide, species)
+    assert.equal(live.world.familyArchive?.filter(person => person.id === victim.id).length, 1)
+  }
+  updateRemains(live.world, 200_000, 18)
+  for (const [index, { species }] of living.entries()) {
+    const human = live.world.humans[index]
+    const sourceId = `faune-${species}`
+    const body = live.world.remains?.find(body => body.sourceId === sourceId)
+    assert.ok(body && body.hideTaken && body.decay === 1)
+    const stock = availableBones(body)
+    assert.ok(stock > 0)
+    const removed = applyMaterialAction(live.world, human, { gesture: 'detach', targetId: sourceId })
+    assert.ok(removed?.success)
+    assert.equal(availableBones(body), stock - 1)
+    const materials = live.world.objects?.flatMap(object => object.parts).filter(part => part.sourceId === sourceId)
+    assert.deepEqual(materials?.map(part => part.kind).sort(), ['bone', 'hide'])
+  }
+  await reader.save({ world: live.world, clock: live.clock })
+  const latest = await db.open().load()
+  assert.ok(latest)
+  const resumed = new SimulationEngine(latest.world, undefined, latest.clock)
+  assert.equal(resumed.advance(500), 0)
+  assert.deepEqual(resumed.world, live.world)
+  for (const engine of [live, resumed]) {
+    engine.setSpeed(1)
+    engine.advance(1)
+  }
+  assert.deepEqual(resumed.world, live.world)
+})
+
+test('réouvrir la forêt conserve les réserves récoltées, les pièces obtenues et la famille des pins', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(42091)
+  const bush = world.resources.find(plant => availableShrubFiber(world, plant) > 0)
+  assert.ok(bush)
+  const pines: string[] = []
+  for (const [index, tile] of world.tiles.entries()) {
+    if (tile.island !== 'main' || tile.biome !== 'grass' || tile.freshwater) continue
+    const point = { x: index % world.width + 0.5, y: Math.floor(index / world.width) + 0.5 }
+    const { id } = plantTree(world, point, 'pine', 'adult')
+    if (id) pines.push(id)
+    if (pines.length === 2) break
+  }
+  assert.equal(pines.length, 2)
+  const tree = treeBranchSource(world, pines[0])
+  assert.ok(tree)
+  world.forestRecruits = [{ id: 'tree-young-7', species: 'pine', generation: 2, parentIds: [pines[0], pines[1]],
+    x: tree.x + 0.2, y: tree.y, bornAt: 0 }]
+  const human = world.humans[0]
+  for (const target of [tree, bush]) {
+    Object.assign(human, { x: target.x, y: target.y })
+    const outcome = applyMaterialAction(world, human, { gesture: 'detach', targetId: target.id })
+    assert.ok(outcome?.success)
+    const object = world.objects?.find(item => item.location.kind === 'carried' &&
+      item.location.humanId === human.id && item.parts[0].sourceId === target.id)
+    assert.ok(object)
+    assert.ok(applyMaterialAction(world, human, { gesture: 'drop', targetId: object.id })?.success)
+  }
+  const remainingWood = treeBranchSource(world, tree.id)?.availableKg ?? 0
+  const remainingFiber = availableShrubFiber(world, bush)
+  const meadow = world.tiles.findIndex(tile => tile.island === 'main' && tile.biome === 'grass' && !tile.freshwater)
+  assert.ok(meadow >= 0)
+  const grazer = world.animals.find(animal => animal.species === 'rabbit')
+  assert.ok(grazer)
+  Object.assign(grazer, { x: meadow % world.width + 0.5, y: Math.floor(meadow / world.width) + 0.5, breedingReserve: 0.1 })
+  graze(world, grazer, 4)
+  const grass = availableForage(world, grazer)
+  assert.ok(grass < 1)
+  assert.ok(remainingWood < tree.availableKg)
+  assert.ok(bush.fiberReserveKg !== undefined && remainingFiber === bush.fiberReserveKg)
+  const clock = { speed: 0, remainder: 0 } as const
+  await store.save({ world, clock })
+  const read = await db.open().load()
+  assert.ok(read)
+  const sim = new SimulationEngine(read.world, undefined, read.clock)
+  assert.equal(sim.advance(30_000), 0)
+  assert.deepEqual(sim.world, world)
+  assert.equal(treeBranchSource(sim.world, tree.id)?.availableKg ?? 0, remainingWood)
+  const savedBush = sim.world.resources.find(plant => plant.id === bush.id)
+  assert.ok(savedBush)
+  assert.equal(availableShrubFiber(sim.world, savedBush), remainingFiber)
+  assert.equal(availableForage(sim.world, grazer), grass)
+  assert.deepEqual(inspectTree(sim.world, 'tree-young-7')?.parentIds, pines)
+  assert.ok(inspectTree(sim.world, pines[0])?.children.includes('tree-young-7'))
+  assert.equal(forestTrees(world).length, forestTrees(sim.world).length)
+  const nativeIds = (world.nativePines ?? []).map((_, index) => `tree-native-pine-${index + 1}`)
+  assert.ok(nativeIds.length > 0)
+  for (const id of nativeIds) {
+    assert.equal(inspectTree(sim.world, id)?.species, 'pine')
+    assert.deepEqual(inspectTree(sim.world, id), inspectTree(world, id))
+  }
+  const reference = new SimulationEngine(world, undefined, clock)
+  for (const engine of [sim, reference]) { engine.setSpeed(1); engine.advance(1) }
+  assert.deepEqual(sim.world, reference.world)
+})
+
+test('un panier historique plein et son brassard passent au sol à la mort puis changent de porteur après reprise', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(96)
+  const [owner, heir] = world.humans
+  const position = { x: owner.x, y: owner.y }
+  Object.assign(heir, position)
+  owner.basket = { berry: 'berry_toxic' }
+  owner.barkGuard = true
+  const clock = { speed: 0, remainder: 0 } as const
+  await store.save({ world, clock })
+  const reader = db.open()
+  const read = await reader.load()
+  assert.ok(read)
+  assert.deepEqual(read.world, world)
+  const simulation = new SimulationEngine(read.world, undefined, read.clock)
+  assert.ok(simulation.usePower({ power: 'smite', point: position, targetId: owner.id, radius: 1 }).ok)
+  const drops = read.world.objects?.filter(object => object.location.kind === 'ground' && object.location.tool)
+  assert.equal(drops?.length, 2)
+  assert.ok(drops.every(object => object.parts.length === 1 && object.parts[0].sourceId === undefined))
+  const basket = drops.find(object => object.location.tool === 'basket')
+  assert.ok(basket && basket.location.kind === 'ground')
+  assert.equal(basket.location.berry, 'berry_toxic')
+  await reader.save(read)
+  const loaded = await db.open().load()
+  assert.ok(loaded)
+  assert.deepEqual(loaded.world, read.world)
+  const nextOwner = loaded.world.humans.find(human => human.id === heir.id)
+  assert.ok(nextOwner)
+  for (const drop of drops) {
+    assert.ok(applyMaterialAction(loaded.world, nextOwner, { gesture: 'take', targetId: drop.id })?.success)
+    assert.equal(applyMaterialAction(loaded.world, nextOwner, { gesture: 'take', targetId: drop.id }), undefined)
+  }
+  assert.equal(nextOwner.basket?.berry, 'berry_toxic')
+  assert.equal(nextOwner.barkGuard, true)
+  assert.ok(isValidWorld(loaded.world))
+})
+
+test('les anciennes espèces restent acceptées et les stocks, arbres et outils incohérents sont refusés', () => {
+  const world = generateWorld(95)
+  const owner = world.humans[0]
+  const point = { x: owner.x, y: owner.y }
+  const source = forestTrees(world).find(tree => /^tree-\d+$/.test(tree.id))
+  assert.ok(source)
+  const tree = { id: 'tree-divine-1', ...point, species: 'pine', size: 'adult', plantedAt: 0 }
+  const harvest = { treeId: source.id, at: 0, removedKg: 0.12 }
+  const pasture = { cell: Math.floor(owner.y) * world.width + Math.floor(owner.x), at: 0, remaining: 0.2 }
+  const bush = world.resources[0]
+  const valid = (overrides: Record<string, unknown>) => isValidWorld({ ...world, ...overrides }, world.tiles)
+  assert.ok(valid({ nativePines: [], plantedTrees: [tree], treeHarvests: [harvest], foragePatches: [pasture] }))
+  assert.ok(valid({ resources: [{ ...bush, fiberReserveKg: 0 }] }))
+  assert.ok(valid({ resources: [{ ...bush, fiberReserveKg: undefined }], plantedTrees: undefined, treeHarvests: undefined }))
+  const location = { kind: 'carried', humanId: owner.id, tool: 'barkGuard' }
+  const tool = { id: 'object-1', parts: [{ id: 'object-1', kind: 'branch', mass: 0.3 }],
+    location, wetness: 0, abrasion: 0 }
+  assert.ok(valid({ humans: [{ ...owner, barkGuard: true }], objects: [tool] }))
+  const droppedBasket = { ...tool, parts: [{ ...tool.parts[0], kind: 'fiber' }],
+    location: { kind: 'ground', ...point, tool: 'basket', berry: 'berry_toxic' } }
+  assert.ok(valid({ objects: [droppedBasket] }))
+  for (const fields of [
+    { plantedTrees: [{ ...tree, species: 'fir' }] }, { plantedTrees: [{ ...tree, size: 'dwarf' }] },
+    { plantedTrees: [{ ...tree, plantedAt: 1 }] }, { plantedTrees: [{ ...tree, stoppedAt: -1 }] },
+    { plantedTrees: [tree, { ...tree, id: 'tree-divine-2' }] }, { plantedTrees: [{ ...tree, id: source.id }] },
+    { nativePines: [point, point] }, { nativePines: [point, { x: world.width, y: 1 }] },
+    { nativePines: [{ ...point, stoppedAt: 1 }] },
+    { nativePines: [point], plantedTrees: [tree] },
+    { treeHarvests: [harvest, harvest] }, { treeHarvests: [{ ...harvest, treeId: 'tree-divine-404' }] },
+    { treeHarvests: [{ ...harvest, at: 1 }] }, { treeHarvests: [{ ...harvest, removedKg: 12.1 }] },
+    { foragePatches: [pasture, pasture] }, { foragePatches: [{ ...pasture, cell: world.tiles.length }] },
+    { foragePatches: [{ ...pasture, remaining: 1.01 }] }, { foragePatches: [{ ...pasture, at: 2 }] },
+    { resources: [{ ...bush, fiberReserveKg: -0.01 }] }, { resources: [{ ...bush, fiberReserveKg: 0.181 }] },
+    { animals: [{ ...point, id: 'faune', kind: 'prey', species: 'fox' }] },
+    { animals: [{ ...point, id: 'faune', kind: 'predator', species: 'ibex' }] },
+    { objects: [tool] }, { objects: [{ ...tool, location: { ...location, kind: 'ground', ...point } }] },
+    { objects: [{ ...droppedBasket, location: { ...droppedBasket.location, tool: undefined } }] },
+    { objects: [{ ...droppedBasket, location: { ...droppedBasket.location, berry: 'acorn' } }] },
+    { humans: [{ ...owner, barkGuard: true }], objects: [{ ...tool, location: { ...location, worn: true } }] },
+    { humans: [{ ...owner, basket: {} }], objects: [{ ...tool, location: { ...location, tool: 'basket' } }] },
+  ]) assert.equal(valid(fields), false)
+})
+
 test('la validation distingue une identité archivée de sa dépouille et contrôle les nouveaux champs facultatifs', () => {
   const world = generateWorld(74)
   const saved = { id: 'ancien-lapin', label: 'Lapin', species: 'rabbit' as const, generation: 1, parentIds: null }
@@ -1080,7 +1296,7 @@ test('une graine en pause conserve sa filiation et les signaux végétaux jusqu�
   for (const changes of [
     { forestPollen: [{ ...pollen, toId: pollen.fromId }] }, { forestPollen: Array(13).fill(pollen) },
     { forestStress: [{ ...pollen, at: -1 }] }, { forestStress: Array(25).fill(pollen) },
-    { forestRecruits: [{ ...recruit, parentIds: null }] }, { forestRecruits: [{ ...recruit, species: 'pine' }] },
+    { forestRecruits: [{ ...recruit, parentIds: null }] }, { forestRecruits: [{ ...recruit, species: 'cactus' }] },
     { forestRecruits: [recruit, recruit] }, { remains: [{ sourceId: 'oak', species: 'oak', x, y, decay: 1 }] },
     { resources: [{ ...mother, germinatesAt: -1 }] }, { resources: [{ ...mother, pollination: { partnerId: mother.id, at: 12 } }] },
     { resources: [{ ...mother, stressSignal: { fromId: '', at: 13 } }] },

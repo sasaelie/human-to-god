@@ -1,42 +1,33 @@
-import type { BerryKind, Human, World } from '../types/simulation'
+import type { BerryKind, Human, PredatorSpecies, World } from '../types/simulation'
 import type { CraftExperience, EntityExperience, ToolDecision } from './brain/AgentBrain'
 import { logHuman } from './brain/cognitiveMemory'
-import { isBurned } from './fireSystem'
+import { animalNames } from './family'
 import { recordIslandEvent } from './islandJournal'
 import { hideWithinReach } from './remains'
-import { equipNewHide, tearWornHide } from './materials'
+import { breakBarkGuard, craftMaterialSources, equipNewHide, tearWornHide } from './materials'
 import { eatBerryPortion, harvestBerry } from './systems/resourceSystem'
 
 const weavingEffort = 6
 const guardEffort = 8
 const berryNames: Record<BerryKind, string> = { berry_safe: 'ambrée', berry_toxic: 'pourpre' }
 
-export function hasForestMaterials(world: World, human: Human): boolean {
-  const x = Math.floor(human.x), y = Math.floor(human.y)
-  if (x < 0 || x >= world.width || y < 0 || y >= world.height) return false
-  const cell = y * world.width + x
-  const tile = world.tiles[cell]
-  return tile?.biome === 'forest' && !tile.freshwater && !isBurned(world, cell)
-}
-
 function logTool(world: World, human: Human, phrase: string): void {
   logHuman(human, phrase.charAt(0).toUpperCase() + phrase.slice(1))
   recordIslandEvent(world, 'human', `${human.name} ${phrase}`, human.id)
 }
 
-const hideNames = { rabbit: 'lapin', deer: 'cerf', wolf: 'loup' } as const
-
 /** The outer bark guard takes the impact first; only the item actually struck is spent. */
-export function interceptBite(world: World, human: Human): boolean {
+export function interceptBite(world: World, human: Human, attacker: PredatorSpecies = 'wolf'): boolean {
+  const name = animalNames[attacker].toLocaleLowerCase('fr-FR')
   if (human.barkGuard) {
-    delete human.barkGuard
-    logTool(world, human, 'a évité une morsure de loup grâce à son brassard d’écorce, qui s’est brisé.')
+    breakBarkGuard(world, human)
+    logTool(world, human, `a évité une morsure de ${name} grâce à son brassard d’écorce, qui s’est brisé.`)
     return true
   }
   if (human.hide) {
     const species = human.hide
     tearWornHide(world, human)
-    logTool(world, human, `a évité une morsure de loup grâce à sa peau de ${hideNames[species]}, qui s’est déchirée.`)
+    logTool(world, human, `a évité une morsure de ${name} grâce à sa peau de ${animalNames[species].toLocaleLowerCase('fr-FR')}, qui s’est déchirée.`)
     return true
   }
   return false
@@ -60,9 +51,9 @@ export function useTool(
     human.activity = 'acting'
     if (success) {
       body.hideTaken = true
-      logTool(world, human, `a prélevé une peau de ${hideNames[body.species]} et l’a passée sur ses épaules.`)
+      logTool(world, human, `a prélevé une peau de ${animalNames[body.species].toLocaleLowerCase('fr-FR')} et l’a passée sur ses épaules.`)
     } else {
-      logTool(world, human, `a essayé de détacher une peau de ${hideNames[body.species]}, sans y parvenir.`)
+      logTool(world, human, `a essayé de détacher une peau de ${animalNames[body.species].toLocaleLowerCase('fr-FR')}, sans y parvenir.`)
     }
     return { action: 'takeHide', kind: 'hide', position: { x: body.x, y: body.y },
       capacityGained: success ? 1 : 0, deltaEnergy: -effort, deltaHealth: 0, deltaHunger: 0 }
@@ -70,12 +61,15 @@ export function useTool(
   if (decision.type === 'weave' || decision.type === 'makeGuard') {
     const weaving = decision.type === 'weave'
     const effort = weaving ? weavingEffort : guardEffort
-    if ((weaving ? !!basket : human.barkGuard) || human.energy < effort || !hasForestMaterials(world, human)) return
+    if ((weaving ? !!basket : human.barkGuard) || human.energy < effort) return
+    const source = craftMaterialSources(world, human)[weaving ? 'fiber' : 'branch']
+    if (!source) return
     const technique = weaving ? human.craftKnowledge : human.guardKnowledge
     const mastery = technique ? Math.max(0, technique.value) * technique.confidence : 0
     const success = random() < 0.45 + 0.45 * mastery
     human.energy -= effort
     human.activity = 'acting'
+    if (success) source.location = { kind: 'carried', humanId: human.id, tool: weaving ? 'basket' : 'barkGuard' }
     if (weaving) {
       if (success) human.basket = {}
       logTool(world, human, success ? 'a tressé un panier avec des fibres végétales.' :
@@ -83,7 +77,7 @@ export function useTool(
     } else {
       if (success) human.barkGuard = true
       logTool(world, human, success ? 'a confectionné un brassard d’écorce.' :
-        'a essayé de confectionner un brassard, mais l’écorce s’est fendue.')
+        'a essayé de façonner un brassard, sans parvenir à faire tenir l’écorce.')
     }
     return {
       action: decision.type, kind: weaving ? 'basket' : 'barkGuard', position: { x: human.x, y: human.y },

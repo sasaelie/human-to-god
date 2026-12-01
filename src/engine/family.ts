@@ -1,6 +1,6 @@
 import type { Animal, FamilyRecord, Human, Remains, Resource, World } from '../types/simulation'
 
-export const animalNames = { rabbit: 'Lapin', deer: 'Cerf', wolf: 'Loup' } as const
+export const animalNames = { rabbit: 'Lapin', deer: 'Cerf', wolf: 'Loup', ibex: 'Bouquetin', beaver: 'Castor', fox: 'Renard' } as const
 const shrubNames = { berry_safe: 'Buisson ambré', berry_toxic: 'Buisson pourpre' } as const
 type Individual = Animal | Human | Resource
 

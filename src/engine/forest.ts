@@ -1,4 +1,5 @@
-import type { Biome, ForestRecruit, Position, TreeSpecies, World, WorldEventSink } from '../types/simulation'
+import type { Biome, ForestRecruit, Position, TreeHarvest, TreeSize, TreeSpecies, World, WorldEventSink } from '../types/simulation'
+import { nextSerial } from './entityIds'
 import { SEASON_SECONDS } from './climate'
 import { isBurned } from './burnScars'
 import { recordIslandEvent } from './islandJournal'
@@ -10,19 +11,31 @@ export interface ForestTree extends Shape {
   id: string
   species: TreeSpecies
   model: TreeSpecies
+  size: TreeSize
+  origin: 'wild' | 'seed' | 'divine'
   parentIds: [string, string] | null
   generation: number
   bornAt: number | null
+  maturesAt: number
+  stoppedAt?: number
 }
 export type LandscapeMark = ForestTree | (Shape & { model: 'grass' | 'boulders' | 'ridge' })
 
 const year = 4 * SEASON_SECONDS
 const maturity = 2 * year
 const maxRecruits = 24
+export const MAX_TREE_BRANCH_KG = 12
 const pollenRange = 12
 const stressRange = 8
 const stressDuration = 18
-const speciesNames = { oak: 'Chêne', alder: 'Aulne' } as const
+export const treeSpeciesNames = { oak: 'Chêne', alder: 'Aulne', pine: 'Pin sylvestre' } as const
+export const treeSizeNames = { sapling: 'Jeune pousse', adult: 'Adulte', giant: 'Très grand' } as const
+// Atlas tiles measure the illustration. Growth thresholds and accessible twig stocks are game scales.
+const stature = {
+  oak:   { yearsToGiant: 60, adultWidth: 4.1, adultHeight: 4.0, giantWidth: 11, giantHeight: 10, recoveryKg: 0.8 },
+  alder: { yearsToGiant: 40, adultWidth: 3.2, adultHeight: 3.8, giantWidth: 7.2, giantHeight: 8, recoveryKg: 0.6 },
+  pine:  { yearsToGiant: 55, adultWidth: 3.2, adultHeight: 4.8, giantWidth: 7.5, giantHeight: 13, recoveryKg: 0.65 },
+} as const
 
 /** Preserve the original atlas's draw order and random stream for all founding landforms. */
 function founderMarks(world: World): LandscapeMark[] {
@@ -35,7 +48,7 @@ function founderMarks(world: World): LandscapeMark[] {
   }
   const tree = (x: number, y: number, size: number) => {
     const model = random() < 0.38 ? 'alder' : 'oak'
-    marks.push({ model, species: model, id: `tree-${++serial}`, generation: 1, parentIds: null, bornAt: null,
+    marks.push({ model, species: model, id: `tree-${++serial}`, generation: 1, parentIds: null, bornAt: null, maturesAt: 0, size: 'adult', origin: 'wild',
       x, y, width: size * (0.86 + random() * 0.32), height: size })
   }
   // Jitter entire groves rather than covering every forest tile with individual trees.
@@ -72,6 +85,9 @@ interface ForestView {
   terrain: World['tiles']
   original: LandscapeMark[]
   source?: ForestRecruit[]
+  natives?: World['nativePines']
+  planted?: World['plantedTrees']
+  plantedCount?: number
   recruitCount: number
   time: number
   nextGrowth: number
@@ -92,23 +108,56 @@ function forestView(world: World): ForestView {
   }
   const recruits = world.forestRecruits
   const count = recruits?.length ?? 0
-  if (view.source === recruits && view.recruitCount === count &&
+  const planted = world.plantedTrees
+  if (view.natives === world.nativePines && view.source === recruits && view.recruitCount === count && view.planted === planted && view.plantedCount === (planted?.length ?? 0) &&
       world.elapsedSeconds >= view.time && world.elapsedSeconds < view.nextGrowth) return view
 
   view.source = recruits
+  view.natives = world.nativePines
+  view.planted = planted
+  view.plantedCount = planted?.length ?? 0
   view.recruitCount = count
   view.time = world.elapsedSeconds
   view.nextGrowth = Infinity
   view.revision++
   const marks = [...view.original]
-  for (const tree of recruits ?? []) {
-    const matureAt = tree.bornAt + maturity
-    const young = world.elapsedSeconds < matureAt
-    if (young) view.nextGrowth = Math.min(view.nextGrowth, matureAt)
-    const size = young ? 1.8 : 3.45
-    marks.push({ ...tree, model: tree.species, width: size, height: size })
+  let nextGrowth = Infinity
+  function grownShape(species: TreeSpecies, ageSeconds: number, legacySeedling: boolean, stoppedAt?: number) {
+    const shape = stature[species]
+    const age = Math.max(0, ageSeconds / year)
+    const giant = shape.yearsToGiant
+    // Rebuild atlas geometry only when a growth threshold is crossed, including the second-year crown.
+    const milestones = [1, 2, giant / 3, 2 * giant / 3, giant]
+    const next = milestones.find(boundary => boundary * year > ageSeconds + 1e-8)
+    if (next !== undefined && stoppedAt === undefined) nextGrowth = Math.min(nextGrowth, world.elapsedSeconds + next * year - ageSeconds)
+    const size: TreeSize = ageSeconds + 1e-8 < maturity ? 'sapling' : ageSeconds + 1e-8 < giant * year ? 'adult' : 'giant'
+    if (size === 'sapling') {
+      const height = age < 1 ? 1.8 : 2.4
+      return { size, width: height, height }
+    }
+    const progress = size === 'giant' ? 1 : age >= 2 * giant / 3 ? 0.65 : age >= giant / 3 ? 0.35 : 0
+    const baseWidth = legacySeedling && species !== 'pine' ? 3.45 : shape.adultWidth
+    const baseHeight = legacySeedling && species !== 'pine' ? 3.45 : shape.adultHeight
+    return { size, width: baseWidth + (shape.giantWidth - baseWidth) * progress,
+      height: baseHeight + (shape.giantHeight - baseHeight) * progress }
   }
-  if (count) marks.sort((a, b) => a.y - b.y)
+  for (const [index, pine] of (world.nativePines ?? []).entries()) {
+    // Founders arrive already adult. The midpoint of a game age band is a seed-independent convention.
+    const ageAtStart = (index % 2 === 0 ? 6 : 12) * year
+    marks.push({ ...pine, id: `tree-native-pine-${index + 1}`, species: 'pine', model: 'pine', origin: 'wild',
+      generation: 1, parentIds: null, bornAt: null, maturesAt: 0,
+      ...grownShape('pine', ageAtStart + (pine.stoppedAt ?? world.elapsedSeconds), false, pine.stoppedAt) })
+  }
+  for (const tree of recruits ?? []) marks.push({ ...tree, model: tree.species, origin: 'seed',
+    maturesAt: tree.bornAt + maturity, ...grownShape(tree.species, (tree.stoppedAt ?? world.elapsedSeconds) - tree.bornAt, true, tree.stoppedAt) })
+  for (const tree of planted ?? []) {
+    const initialYears = tree.size === 'sapling' ? 0 : tree.size === 'adult' ? 2 : stature[tree.species].yearsToGiant
+    marks.push({ ...tree, model: tree.species, origin: 'divine', generation: 1, parentIds: null, bornAt: tree.plantedAt,
+      maturesAt: tree.plantedAt + (tree.size === 'sapling' ? maturity : 0),
+      ...grownShape(tree.species, initialYears * year + (tree.stoppedAt ?? world.elapsedSeconds) - tree.plantedAt, false, tree.stoppedAt) })
+  }
+  if (count || planted?.length || world.nativePines?.length) marks.sort((a, b) => a.y - b.y)
+  view.nextGrowth = nextGrowth
   view.marks = marks
   view.trees = marks.filter((mark): mark is ForestTree => 'species' in mark)
   view.roots.clear()
@@ -132,14 +181,158 @@ function rootCell(world: World, point: Position): number {
 }
 function alive(world: World, tree: ForestTree): boolean {
   const cell = rootCell(world, tree)
-  return !!world.tiles[cell]?.island && !world.tiles[cell].freshwater && !isBurned(world, cell)
+  return tree.stoppedAt === undefined && !!world.tiles[cell]?.island && !world.tiles[cell].freshwater && !isBurned(world, cell)
 }
-export function hasMatureCrown(world: World, tree: ForestTree): boolean {
-  return (tree.bornAt === null || world.elapsedSeconds >= tree.bornAt + maturity) && alive(world, tree)
+export function hasMatureCrown(world: World, tree: ForestTree, at = world.elapsedSeconds): boolean {
+  return at + 1e-8 >= tree.maturesAt && alive(world, tree)
 }
+/** New maps alone receive these founder groups. Their saved root positions are immutable. */
+export function initializeNativePines(world: World): void {
+  if (world.nativePines !== undefined) return
+  const occupied = new Set(forestTrees(world).map(tree => rootCell(world, tree)))
+  const habitat = (cell: number, island: World['islands'][number]['id']) => {
+    const tile = world.tiles[cell]
+    return tile?.island === island && !tile.freshwater && !occupied.has(cell) &&
+      (tile.biome === 'grass' || tile.biome === 'forest')
+  }
+  const random = new SeededRandom(world.seed ^ 0x526ba970).next
+  const pines: Position[] = []
+  const offsets = [[3, 1], [-3, 1], [1, 3], [1, -3]]
+  for (const { id } of world.islands) {
+    const sites: number[] = []
+    for (let cell = 0; cell < world.tiles.length; cell++) if (habitat(cell, id)) sites.push(cell)
+    const start = Math.floor(random() * sites.length), firstDirection = Math.floor(random() * offsets.length)
+    let pairPlaced = false
+    for (let i = 0; i < sites.length && !pairPlaced; i++) {
+      const first = sites[(start + i) % sites.length]
+      const x = first % world.width, y = Math.floor(first / world.width)
+      for (let j = 0; j < offsets.length; j++) {
+        const [dx, dy] = offsets[(firstDirection + j) % offsets.length]
+        const col = x + dx, row = y + dy, second = row * world.width + col
+        if (col < 0 || col >= world.width || row < 0 || row >= world.height || !habitat(second, id)) continue
+        const a = { x: x + 0.5, y: y + 0.5 }, b = { x: col + 0.5, y: row + 0.5 }
+        if (traversableFraction(world, a, b, tile => tile.island === id && !tile.freshwater) !== 1) continue
+        pines.push(a, b)
+        pairPlaced = true
+        break
+      }
+    }
+  }
+  world.nativePines = pines
+}
+
+export function rootedTreesAt(world: World, cell: number): readonly ForestTree[] {
+  return forestView(world).roots.get(cell) ?? []
+}
+
+/** Freeze the dimensions of planted trees and recruits killed at their roots. */
+export function stopTreeGrowth(world: World, cell: number): void {
+  for (const tree of world.nativePines ?? []) if (rootCell(world, tree) === cell) tree.stoppedAt ??= world.elapsedSeconds
+  for (const tree of world.plantedTrees ?? []) if (rootCell(world, tree) === cell) tree.stoppedAt ??= world.elapsedSeconds
+  for (const tree of world.forestRecruits ?? []) if (rootCell(world, tree) === cell) tree.stoppedAt ??= world.elapsedSeconds
+  const view = forests.get(world)
+  if (view) view.nextGrowth = -Infinity
+}
+
+function nearInlandWater(world: World, tree: Position): boolean {
+  const x = Math.floor(tree.x), y = Math.floor(tree.y)
+  for (let row = Math.max(0, y - 2); row <= Math.min(world.height - 1, y + 2); row++) {
+    for (let col = Math.max(0, x - 2); col <= Math.min(world.width - 1, x + 2); col++) {
+      const water = world.tiles[row * world.width + col].freshwater
+      if ((col - x) ** 2 + (row - y) ** 2 <= 4 && (water === 'river' || water === 'lake')) return true
+    }
+  }
+  return false
+}
+
+function stockCapacity(tree: ForestTree): number {
+  return tree.size === 'sapling' ? 0 : Math.min(MAX_TREE_BRANCH_KG, tree.height * tree.width * 0.13)
+}
+
+// Harvest rows are append-only and later debits update the same record.
+const harvestIndexes = new WeakMap<TreeHarvest[], Map<string, TreeHarvest>>()
+function harvestRecord(world: World, id: string): TreeHarvest | undefined {
+  const rows = world.treeHarvests
+  if (!rows?.length) return
+  let index = harvestIndexes.get(rows)
+  if (!index) { index = new Map(); harvestIndexes.set(rows, index) }
+  for (let i = index.size; i < rows.length; i++) index.set(rows[i].treeId, rows[i])
+  return index.get(id)
+}
+
+function availableBranchKg(world: World, tree: ForestTree): number {
+  if (!alive(world, tree)) return 0
+  const capacity = stockCapacity(tree)
+  const harvest = harvestRecord(world, tree.id)
+  if (!harvest || !capacity) return capacity
+  const habitat = tree.species === 'alder' && nearInlandWater(world, tree) ? 1.5 : 1
+  const recovered = stature[tree.species].recoveryKg * habitat * Math.max(0, world.elapsedSeconds - harvest.at) / year
+  return Math.max(0, capacity - Math.max(0, harvest.removedKg - recovered))
+}
+
+interface BranchSource extends Position { id: string; availableKg: number }
+export function treeBranchSource(world: World, id: string): BranchSource | undefined {
+  const tree = forestView(world).byId.get(id)
+  if (!tree) return
+  const availableKg = availableBranchKg(world, tree)
+  if (availableKg > 0) return { id, x: tree.x, y: tree.y, availableKg }
+}
+
+export function nearbyTreeBranches(world: World, x: number, y: number, range: number): BranchSource[] {
+  if (!Number.isFinite(range) || range < 0 || !Number.isFinite(x) || !Number.isFinite(y)) return []
+  const roots = forestView(world).roots
+  const local: BranchSource[] = []
+  for (let row = Math.max(0, Math.floor(y - range)); row <= Math.min(world.height - 1, Math.floor(y + range)); row++) {
+    for (let col = Math.max(0, Math.floor(x - range)); col <= Math.min(world.width - 1, Math.floor(x + range)); col++) {
+      const trees = roots.get(row * world.width + col)
+      if (!trees) continue
+      for (const tree of trees) {
+        if ((tree.x - x) ** 2 + (tree.y - y) ** 2 > range * range) continue
+        const availableKg = availableBranchKg(world, tree)
+        if (availableKg > 0) local.push({ id: tree.id, x: tree.x, y: tree.y, availableKg })
+      }
+    }
+  }
+  return local
+}
+
+/** Remove an actual mass from its source. Both windfall and picking draw on this reserve. */
+export function harvestTreeBranch(world: World, id: string, kg: number): boolean {
+  if (!Number.isFinite(kg) || kg <= 0) return false
+  const tree = forestView(world).byId.get(id)
+  if (!tree) return false
+  const available = availableBranchKg(world, tree)
+  if (kg > available) return false
+  const harvests = world.treeHarvests ??= []
+  const capacity = stockCapacity(tree)
+  const removedKg = Math.min(capacity, capacity - available + kg)
+  const prior = harvestRecord(world, id)
+  if (prior) { prior.at = world.elapsedSeconds; prior.removedKg = removedKg }
+  else harvests.push({ treeId: id, at: world.elapsedSeconds, removedKg })
+  return true
+}
+
+export function plantTree(world: World, point: Position, species: TreeSpecies, size: TreeSize): { id?: string; message: string } {
+  if (!Object.hasOwn(treeSpeciesNames, species) || !Object.hasOwn(treeSizeNames, size)) return { message: 'Espèce ou taille d’arbre inconnue.' }
+  const { x, y } = point
+  if (!(x >= 0 && x < world.width && y >= 0 && y < world.height)) return { message: 'Choisissez un emplacement sur une île.' }
+  const cell = rootCell(world, point), tile = world.tiles[cell]
+  if (!tile.island || tile.freshwater || (tile.biome !== 'grass' && tile.biome !== 'forest') || isBurned(world, cell)) {
+    return { message: 'Choisissez de l’herbe ou un sol forestier intact pour les racines.' }
+  }
+  if (rootedTreesAt(world, cell).length) return { message: 'Un arbre occupe déjà cet emplacement.' }
+  const trees = world.plantedTrees ??= []
+  const serial = nextSerial(trees, 'tree-divine-')
+  if (!Number.isSafeInteger(serial)) return { message: 'Aucun nouvel identifiant d’arbre disponible.' }
+  const id = `tree-divine-${serial}`
+  trees.push({ id, x, y, species, size, plantedAt: world.elapsedSeconds })
+  return { id, message: `Le joueur a fait apparaître un arbre (${treeSpeciesNames[species].toLocaleLowerCase('fr-FR')}, ${treeSizeNames[size].toLocaleLowerCase('fr-FR')}).` }
+}
+
 function treeLabel(tree: ForestTree): string {
   const serial = tree.id.slice(tree.id.lastIndexOf('-') + 1)
-  return `${speciesNames[tree.species]} ${tree.parentIds ? 'issu de semis ' : ''}n°${serial}`
+  const source = tree.origin === 'divine' ? 'introduit ' : tree.parentIds ? 'issu de semis ' : ''
+  return `${treeSpeciesNames[tree.species]} ${source}n°${serial}`
 }
 
 export interface TreeDetails extends Position {
@@ -150,6 +343,11 @@ export interface TreeDetails extends Position {
   parentIds: [string, string] | null
   children: string[]
   stage: 'sapling' | 'adult' | 'dead'
+  size: TreeSize
+  origin: ForestTree['origin']
+  appearedAt: number | null
+  crownWidth: number
+  branchMass: number
   logs: string[]
 }
 
@@ -177,8 +375,9 @@ export function inspectTree(world: World, id: string): TreeDetails | undefined {
     }
   }
   const logs = traces.sort((a, b) => a.at - b.at).map(trace => trace.text)
-  const stage = !alive(world, tree) ? 'dead' : tree.bornAt !== null && world.elapsedSeconds < tree.bornAt + maturity ? 'sapling' : 'adult'
+  const stage = !alive(world, tree) ? 'dead' : tree.size === 'sapling' ? 'sapling' : 'adult'
   return { id, species: tree.species, label: treeLabel(tree), x: tree.x, y: tree.y, generation: tree.generation,
+    size: tree.size, origin: tree.origin, appearedAt: tree.bornAt, crownWidth: tree.width, branchMass: availableBranchKg(world, tree),
     parentIds: tree.parentIds ? [...tree.parentIds] : null, children: children.map(child => child.id), stage, logs }
 }
 
@@ -227,7 +426,7 @@ export function releaseTreeStress(world: World, cell: number): void {
 function spring(world: World, cycle: number, at: number, emit?: WorldEventSink): void {
   const trees = forestTrees(world)
   const stressed = new Set((world.forestStress ?? []).filter(signal => at < signal.at + stressDuration).map(signal => signal.toId))
-  const adults = trees.filter(tree => !stressed.has(tree.id) && alive(world, tree) && (tree.bornAt === null || at >= tree.bornAt + maturity))
+  const adults = trees.filter(tree => !stressed.has(tree.id) && hasMatureCrown(world, tree, at))
   if (adults.length < 2) return
   const random = new SeededRandom(world.seed ^ Math.imul(cycle + 1, 0x85ebca6b)).next
   const start = Math.floor(random() * adults.length)
@@ -251,16 +450,34 @@ function spring(world: World, cycle: number, at: number, emit?: WorldEventSink):
       const id = `tree-young-${cycle + 1}`
       recruits.push({ ...spot, id, species: recipient.species, generation: Math.max(recipient.generation, donor.generation) + 1,
         bornAt: at, parentIds: [recipient.id, donor.id] })
-      recordIslandEvent(world, 'nature', `Un jeune ${speciesNames[recipient.species].toLocaleLowerCase('fr-FR')} a germé après la pollinisation de ${treeLabel(recipient)} par ${treeLabel(donor)}.`)
+      recordIslandEvent(world, 'nature', `Un jeune ${treeSpeciesNames[recipient.species].toLocaleLowerCase('fr-FR')} a germé après la pollinisation de ${treeLabel(recipient)} par ${treeLabel(donor)}.`)
       break
     }
     return
   }
 }
 
+const checkedLegacyRoots = new WeakSet<World>()
+
+function freezeLegacySnags(world: World): void {
+  if (checkedLegacyRoots.has(world)) return
+  checkedLegacyRoots.add(world)
+  // Older saves kept the burned soil but did not date the death of individual seedlings.
+  // Freeze their current silhouette on the first resumed tick; detached wood is never invented.
+  for (const tree of world.forestRecruits ?? []) {
+    const cell = rootCell(world, tree)
+    if (tree.stoppedAt === undefined && (world.tiles[cell].freshwater || isBurned(world, cell))) {
+      tree.stoppedAt = world.elapsedSeconds
+      const view = forests.get(world)
+      if (view) view.nextGrowth = -Infinity
+    }
+  }
+}
+
 /** One wind-pollination opportunity in midspring, independent of display, speed and frame grouping. */
 export function updateForest(world: World, dt: number, emit?: WorldEventSink): void {
   if (!(dt > 0) || !Number.isFinite(dt)) return
+  freezeLegacySnags(world)
   const offset = SEASON_SECONDS / 2
   const cycleAt = (time: number) => Math.floor((time - offset + 1e-8) / year)
   const last = cycleAt(world.elapsedSeconds + dt)

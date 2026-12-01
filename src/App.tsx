@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { CompassRose } from './components/CompassRose'
-import { GodDock } from './components/GodDock'
+import { GodDock, initialChoices } from './components/GodDock'
 import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
 import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
 import { NatureInspector, type NatureSubject } from './components/NatureInspector'
@@ -20,7 +20,10 @@ import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
 import { inspectAnimalBreeding } from './engine/animalSociety'
+import { availableForage } from './engine/forage'
+import { inAnimalHabitat } from './engine/fauna'
 import { climateOf } from './engine/climate'
+import { availableShrubFiber } from './engine/systems/resourceSystem'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
 import { inspectTree } from './engine/forest'
@@ -61,6 +64,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [view, setView] = useState<MapView>()
   const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
   const [power, setPower] = useState<MapPower>('inspect')
+  const [choices, setChoices] = useState(initialChoices)
   const [climate, setClimate] = useState(() => climateOf(world))
   const [moisture, setMoisture] = useState(world.surfaceMoisture ?? 0)
   const [ageYears, setAgeYears] = useState(() => worldAgeYears(world.elapsedSeconds))
@@ -154,14 +158,18 @@ function Game({ simulation, restored, game }: GameProps) {
     if (animal) {
       setObservation({
         kind: 'nature',
-        subject: { kind: 'animal', animal: structuredClone(animal), breeding: inspectAnimalBreeding(world, animal), at },
+        subject: { kind: 'animal', animal: structuredClone(animal), breeding: inspectAnimalBreeding(world, animal), at,
+          grazing: animal.kind === 'prey' ? {
+            available: availableForage(world, animal, at), habitat: inAnimalHabitat(world, animal.species, animal.x, animal.y),
+          } : undefined,
+        },
         family: familyDetails(world, animal.id, familyRecord(animal)),
       })
       return
     }
     const shrub = world.resources.find(candidate => candidate.id === watching.id)
     if (shrub) {
-      setObservation({ kind: 'nature', subject: { kind: 'shrub', plant: structuredClone(shrub), at }, family: familyDetails(world, shrub.id, familyRecord(shrub)) })
+      setObservation({ kind: 'nature', subject: { kind: 'shrub', plant: structuredClone(shrub), at, fiberKg: availableShrubFiber(world, shrub) }, family: familyDetails(world, shrub.id, familyRecord(shrub)) })
       return
     }
     if (watching.id.startsWith('tree-')) {
@@ -230,6 +238,13 @@ function Game({ simulation, restored, game }: GameProps) {
   function selectPower(next: MapPower) {
     setPower(next)
     setNotice(null)
+    if (next === 'spawn_tree' || next === 'spawn_food') {
+      setChoices(previous => previous.flora === next ? previous : { ...previous, flora: next })
+    }
+    if (next === 'spawn_tree') setLayers(previous => previous.relief ? previous : { ...previous, relief: true })
+    if (next === 'spawn_prey' || next === 'spawn_predator' || next === 'spawn_food') {
+      setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
+    }
   }
 
   function inspectIndividual(id: string, initialTab?: 'Paroles') {
@@ -254,7 +269,11 @@ function Game({ simulation, restored, game }: GameProps) {
     // A miss between two sprites strikes the ground under the pointer.
     const terrainOnly = power === 'smite' && (!layers.entities || !targetId)
     const impact = terrainOnly && hit.treePoint ? hit.treePoint : point
-    const result = game.onPower({ power, point: impact, radius, targetId, terrainOnly })
+    const placement = { point: impact, radius, targetId, terrainOnly }
+    const result = power === 'spawn_tree' ? game.onPower({ ...placement, power, treeSpecies: choices.tree, treeSize: choices.treeSize }) :
+      power === 'spawn_prey' ? game.onPower({ ...placement, power, species: choices.prey }) :
+      power === 'spawn_predator' ? game.onPower({ ...placement, power, species: choices.predator }) :
+      power === 'spawn_food' ? game.onPower({ ...placement, power, berryKind: choices.berry }) : game.onPower({ ...placement, power })
     if (power === 'inspect' && result.ok && (result.objectId || result.poolId)) {
       if (result.objectId) inspectMaterial({ kind: 'object', id: result.objectId })
       else if (result.poolId) inspectMaterial({ kind: 'pool', id: result.poolId })
@@ -364,6 +383,7 @@ function Game({ simulation, restored, game }: GameProps) {
           onViewChange={updateScale}
           onTap={mapTap}
           selectedId={selectedId}
+          inspecting={power === 'inspect'}
           showSignals={showSignals}
         />
         <div className="map-vignette" aria-hidden="true" />
@@ -397,7 +417,10 @@ function Game({ simulation, restored, game }: GameProps) {
         <div className={notice?.teaching ? 'sr-only' : 'map-notice' + (message ? ' visible' : '')} role="status">
           {message}
         </div>
-        <GodDock active={power} onSelect={selectPower} />
+        <GodDock active={power} choices={choices} onSelect={selectPower} onChange={(next, selected) => {
+          setChoices(next)
+          selectPower(selected)
+        }} />
       </main>
       <footer className="status-bar">
         {notice?.teaching && <p className="map-notice visible teaching-notice" aria-hidden="true">{notice.text}</p>}

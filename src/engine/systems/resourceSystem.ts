@@ -1,12 +1,15 @@
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
+import { climateOf, SEASON_SECONDS } from '../climate'
 import { RESOURCES } from '../constants'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
 import { isBurned } from '../burnScars'
+import { isDryIslandTile } from '../hydrology'
 import { recordIslandEvent } from '../islandJournal'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 
+export const SHRUB_FIBER_CAPACITY_KG = 0.18
 export const SHRUB_STRESS_SECONDS = 18
 const stressRange = 8
 const pollenInterval = 12
@@ -37,6 +40,21 @@ const islandCapacities = new WeakMap<World, {
 function soil(world: World, cell: number): boolean {
   const tile = world.tiles[cell]
   return !!tile?.island && !tile.freshwater && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell)
+}
+
+/** Cutting stems and picking fruit draw on distinct plant tissues. */
+export function availableShrubFiber(world: World, bush: Resource): number {
+  const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
+  return plantGrowth(bush, world.elapsedSeconds) >= 1 && isDryIslandTile(world.tiles[cell]) && !isBurned(world, cell)
+    ? bush.fiberReserveKg ?? SHRUB_FIBER_CAPACITY_KG : 0
+}
+
+export function harvestShrubFiber(world: World, bush: Resource, kg: number): boolean {
+  const available = availableShrubFiber(world, bush)
+  if (!(kg > 0 && kg <= available)) return false
+  bush.fiberReserveKg = available - kg
+  signalHarvest(world, bush)
+  return true
 }
 
 // The terrain is static between a spring placement and a fire. Count its supporting area once per revision.
@@ -130,8 +148,19 @@ function pollinate(world: World, at: number): void {
 }
 
 function grow(world: World, dt: number, at: number): void {
+  let fiberGrowth: number | undefined
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const bush = world.resources[i]
+    if (bush.fiberReserveKg !== undefined && bush.fiberReserveKg < SHRUB_FIBER_CAPACITY_KG &&
+        plantGrowth(bush, at) >= 1 && soil(world, Math.floor(bush.y) * world.width + Math.floor(bush.x))) {
+      if (fiberGrowth === undefined) {
+        const climate = climateOf(world, at)
+        const growing = (climate.season === 'spring' || climate.season === 'summer') && climate.temperature > 5 &&
+          (climate.weather === 'rain' || (world.surfaceMoisture ?? 0) > 0.2)
+        fiberGrowth = growing ? dt * SHRUB_FIBER_CAPACITY_KG / SEASON_SECONDS : 0
+      }
+      bush.fiberReserveKg = Math.min(SHRUB_FIBER_CAPACITY_KG, bush.fiberReserveKg + fiberGrowth)
+    }
     if (bush.regrowthRemaining > 0) bush.regrowthRemaining = remainingSeconds(bush.regrowthRemaining, dt)
     if (bush.germinatesAt === undefined || at + 1e-8 < bush.germinatesAt ||
         at - dt + 1e-8 >= bush.germinatesAt) continue

@@ -30,6 +30,7 @@ interface GameCanvasProps {
   layers: MapLayers
   selectedId?: string
   showSignals: boolean
+  inspecting: boolean
   onZoomChange?: (percent: number) => void
   onViewChange?: (view: MapView) => void
   onTap?: (point: Position, radius: number, hit: MapHit) => void
@@ -57,18 +58,18 @@ function mapLayout(world: World) {
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { world, layers, selectedId, showSignals, onZoomChange, onViewChange, onTap }, ref,
+  { world, layers, selectedId, showSignals, inspecting, onZoomChange, onViewChange, onTap }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
   const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
-  const current = useRef({ layers, selectedId, showSignals, onZoomChange, onViewChange, onTap })
+  const current = useRef({ layers, selectedId, showSignals, inspecting, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
 
   useLayoutEffect(() => {
-    current.current = { layers, selectedId, showSignals, onZoomChange, onViewChange, onTap }
-  }, [layers, selectedId, showSignals, onZoomChange, onViewChange, onTap])
+    current.current = { layers, selectedId, showSignals, inspecting, onZoomChange, onViewChange, onTap }
+  }, [layers, selectedId, showSignals, inspecting, onZoomChange, onViewChange, onTap])
 
   useLayoutEffect(() => { invalidate.current?.() }, [layers, selectedId, showSignals])
 
@@ -221,12 +222,17 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
     const unbind = bindCamera(canvas, camera, schedule, (point, radius, scale) => {
-      const { layers } = current.current
-      const hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
-      if ((layers.relief || world.burnScars?.length) && !hit.entityId && !hit.remainsId && !hit.objectId && !hit.poolId) {
+      const { layers, inspecting } = current.current
+      let hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
+      const foreground = hit.entityId || hit.remainsId || hit.objectId || hit.poolId
+      if ((layers.relief || world.burnScars?.length) && (inspecting || !foreground)) {
         renderer ??= new CanvasRenderer(world)
-        hit.treePoint = renderer.pickTree(point, layers.relief)
-        hit.treeId = hit.treePoint?.id
+        const tree = renderer.pickTree(point, layers.relief, inspecting ? Math.min(3, radius / 3) : 0)
+        if (tree) {
+          if (foreground) hit = pickIllustration(world, point, scale, true)
+          hit.treePoint = tree
+          hit.treeId = tree.id
+        }
       }
       current.current.onTap?.(point, radius, hit)
     })

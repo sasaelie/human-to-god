@@ -1,35 +1,46 @@
 import { useId, type ReactNode } from 'react'
 import { Bone, Leaf, PawPrint } from 'lucide-react'
 import type { Animal, FamilyRecord, Remains, Resource } from '../types/simulation'
-import type { TreeDetails } from '../engine/forest'
+import { treeSizeNames, type TreeDetails } from '../engine/forest'
+import { fauna } from '../engine/fauna'
 import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
 import { availableBones } from '../engine/materials'
-import { wolfHunger, wolfSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
+import { predatorHunger, predatorSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
+import { mass } from './MaterialInspector'
 import { formatWorldYear, hasReachedAge, worldAgeYears } from '../engine/time'
 import { formatIndividualAge } from './formatIndividualAge'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
 
-export type NatureSubject = { kind: 'animal'; animal: Animal; breeding: AnimalBreedingDetails; at: number } |
-  { kind: 'shrub'; plant: Resource; at: number } | { kind: 'tree'; tree: TreeDetails } |
+type Grazing = { available: number; habitat: boolean }
+export type NatureSubject = { kind: 'animal'; animal: Animal; breeding: AnimalBreedingDetails; at: number; grazing?: Grazing } |
+  { kind: 'shrub'; plant: Resource; at: number; fiberKg: number } | { kind: 'tree'; tree: TreeDetails } |
   { kind: 'deceased'; id: string; body?: Remains; record?: FamilyRecord }
 
 const stages = { fresh: 'Dépouille fraîche', decaying: 'En décomposition', bones: 'Ossements' } as const
 const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
+const foragePercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 })
 
-function AnimalDetails({ animal, breeding, at }: Extract<NatureSubject, { kind: 'animal' }>) {
+function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject, { kind: 'animal' }>) {
   const age = animal.age ?? breeding.minimumAge
   const adult = hasReachedAge(age, breeding.minimumAge)
   const reserve = Math.floor((animal.breedingReserve ?? 1) * 100)
   return <>
-    {animal.kind === 'predator' && <section className="natural-details"><h3>Alimentation</h3>
-      <dl><div><dt>Faim</dt><dd>{Math.floor(wolfHunger(animal))} / 100</dd></div></dl>
-      <p>{!adult ? 'Ce louveteau suit encore ses parents.' : wolfSeeksFood(animal) ?
-        'Ce loup a assez faim pour chasser si une cible entre dans son champ de vision.' :
-        'Ce loup est rassasié. Il patrouille pendant que son appétit revient.'}</p>
-    </section>}
+    <section className="natural-details"><h3>Habitat et alimentation</h3>
+      <dl><div><dt>Habitat</dt><dd>{fauna[animal.species].habitat}</dd></div>
+        {animal.kind === 'predator' && <div><dt>Faim</dt><dd>{Math.floor(predatorHunger(animal))} / 100</dd></div>}
+        {grazing && <>
+          <div><dt>Fourrage sur cette case</dt><dd>{grazing.available > 0 && grazing.available < .0005 ? '< 0,1 %' : foragePercent.format(grazing.available)}</dd></div>
+          <div><dt>Pâturage ici</dt><dd>{!grazing.habitat ? 'Hors de son habitat' : grazing.available === 0 ? 'Fourrage épuisé ou absent' :
+            reserve >= 100 ? 'Possible · réserves pleines' : 'Possible au calme'}</dd></div>
+        </>}</dl>
+      <p>{fauna[animal.species].description}</p>
+      {grazing && <p>Le stock de la case x {Math.floor(animal.x)}, y {Math.floor(animal.y)} diminue quand un herbivore y broute. La végétation repousse avec le temps.</p>}
+      {animal.kind === 'predator' && <p>{!adult ? 'Le jeune suit ses parents.' : predatorSeeksFood(animal) ?
+        'Sa faim suffit à déclencher la chasse si une proie est à portée.' : 'Après son repas, il reprend sa patrouille.'}</p>}
+    </section>
     <section className="natural-details"><h3>Reproduction</h3>
       {breeding.reasons.length > 0 ? <>
         <p>Ce qui retarde une naissance</p>
@@ -45,7 +56,7 @@ function AnimalDetails({ animal, breeding, at }: Extract<NatureSubject, { kind: 
       <p>La maturité arrive à {formatIndividualAge(breeding.minimumAge)}.
         {' '}Deux adultes de la même espèce peuvent avoir un petit au calme, à {number.format(breeding.partnerRange)} cases ou moins,
         avec au moins {number.format(breeding.minimumReserve * 100)} % de réserves chacun.
-        {' '}{animal.species === 'wolf' ? 'Un loup refait ses réserves en capturant une proie.' : 'Cet herbivore refait ses réserves en broutant.'}</p>
+        {' '}{animal.kind === 'predator' ? 'Ce prédateur refait ses réserves en capturant une proie.' : 'Cet herbivore refait ses réserves en se nourrissant dans son habitat.'}</p>
     </section>
     <section className="natural-details"><h3>Communication</h3>
       {animal.logs?.length ? <ol className="obs-journal">{animal.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol> :
@@ -67,10 +78,11 @@ function BodyDetails({ body }: { body: Remains }) {
 }
 
 const plantStages = { seed: 'Graine en terre', sapling: 'Jeune pousse', regrowing: 'Baies en croissance', ripe: 'Baies mûres' } as const
-function ShrubDetails({ plant, at }: { plant: Resource; at: number }) {
+function ShrubDetails({ plant, at, fiberKg }: Extract<NatureSubject, { kind: 'shrub' }>) {
   const alert = plant.stressSignal
   return <><section className="natural-details"><h3>Reproduction</h3>
-    <dl><div><dt>État</dt><dd>{plantStages[plantStage(plant, at)]}</dd></div></dl>
+    <dl><div><dt>État</dt><dd>{plantStages[plantStage(plant, at)]}</dd></div>
+      <div><dt>Fibres disponibles</dt><dd>{mass(fiberKg)}</dd></div></dl>
     <p>Deux buissons mûrs de la même espèce peuvent échanger du pollen. Leur graine peut germer sur un terrain favorable à proximité.</p>
     {plant.pollination && <p>Dernière pollinisation avec {speciesLabel(plant.kind, plant.pollination.partnerId)} à {number.format(plant.pollination.at)} s.</p>}
   </section>
@@ -100,7 +112,7 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       name = individualLabel(subject.plant)
       generation = subject.plant.generation ?? 1
       eyebrow = 'Flore de l’archipel'
-      details = <ShrubDetails plant={subject.plant} at={subject.at} />
+      details = <ShrubDetails {...subject} />
       break
     case 'tree': {
       const { tree } = subject
@@ -109,6 +121,13 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       eyebrow = 'Forêt de l’archipel'
       const stage = { adult: 'Arbre adulte', sapling: 'Jeune pousse', dead: 'Bois mort' } as const
       details = <section className="natural-details"><h3>{stage[tree.stage]}</h3>
+        <dl>
+          <div><dt>Taille</dt><dd>{treeSizeNames[tree.size]}</dd></div>
+          <div><dt>Largeur de la couronne</dt><dd>{number.format(tree.crownWidth)} cases</dd></div>
+          <div><dt>Branches disponibles</dt><dd>{mass(tree.branchMass)}</dd></div>
+          <div><dt>Origine</dt><dd>{{ wild: 'Arbre sauvage fondateur', seed: 'Semis naturel', divine: 'Plantation divine' }[tree.origin]}</dd></div>
+          {tree.appearedAt !== null && <div><dt>Apparition</dt><dd>{formatWorldYear(worldAgeYears(tree.appearedAt))}</dd></div>}
+        </dl>
         <p>Au printemps, deux arbres adultes de la même espèce peuvent échanger du pollen et donner naissance à une pousse.</p>
         {tree.logs.length > 0 && <ol className="obs-journal">{tree.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>

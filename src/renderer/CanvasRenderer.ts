@@ -95,7 +95,7 @@ export class CanvasRenderer {
     this.paintSymbols = createLandscapeSymbols(world)
   }
 
-  pickTree(point: Position, relief = true): (Position & { id: string }) | undefined {
+  pickTree(point: Position, relief = true, tolerance = 0): (Position & { id: string }) | undefined {
     const x = Math.floor(point.x), y = Math.floor(point.y)
     if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) return
     const tile = this.world.tiles[y * this.world.width + x]
@@ -105,7 +105,7 @@ export class CanvasRenderer {
     // The paths are expressed in the sprite's local units, independent of the cache transform.
     ctx.save()
     ctx.resetTransform()
-    const tree = this.paintSymbols.pickTree(ctx, point, relief)
+    const tree = this.paintSymbols.pickTree(ctx, point, relief, tolerance)
     ctx.restore()
     return tree
   }

@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { MaterialKind } from '../types/materials'
 import { paintBrinePool, paintMaterial } from '../renderer/materialIllustration'
+import { paintTreeSwatch } from '../renderer/landscapeSymbols'
+import { paintAnimalSwatch } from '../renderer/entityIllustration'
+import { treeSpeciesNames } from '../engine/forest'
+import { fauna } from '../engine/fauna'
+import { animalSpecies, isAnimalSpecies, treeSpeciesKinds, type AnimalSpecies, type TreeSpecies } from '../types/simulation'
 import {
   Bone,
   BookOpen,
@@ -19,7 +24,7 @@ import {
   PawPrint,
   Cherry,
   Shirt,
-  Skull,
+  ShoppingBasket, Shield, Skull,
   Sparkle,
   Sparkles,
   Spline,
@@ -60,14 +65,16 @@ export const mapMaterials = [
   { kind: 'fiber', title: 'Fibre végétale', icon: Wheat, color: '#dfc98b', text: 'Les brins clairs représentent une matière souple que les humains peuvent essayer d’assembler.' },
   { kind: 'bone', title: 'Os détaché', icon: Bone, color: '#ecdfbd', text: 'Un os détaché du squelette peut être transporté. Sa fiche indique la dépouille d’origine.' },
   { kind: 'hide', title: 'Peau détachée', icon: Shirt, color: '#c9a67d', text: 'Une peau peut être transportée, déposée ou portée sur les épaules.' },
+  { kind: 'basket', title: 'Panier tressé', icon: ShoppingBasket, color: '#c4a26c', text: 'La fibre façonnée en panier conserve son origine. Un panier déposé peut encore contenir une baie.' },
+  { kind: 'barkGuard', title: 'Brassard d’écorce', icon: Shield, color: '#a07f59', text: 'Un humain peut façonner une branche en protection et la porter ou la laisser au sol.' },
   { kind: 'salt', title: 'Cristaux de sel', icon: Gem, color: '#e7e5cd', text: 'Les cristaux clairs peuvent apparaître au sol quand une saumure se concentre.' },
   { kind: 'charcoal', title: 'Charbon de bois', icon: Flame, color: '#93978a', text: 'Le bois exposé au feu assez longtemps peut se transformer en charbon.' },
   { kind: 'clay', title: 'Argile', icon: CircleDot, color: '#ca906d', text: 'Le dépôt ocre contient des minéraux argileux. Touchez-le pour en voir la masse et la composition.' },
   { kind: 'mineral', title: 'Roche ferrugineuse', icon: Mountain, color: '#cf926c', text: 'Une roche sombre veinée d’ocre contient des minéraux riches en fer.' },
   { kind: 'pool', title: 'Bassin côtier', icon: Droplets, color: '#bbd7d0', text: 'Touchez la cuvette pour mesurer son eau et son sel. Une source créée dans le bassin dilue la saumure. Quand le bassin déborde, du sel peut être emporté.' },
-] as const satisfies readonly { kind: MaterialKind | 'pool'; title: string; icon: LucideIcon; color: string; text: string }[]
+] as const satisfies readonly { kind: MaterialKind | 'pool' | 'basket' | 'barkGuard'; title: string; icon: LucideIcon; color: string; text: string }[]
 
-function MaterialSwatch({ kind }: { kind: MaterialKind | 'pool' }) {
+function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
@@ -78,9 +85,28 @@ function MaterialSwatch({ kind }: { kind: MaterialKind | 'pool' }) {
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
     if (kind === 'pool') paintBrinePool(ctx, { x: 0, y: 0, waterKg: 1 })
+    else if (kind === 'basket' || kind === 'barkGuard') paintMaterial(ctx, { x: 0, y: 0, first: kind === 'basket' ? 'fiber' : 'branch', tool: kind, wet: false })
     else paintMaterial(ctx, { x: 0, y: 0, first: kind, wet: false })
   }, [kind])
   return <canvas aria-hidden="true" ref={ref} width={52} height={40} style={{width:26,height:20}} />
+}
+
+function SpeciesSwatch({ species }: { species: AnimalSpecies | TreeSpecies }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, 64, 48)
+    if (isAnimalSpecies(species)) {
+      ctx.setTransform(1.7, 0, 0, 1.7, 32, 43)
+      paintAnimalSwatch(ctx, species)
+    } else {
+      ctx.setTransform(.45, 0, 0, .45, 32, 45)
+      paintTreeSwatch(ctx, species)
+    }
+  }, [species])
+  return <canvas aria-hidden="true" ref={ref} width={64} height={48} style={{width:32,height:24}} />
 }
 
 interface SignalKey {
@@ -138,6 +164,11 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
             ))}
           </ul> : tab === 'materials' ? <ul className="legend-rows legend-materials">
             {mapMaterials.map(({title,kind}) => <li key={kind}><MaterialSwatch kind={kind} />{title}</li>)}
+          </ul> : tab === 'entities' ? <ul className="legend-rows legend-species" tabIndex={0} aria-label="Silhouettes de la carte">
+            {animalSpecies.map(species => <li key={species}><SpeciesSwatch species={species} />{fauna[species].label}</li>)}
+            {treeSpeciesKinds.map(species => <li key={species}><SpeciesSwatch species={species} />{treeSpeciesNames[species]}</li>)}
+            {mapEntities.filter(entry => entry.title !== 'Proie' && entry.title !== 'Prédateur').map(({ title, color, icon: Icon }) =>
+              <li key={title}><Icon size={15} style={{color}} aria-hidden="true" />{title}</li>)}
           </ul> : <ul className="legend-rows">
             {tab === 'terrain'
               ? mapBiomes.map(([title, color]) => (
@@ -146,7 +177,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                     <span>{title}</span>
                   </li>
                 ))
-              : (tab === 'water' ? mapWaters : mapEntities).map(({ title, color, icon: Icon }) => (
+              : mapWaters.map(({ title, color, icon: Icon }) => (
                   <li key={title}>
                     <Icon size={15} style={{ color }} aria-hidden="true" />
                     <span>{title}</span>
@@ -157,7 +188,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
             Entrer dans une rivière ou un haut-fond mouille le corps. Dans la fiche d’un humain, suivez son humidité après sa sortie de l’eau.
           </p>}
           {tab === 'entities' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
-            Inspectez une silhouette pour consulter sa famille. Le filtre Naissances du journal de l’île permet de retrouver les enfants et les petits.
+            Touchez une silhouette avec Inspecter. Le calque Relief montre les arbres. Les humains apprennent à reconnaître les proies et les prédateurs par groupe, et peuvent craindre un renard après une morsure de loup.
           </p>}
           {tab === 'materials' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
             Avec Inspecter, touchez un objet au sol. Deux formes superposées représentent un assemblage. Ces objets apparaissent avec le calque Habitants et ressources.

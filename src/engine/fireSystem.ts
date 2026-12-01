@@ -4,7 +4,8 @@ import { isBurned, markBurned } from './burnScars'
 import { climateOf } from './climate'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
-import { releaseTreeStress } from './forest'
+import { releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
+import { depositMaterial } from './materials'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
 
@@ -15,7 +16,19 @@ const fuelPerSecond = 0.1
 const offsets = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const
 
 function charGround(world: World, cell: number): void {
-  if (markBurned(world, cell)) releaseTreeStress(world, cell)
+  if (isBurned(world, cell)) return
+  const roots = rootedTreesAt(world, cell)
+  // Heat at the root may bring down part of the attached wood; the resulting object
+  // follows the same wetness and charring rules as every branch already on the ground.
+  for (const tree of roots) {
+    const source = treeBranchSource(world, tree.id)
+    if (source && source.availableKg >= 0.04) depositMaterial(world, 'branch', tree, Math.min(1.2, source.availableKg / 4), tree.id)
+  }
+  if (!markBurned(world, cell)) return
+  if (roots.length) {
+    stopTreeGrowth(world, cell)
+    releaseTreeStress(world, cell)
+  }
 }
 
 const cellOf = (world: World, point: Position) => Math.floor(point.y) * world.width + Math.floor(point.x)
@@ -27,7 +40,11 @@ function fuelAt(world: World, cell: number, hasBush: boolean): number {
   if (!tile || !dryLand(tile)) return 0
   if (!isBurned(world, cell)) {
     if (tile.biome === 'forest') return 1
-    if (tile.biome === 'grass') return hasBush ? 0.8 : 0.65
+    if (tile.biome === 'grass') {
+      const treeStock = world.plantedTrees?.length || world.forestRecruits?.length || world.nativePines?.length
+        ? rootedTreesAt(world, cell).reduce((fuel, tree) => Math.max(fuel, Math.min(1, tree.height / 7)), 0) : 0
+      return Math.max(hasBush ? 0.8 : 0.65, treeStock)
+    }
   }
   // A planted shrub supplies its own fuel, including on an old scar.
   return hasBush ? 0.35 : 0

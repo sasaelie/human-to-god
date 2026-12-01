@@ -2,7 +2,9 @@ import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '.
 import { PHYSIOLOGY, WILDLIFE } from './constants'
 import { nextSerial } from './entityIds'
 import { individualLabel } from './family'
-import { isBurned } from './fireSystem'
+import { animalSpecies, isPredatorSpecies } from '../types/simulation'
+import { takeForage } from './forage'
+import { fauna, habitatArea, inAnimalHabitat } from './fauna'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
 import { traversableFraction } from './terrainMovement'
@@ -11,19 +13,26 @@ import { hasReachedAge, remainingSeconds } from './time'
 const lifeHistory = {
   rabbit: { maturity: 0.5, lifespan: 6, cooldown: 55, habitatPerAnimal: 14, maxPopulation: 32, signalRange: 7 },
   deer: { maturity: 1.5, lifespan: 16, cooldown: 90, habitatPerAnimal: 35, maxPopulation: 18, signalRange: 9 },
+  ibex: { maturity: 2, lifespan: 16, cooldown: 95, habitatPerAnimal: 12, maxPopulation: 14, signalRange: 9 },
+  beaver: { maturity: 2, lifespan: 14, cooldown: 85, habitatPerAnimal: 5, maxPopulation: 12, signalRange: 6 },
+  fox: { maturity: 1, lifespan: 9, cooldown: 85, habitatPerAnimal: 75, maxPopulation: 8, signalRange: 7 },
   wolf: { maturity: 2, lifespan: 12, cooldown: 110, habitatPerAnimal: 90, maxPopulation: 8, signalRange: 11 },
 } as const
 const breedingCost = 0.75
 const pairRange = 2.8
 type Species = Animal['species']
-type Wolf = Extract<Animal, { kind: 'predator' }>
+type Predator = Extract<Animal, { kind: 'predator' }>
 
-export const WOLF_FEEDING = {
+export const PREDATOR_FEEDING = {
   initialHunger: 60, huntThreshold: 55, hungerPerSecond: 0.44, extraChaseHungerPerSecond: 0.12,
-  mealRelief: { rabbit: 35, deer: 75, human: 75 },
+  mealRelief: { rabbit: 35, deer: 75, ibex: 65, beaver: 45, human: 75 },
 } as const
-export function wolfHunger(wolf: Wolf): number { return wolf.hunger ?? WOLF_FEEDING.initialHunger }
-export function wolfSeeksFood(wolf: Wolf): boolean { return wolfHunger(wolf) >= WOLF_FEEDING.huntThreshold }
+export function predatorHunger(animal: Predator): number { return animal.hunger ?? PREDATOR_FEEDING.initialHunger }
+export function predatorSeeksFood(animal: Predator): boolean { return predatorHunger(animal) >= PREDATOR_FEEDING.huntThreshold }
+
+export const wolfHunger = predatorHunger
+export const wolfSeeksFood = predatorSeeksFood
+export const WOLF_FEEDING = PREDATOR_FEEDING
 
 export function maturityAge(species: Species): number {
   return lifeHistory[species].maturity
@@ -43,11 +52,14 @@ export function crossesLand(world: World, from: Position, to: Position, island: 
 
 export function closestVisible(
   world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
-  radius: number, removed?: ReadonlySet<Animal | Human>,
+  radius: number, removed?: ReadonlySet<Animal | Human>, people?: readonly Human[],
 ): Animal | Human | undefined {
   let closest: Animal | Human | undefined
   let bestDistance = radius * radius
-  for (const candidate of candidates) {
+  const size = candidates.length, total = size + (people?.length ?? 0)
+  for (let i = 0; i < total; i++) {
+    // Humans follow fauna in the historical search order, including at exactly equal distances.
+    const candidate = i < size ? candidates[i] : people![i - size]
     if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
     const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
     if (distance > bestDistance || !crossesLand(world, origin, candidate, island)) continue
@@ -68,7 +80,7 @@ export function advanceAnimalLife(world: World, seconds: number): void {
       continue
     }
     if (animal.reproductionCooldown) animal.reproductionCooldown = remainingSeconds(animal.reproductionCooldown, seconds)
-    if (animal.kind === 'predator') animal.hunger = Math.min(100, wolfHunger(animal) + WOLF_FEEDING.hungerPerSecond * seconds)
+    if (animal.kind === 'predator') animal.hunger = Math.min(100, predatorHunger(animal) + PREDATOR_FEEDING.hungerPerSecond * seconds)
     if (animal.signal && animal.signal.until <= world.elapsedSeconds) delete animal.signal
     world.animals[living++] = animal
   }
@@ -94,7 +106,7 @@ export function callConspecifics(
   let listeners = 0
   for (const peer of peers) {
     if (peer === caller || peer.species !== caller.species || peer.signal || removed.has(peer)) continue
-    if (peer.kind === 'predator' && !wolfSeeksFood(peer)) continue
+    if (peer.kind === 'predator' && !predatorSeeksFood(peer)) continue
     if (Math.hypot(peer.x - caller.x, peer.y - caller.y) > range || !crossesLand(world, caller, peer, island)) continue
     peer.signal = { kind, fromId: caller.id, x: sighting.x, y: sighting.y, until: world.elapsedSeconds + 4 }
     const sender = individualLabel(caller)
@@ -112,37 +124,11 @@ export function callConspecifics(
   emit?.({ kind: 'transmission', from: { x: caller.x, y: caller.y }, to: { x: firstListener.x, y: firstListener.y } })
 }
 
-interface HabitatCache {
-  tiles: World['tiles']
-  hydrologyVersion?: number
-  burnRevision?: number
-  byIsland: Record<IslandId, number>
-}
-const habitats = new WeakMap<World, HabitatCache>()
-
 export function graze(world: World, animal: Animal, seconds: number): void {
   const reserve = animal.breedingReserve ?? 1
-  if (reserve >= 1) return
-  const cell = Math.floor(animal.y) * world.width + Math.floor(animal.x)
-  const tile = world.tiles[cell]
-  if ((tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell)) {
-    animal.breedingReserve = Math.min(1, reserve + 0.015 * seconds)
-  }
-}
-
-function grazableLand(world: World): Record<IslandId, number> {
-  const previous = habitats.get(world)
-  if (previous?.tiles === world.tiles && previous.hydrologyVersion === world.hydrologyVersion &&
-      previous.burnRevision === world.burnRevision) return previous.byIsland
-  const byIsland = { main: 0, northwest: 0, southeast: 0 }
-  for (let i = 0; i < world.tiles.length; i++) {
-    const tile = world.tiles[i]
-    if (tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, i)) {
-      byIsland[tile.island]++
-    }
-  }
-  habitats.set(world, { tiles: world.tiles, hydrologyVersion: world.hydrologyVersion, burnRevision: world.burnRevision, byIsland })
-  return byIsland
+  if (reserve >= 1 || !inAnimalHabitat(world, animal.species, animal.x, animal.y)) return
+  const taken = takeForage(world, animal, Math.min(1 - reserve, 0.015 * seconds))
+  if (taken > 0) animal.breedingReserve = Math.min(1, reserve + taken)
 }
 
 function related(first: Animal, second: Animal): boolean {
@@ -165,8 +151,9 @@ function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | '
 
 function capacityFor(world: World, island: IslandId, species: Species, count: Record<Species, number>) {
   const limits = lifeHistory[species]
-  const habitat = 2 + Math.floor(grazableLand(world)[island] / limits.habitatPerAnimal)
-  const prey = species === 'wolf' ? 2 + Math.floor((count.rabbit + count.deer) / 2) : Infinity
+  const habitat = 2 + Math.floor(habitatArea(world, species, island) / limits.habitatPerAnimal)
+  const prey = species === 'fox' ? 2 + Math.floor(count.rabbit / 2) : species === 'wolf'
+    ? 2 + Math.floor((count.rabbit + count.deer + count.ibex + count.beaver) / 2) : Infinity
   return { habitat, prey, total: Math.min(limits.maxPopulation, habitat, prey) }
 }
 
@@ -201,7 +188,7 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
     state.reasons.push('Cet animal doit se trouver sur la terre ferme.')
     return state
   }
-  const count = { rabbit: 0, deer: 0, wolf: 0 }
+  const count = { rabbit: 0, deer: 0, wolf: 0, ibex: 0, beaver: 0, fox: 0 }
   const peers: Animal[] = []
   for (const other of world.animals) {
     if (islandAt(world, other) !== island) continue
@@ -212,17 +199,23 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
   state.population = count[animal.species]
   state.capacity = capacity.total
   if (state.population >= state.capacity) {
-    if (capacity.prey === capacity.total) state.reasons.push('Les proies de cette île ne suffisent pas à nourrir un louveteau de plus.')
-    else if (capacity.habitat === capacity.total) state.reasons.push('La surface de prairie et de forêt disponible limite les naissances.')
+    if (capacity.prey === capacity.total) state.reasons.push(animal.species === 'fox'
+      ? 'Les lapins de cette île ne suffisent pas à nourrir un renardeau de plus.' : 'Les proies de cette île ne suffisent pas à nourrir un louveteau de plus.')
+    else if (capacity.habitat === capacity.total) state.reasons.push(animal.species === 'ibex' || animal.species === 'beaver'
+      ? `La surface de cet habitat limite les naissances (${fauna[animal.species].habitat.toLocaleLowerCase('fr-FR')}).` :
+        'La surface de prairie et de forêt disponible limite les naissances.')
     else state.reasons.push('La population de cette espèce a atteint sa limite sur cette île.')
   }
-  const targets = world.animals.filter(other => other.kind !== animal.kind)
+  const targets = world.animals.filter(other => animal.species === 'fox' ? other.species === 'rabbit' :
+    other.kind !== animal.kind && (other.species !== 'fox' || animal.species === 'rabbit'))
   const radius = animal.kind === 'predator' ? WILDLIFE.wolfSight : WILDLIFE.preySight
   const obstacle = (candidate: Animal): string | undefined => {
     const barrier = personalBarrier(candidate)
     if (barrier) return barrierText[barrier]
-    if (candidate.kind === 'predator' && !wolfSeeksFood(candidate)) return
-    if (closestVisible(world, candidate, island, targets, radius) || closestVisible(world, candidate, island, world.humans, radius)) {
+    if ((candidate.species === 'beaver' || candidate.species === 'ibex') && !inAnimalHabitat(world, candidate.species, candidate.x, candidate.y)) return 'se trouve hors de son habitat de reproduction.'
+    if (candidate.species === 'fox' && closestVisible(world, candidate, island, world.humans, WILDLIFE.preySight)) return 'évite un humain à proximité.'
+    if (candidate.kind === 'predator' && !predatorSeeksFood(candidate)) return
+    if (closestVisible(world, candidate, island, targets, radius) || (candidate.species !== 'fox' && closestVisible(world, candidate, island, world.humans, radius))) {
       return candidate.kind === 'predator' ? 'a une cible de chasse en vue.' : 'a une menace en vue.'
     }
   }
@@ -255,7 +248,7 @@ function giveBirth(world: World, first: Animal, second: Animal, at: number): voi
     id: `animal-${serial}`, x: first.x, y: first.y, age: 0, parentIds: parents,
     generation: 1 + Math.max(first.generation ?? 1, second.generation ?? 1), breedingReserve: 0,
   }
-  const child: Animal = first.species === 'wolf' ? { ...birth, kind: 'predator', species: 'wolf' }
+  const child: Animal = isPredatorSpecies(first.species) ? { ...birth, kind: 'predator', species: first.species }
     : { ...birth, kind: 'prey', species: first.species }
   world.animals.push(child)
   world.nextAnimalId = serial + 1
@@ -282,16 +275,19 @@ export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>, at = 
     if (!island) continue
     let population = islands.get(island)
     if (!population) {
-      population = { count: { rabbit: 0, deer: 0, wolf: 0 }, eligible: { rabbit: [], deer: [], wolf: [] } }
+      population = { count: { rabbit: 0, deer: 0, wolf: 0, ibex: 0, beaver: 0, fox: 0 },
+        eligible: { rabbit: [], deer: [], wolf: [], ibex: [], beaver: [], fox: [] } }
       islands.set(island, population)
     }
     const species = animal.species
     population.count[species]++
     if (population.count[species] < lifeHistory[species].maxPopulation && !disturbed.has(animal) &&
-        !personalBarrier(animal)) population.eligible[species].push(animal)
+        !personalBarrier(animal) && (!(species === 'beaver' || species === 'ibex') || inAnimalHabitat(world, species, animal.x, animal.y))) {
+      population.eligible[species].push(animal)
+    }
   }
   for (const [island, { count, eligible }] of islands) {
-    for (const species of ['rabbit', 'deer', 'wolf'] as const) {
+    for (const species of animalSpecies) {
       const adults = eligible[species], limits = lifeHistory[species]
       if (adults.length < 2 || count[species] >= limits.maxPopulation) continue
       const capacity = capacityFor(world, island, species, count).total

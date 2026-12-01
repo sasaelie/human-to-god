@@ -1,7 +1,10 @@
-import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../../types/simulation'
+import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze,
-  islandAt, maturityAge, WOLF_FEEDING, wolfHunger, wolfSeeksFood } from '../animalSociety'
+  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
 import { PHYSIOLOGY, WILDLIFE } from '../constants'
+import { wildlifeNeighbors } from './wildlifeNeighbors'
+import { pruneForage } from '../forage'
+import { inAnimalHabitat } from '../fauna'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
 import { interceptBite } from '../toolSystem'
@@ -54,94 +57,125 @@ function move(
   }
 }
 
+/** Once per wander interval, look for a reachable patch on this bank or slope. */
+function headingHome(world: World, animal: Animal, island: IslandId, fallback: number): number {
+  const col = Math.floor(animal.x), row = Math.floor(animal.y)
+  let closest = 8 * 8, heading = fallback
+  for (let y = Math.max(0, row - 8); y <= Math.min(row + 8, world.height - 1); y++) {
+    for (let x = Math.max(0, col - 8); x <= Math.min(col + 8, world.width - 1); x++) {
+      const dx = x + 0.5 - animal.x, dy = y + 0.5 - animal.y
+      const square = dx * dx + dy * dy
+      if (square >= closest || !inAnimalHabitat(world, animal.species, x, y) ||
+          !crossesLand(world, animal, { x: x + 0.5, y: y + 0.5 }, island)) continue
+      closest = square
+      heading = Math.atan2(dy, dx)
+    }
+  }
+  return heading
+}
+
 function withinReach(world: World, from: Position, to: Position, island: IslandId): boolean {
   return Math.hypot(to.x - from.x, to.y - from.y) <= WILDLIFE.contactRange &&
     crossesLand(world, from, to, island)
 }
 
-function feedWolf(wolf: Extract<Animal, { kind: 'predator' }>, meal: 'rabbit' | 'deer' | 'human'): void {
+function feedPredator(predator: Extract<Animal, { kind: 'predator' }>, meal: PreySpecies | 'human'): void {
   // Only an actual catch supplies food. Carcasses stay in the world with skin and bones.
-  wolf.hunger = Math.max(0, wolfHunger(wolf) - WOLF_FEEDING.mealRelief[meal])
-  wolf.breedingReserve = Math.min(1, (wolf.breedingReserve ?? 1) + 0.75)
-  delete wolf.signal
+  predator.hunger = Math.max(0, predatorHunger(predator) - (predator.species === 'fox' ? 65 : PREDATOR_FEEDING.mealRelief[meal]))
+  predator.breedingReserve = Math.min(1, (predator.breedingReserve ?? 1) + 0.75)
+  delete predator.signal
 }
 
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
 export function updateWildlife(world: World, dt: number, random: Random, emit?: WorldEventSink): WildlifeBite[] {
   const bites: WildlifeBite[] = []
   if (!world.animals.length || !Number.isFinite(dt) || dt <= 0) return bites
+  if (world.foragePatches?.length && Math.floor((world.elapsedSeconds + 1e-8) / 60) !== Math.floor((world.elapsedSeconds + dt + 1e-8) / 60)) {
+    pruneForage(world)
+  }
   advanceAnimalLife(world, dt)
   const disturbed = breedingDue(world, dt) ? new Set<Animal>() : undefined
   const captured = new Set<Animal | Human>()
-  const wolves = world.animals.filter(animal => animal.kind === 'predator')
+  const predators = world.animals.filter(animal => animal.kind === 'predator')
   const prey = world.animals.filter(animal => animal.kind === 'prey')
-  const quarry = [...prey, ...world.humans]
-  const threats = [...wolves, ...world.humans]
+  const neighbors = wildlifeNeighbors(world)
+  const foxesPresent = predators.some(predator => predator.species === 'fox')
+  const largeThreats = foxesPresent ? predators.filter(entity => entity.species === 'wolf') : predators
+  const rabbits = foxesPresent ? prey.filter(animal => animal.species === 'rabbit') : []
 
-  for (const wolf of wolves) {
-    const island = islandAt(world, wolf)
+  for (const predator of predators) {
+    const island = islandAt(world, predator)
     if (!island) continue
-    const motion = prepareMotion(wolf, dt, random)
+    const motion = prepareMotion(predator, dt, random)
     // When adulthood begins inside a step, only the time after the birthday can be
     // spent hunting. At the exact end of a step the first pursuit starts on the next one.
-    const maturity = maturityAge('wolf')
-    const ageAtStart = (wolf.age ?? maturity) - dt * PHYSIOLOGY.yearsPerSecond
+    const maturity = maturityAge(predator.species)
+    const ageAtStart = (predator.age ?? maturity) - dt * PHYSIOLOGY.yearsPerSecond
     const juvenileSeconds = Math.max(0, (maturity - ageAtStart) / PHYSIOLOGY.yearsPerSecond)
     const adultSeconds = remainingSeconds(dt, juvenileSeconds)
     if (!adultSeconds) {
-      const parent = wolves.find(other => wolf.parentIds?.includes(other.id) &&
-        Math.hypot(wolf.x - other.x, wolf.y - other.y) < WILDLIFE.wolfSight && crossesLand(world, wolf, other, island))
+      const parent = predators.find(other => predator.parentIds?.includes(other.id) &&
+        Math.hypot(predator.x - other.x, predator.y - other.y) < WILDLIFE.wolfSight && crossesLand(world, predator, other, island))
       if (parent) {
-        const distance = Math.hypot(parent.x - wolf.x, parent.y - wolf.y)
-        if (distance > 1) move(world, wolf, island, motion, Math.atan2(parent.y - wolf.y, parent.x - wolf.x),
+        const distance = Math.hypot(parent.x - predator.x, parent.y - predator.y)
+        if (distance > 1) move(world, predator, island, motion, Math.atan2(parent.y - predator.y, parent.x - predator.x),
           Math.min(distance - 1, dt * WILDLIFE.chaseSpeed * 0.75))
       } else {
-        move(world, wolf, island, motion, wanderHeading(motion, random), dt * WILDLIFE.patrolSpeed)
+        move(world, predator, island, motion, wanderHeading(motion, random), dt * WILDLIFE.patrolSpeed)
       }
       continue
     }
-    const seeking = wolfSeeksFood(wolf)
-    const target = seeking ? closestVisible(world, wolf, island, quarry, WILDLIFE.wolfSight, captured) : undefined
+    const people = neighbors?.at(predator) ?? world.humans
+    const fox = predator.species === 'fox'
+    const human = fox ? closestVisible(world, predator, island, people, WILDLIFE.preySight) : undefined
+    if (human) {
+      disturbed?.add(predator)
+      const dx = predator.x - human.x, dy = predator.y - human.y
+      move(world, predator, island, motion, dx || dy ? Math.atan2(dy, dx) : motion.heading, adultSeconds * WILDLIFE.preyFleeSpeed)
+      continue
+    }
+    const seeking = predatorSeeksFood(predator)
+    const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, captured, fox ? undefined : people) : undefined
     if (!target) {
-      if (seeking && wolf.signal?.kind === 'hunt') {
-        const dx = wolf.signal.x - wolf.x, dy = wolf.signal.y - wolf.y
-        move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
+      if (seeking && predator.signal?.kind === 'hunt') {
+        const dx = predator.signal.x - predator.x, dy = predator.signal.y - predator.y
+        move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
         continue
       }
-      move(world, wolf, island, motion, wanderHeading(motion, random), adultSeconds * WILDLIFE.patrolSpeed)
+      move(world, predator, island, motion, wanderHeading(motion, random), adultSeconds * WILDLIFE.patrolSpeed)
       continue
     }
-    disturbed?.add(wolf)
-    callConspecifics(world, wolf, island, target, wolves, captured, emit)
-    const dx = target.x - wolf.x
-    const dy = target.y - wolf.y
-    if (!withinReach(world, wolf, target, island)) {
-      move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
-      wolf.hunger = Math.min(100, wolfHunger(wolf) + WOLF_FEEDING.extraChaseHungerPerSecond * adultSeconds)
+    disturbed?.add(predator)
+    callConspecifics(world, predator, island, target, predators, captured, emit)
+    const dx = target.x - predator.x
+    const dy = target.y - predator.y
+    if (!withinReach(world, predator, target, island)) {
+      move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
+      predator.hunger = Math.min(100, predatorHunger(predator) + PREDATOR_FEEDING.extraChaseHungerPerSecond * adultSeconds)
     }
-    if (motion.biteCooldown > 0 || !withinReach(world, wolf, target, island)) continue
+    if (motion.biteCooldown > 0 || !withinReach(world, predator, target, island)) continue
     motion.biteCooldown = WILDLIFE.biteCooldown
     if (target.kind === 'human') {
       // Strength can withstand a lunge. A landed bite always carries the same force.
       if (random() >= 1 - WILDLIFE.maxDodgeChance * target.dna.strength) continue
       const equippedHide = target.hide
-      if (interceptBite(world, target)) {
-        const bite: WildlifeBite = { predatorId: wolf.id, humanId: target.id, damage: 0, intercepted: true }
+      if (interceptBite(world, target, predator.species)) {
+        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
         if (equippedHide && !target.hide) bite.hideIntercepted = true
         bites.push(bite)
         continue
       }
       const damage = Math.min(target.health, WILDLIFE.biteDamage)
       target.health -= damage
-      const bite: WildlifeBite = { predatorId: wolf.id, humanId: target.id, damage }
+      const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage }
       if (target.health === 0) {
         bite.fatal = true
-        feedWolf(wolf, 'human')
+        feedPredator(predator, 'human')
       }
       bites.push(bite)
     } else if (target.kind === 'prey') {
       captured.add(target)
-      feedWolf(wolf, target.species)
+      feedPredator(predator, target.species)
     }
   }
 
@@ -150,7 +184,8 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     const island = islandAt(world, animal)
     if (!island) continue
     const motion = prepareMotion(animal, dt, random)
-    const threat = closestVisible(world, animal, island, threats, WILDLIFE.preySight)
+    const threat = closestVisible(world, animal, island, animal.species === 'rabbit' ? predators : largeThreats, WILDLIFE.preySight,
+      undefined, neighbors?.at(animal) ?? world.humans)
     if (threat) {
       disturbed?.add(animal)
       callConspecifics(world, animal, island, threat, prey, captured, emit)
@@ -160,10 +195,20 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       const dx = animal.x - danger.x
       const dy = animal.y - danger.y
       const heading = dx === 0 && dy === 0 ? motion.heading : Math.atan2(dy, dx)
-      move(world, animal, island, motion, heading, dt * WILDLIFE.preyFleeSpeed)
+      const onRock = animal.species === 'ibex' && world.tiles[Math.floor(animal.y) * world.width + Math.floor(animal.x)].biome === 'rock'
+      move(world, animal, island, motion, heading, dt * WILDLIFE.preyFleeSpeed * (onRock ? 1.35 : 1))
     } else {
       graze(world, animal, dt)
-      const heading = wanderHeading(motion, random)
+      const newHeading = motion.wanderRemaining <= 0
+      let heading = wanderHeading(motion, random)
+      const specialist = animal.species === 'ibex' || animal.species === 'beaver'
+      const home = specialist && inAnimalHabitat(world, animal.species, animal.x, animal.y)
+      if (specialist && !home && newHeading) {
+        heading = headingHome(world, animal, island, heading)
+        motion.heading = heading
+      }
+      if (home && !inAnimalHabitat(world, animal.species, animal.x + Math.cos(heading) * dt * WILDLIFE.grazeSpeed,
+        animal.y + Math.sin(heading) * dt * WILDLIFE.grazeSpeed)) continue
       // A grazing animal pauses at each patch before drifting to the next one.
       if (motion.wanderRemaining < 1.5) move(world, animal, island, motion, heading, dt * WILDLIFE.grazeSpeed)
     }
