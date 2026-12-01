@@ -127,7 +127,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         const human = world.humans.find(person => person.id === selectedId && person.health > 0)
         if (human) drawSelection(ctx, human, view.scale)
       }
-      if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities, motionPreference.matches)) schedule()
+      if (effects.draw(ctx, world, view.scale, now, showSignals && layers.entities, motionPreference.matches, layers.entities)) schedule()
       if (canvas.hasAttribute('data-revelation') && !effects.hasRevelation) {
         canvas.removeAttribute('data-revelation')
         labelsVisible = undefined

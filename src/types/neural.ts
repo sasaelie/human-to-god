@@ -1,0 +1,30 @@
+import type { KnowledgeKind, PracticalKind, WaterKind } from './simulation'
+
+export type NeuralKind = KnowledgeKind | WaterKind | PracticalKind
+
+/** Observable body and surroundings at the start of an interaction; time is in simulation seconds. */
+export interface NeuralContext {
+  time: number
+  hunger: number
+  energy: number
+  thirst: number
+  wetness?: number
+  temperature?: number
+  canopyCover?: number
+}
+
+export interface NeuralEpisode {
+  context: NeuralContext
+  kind: NeuralKind
+  reward: number
+}
+
+/** Arrays are ordinary finite numbers so game saves and offline replays need no model runtime. */
+export interface NeuralMemory {
+  version: 1
+  recent: NeuralEpisode[]
+  retained: NeuralEpisode[]
+  learned: number
+  inputWeights: number[]
+  outputWeights: number[]
+}

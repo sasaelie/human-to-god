@@ -35,7 +35,7 @@ function entityCounts(world: World) {
   }
 }
 
-type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number } |
+type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number; at: number } |
   { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
 type ObservationTarget = { kind: 'person' | 'nature'; id: string } | { kind: 'stats' }
 
@@ -97,7 +97,7 @@ function Game({ simulation, restored, game }: GameProps) {
       if (human) {
         setObservation({
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
-          canopyCover: canopyCoverAt(world, human.x, human.y),
+          canopyCover: canopyCoverAt(world, human.x, human.y), at: world.elapsedSeconds,
         })
       } else {
         closeObservation()
@@ -372,6 +372,7 @@ function Game({ simulation, restored, game }: GameProps) {
           key={observation.human.id}
           human={observation.human}
           canopyCover={observation.canopyCover}
+          at={observation.at}
           family={observation.family}
           onInspect={inspectIndividual}
           onClose={closeObservation}

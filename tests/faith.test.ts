@@ -6,6 +6,7 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { MapEffects } from '../src/renderer/mapEffects'
+import { drawRevelationHalo, humanUnit } from '../src/renderer/entityIllustration'
 import type { WorldEvent } from '../src/types/simulation'
 
 function community() {
@@ -106,6 +107,8 @@ test('le halo divin reste visible pendant 1,5 s en pause, même quand les signau
   engine.subscribeEvents(event => effects.add(event, 100))
   assert.ok(engine.usePower({ power: 'teach', humanId: witness.id, kind: 'prey' }).ok)
   for (let i = 0; i < 70; i++) effects.add({ kind: 'discovery', from: witness }, 100)
+  assert.ok(effects.draw(ctx, world, 2, 100, false, false, false))
+  assert.equal(strokes.length, 0, 'masquer les habitants masque aussi leur éclat initial')
   for (const now of [100, 800, 1599]) {
     strokes.length = 0
     assert.ok(effects.draw(ctx, world, 2, now, false))
@@ -116,6 +119,38 @@ test('le halo divin reste visible pendant 1,5 s en pause, même quand les signau
   assert.equal(effects.draw(ctx, world, 2, 1600, false), false)
   assert.deepEqual(strokes, [])
   assert.equal(world.elapsedSeconds, 0)
+})
+
+test('le halo permanent suit chaque destinataire direct vivant après reprise, sans halo pour un témoignage', () => {
+  const { world, witness, neighbour, distant, engine } = community()
+  engine.setSpeed(0)
+  for (const person of [witness, distant]) {
+    assert.ok(engine.usePower({ power: 'teach', humanId: person.id, kind: 'rest' }).ok)
+  }
+  neighbour.belief = { source: 'testimony', confidence: 0.56, fromId: witness.id, fromName: witness.name }
+  const restored = structuredClone(world)
+  restored.elapsedSeconds += 100
+  const centres: { x: number; y: number }[] = []
+  const strokes: string[] = []
+  const ctx: Parameters<typeof drawRevelationHalo>[0] = {
+    lineWidth: 0, strokeStyle: '',
+    beginPath() {},
+    ellipse(x, y) { centres.push({ x, y }) },
+    stroke() { strokes.push(String(this.strokeStyle)) },
+  }
+  const draw = () => {
+    centres.length = strokes.length = 0
+    for (const person of restored.humans) drawRevelationHalo(ctx, person, humanUnit(person, 2), 2)
+    return centres.map(point => point.x)
+  }
+  assert.deepEqual(draw(), [witness.x, distant.x])
+  assert.equal(strokes.filter(colour => colour === '#fbbf49').length, 2)
+  const firstY = centres[0].y
+  restored.humans[0].x += 7
+  restored.humans[0].y += 4
+  restored.humans[2].health = 0
+  assert.deepEqual(draw(), [witness.x + 7])
+  assert.ok(Math.abs(centres[0].y - firstY - 4) < 1e-8)
 })
 
 test('ni le savoir ordinaire ni la parenté ne suffisent à faire apparaître une croyance', () => {

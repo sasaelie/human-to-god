@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
+import { MEDIUM_MEMORY_SECONDS, neuralMemoryCounts, SHORT_MEMORY_SECONDS } from '../engine/brain/neuralMemory'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { FamilyPanel } from './FamilyPanel'
@@ -230,6 +231,35 @@ function Places({ memories }: { memories: SpatialMemory[] }) {
   )
 }
 
+function MemoryPanel({ human, at }: { human: Human; at: number }) {
+  const memory = human.neuralMemory
+  const { short, medium, long } = neuralMemoryCounts(memory, at)
+  const latest = short ? memory?.recent.at(-1) : medium ? memory?.retained.at(-1) : undefined
+  const horizons = [
+    { name: 'Court terme', count: short, description: `Observations des ${SHORT_MEMORY_SECONDS} dernières secondes simulées.` },
+    { name: 'Moyen terme', count: medium, description: `Exemples retenus pendant au plus ${MEDIUM_MEMORY_SECONDS} secondes simulées.` },
+    { name: 'Long terme', count: long, description: 'Expériences ayant ajusté les connexions du réseau de neurones.' },
+  ]
+  return (
+    <div className="obs-memory">
+      <section>
+        <h3>Mémoire des expériences</h3>
+        <dl className="obs-memory-horizons">
+          {horizons.map(({ name, count, description }) => <div key={name}>
+            <dt>{name}</dt><dd><strong className="obs-number">{count}</strong><span>{description}</span></dd>
+          </div>)}
+        </dl>
+        {latest && <p className="obs-memory-example"><strong>Dernière observation disponible</strong>
+          {latest.kind === 'human' ? knowledgeTopics.human.name : teachingCatalog[latest.kind].name}
+          {' · '}{latest.reward > 0 ? 'effet favorable' : latest.reward < 0 ? 'effet défavorable' : 'effet neutre'}
+          {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
+        </p>}
+      </section>
+      <section><h3>Lieux mémorisés</h3><Places memories={human.spatialMemory} /></section>
+    </div>
+  )
+}
+
 function Journal({ logs }: { logs: string[] }) {
   if (!logs.length) return <p className="obs-empty"><Feather aria-hidden="true" size={25} />Aucune découverte consignée.</p>
   return <ol className="obs-journal">{logs.slice(-10).reverse().map((text, index) =>
@@ -242,13 +272,14 @@ type InspectorTab = (typeof tabs)[number]
 interface InspectorProps {
   human: Human
   canopyCover: number
+  at: number
   family: FamilyDetails
   onInspect(id: string): void
   onClose(): void
   onTeach(kinds: readonly TeachingKind[]): Pick<GodResult, 'ok' | 'message'>
 }
 
-function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTeach }: InspectorProps) {
+function InspectorContent({ human, canopyCover, at, family, onInspect, onClose, onTeach }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
   const [teaching, setTeaching] = useState(false)
@@ -375,7 +406,7 @@ function InspectorContent({ human, canopyCover, family, onInspect, onClose, onTe
                       <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
                       {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
                     </section>
-                  </> : tab === 'Mémoire' ? <Places memories={human.spatialMemory} /> : <Journal logs={human.logs} />
+                  </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} /> : <Journal logs={human.logs} />
               )}
             </section>
           ))}

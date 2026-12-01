@@ -1,4 +1,5 @@
 import type { Tile, World } from '../types/simulation'
+import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
 
 type Fields = Record<string, unknown>
 type Check = (value: unknown) => boolean
@@ -26,7 +27,7 @@ function positiveInteger(value: unknown): value is number {
   return finite(value) && Number.isSafeInteger(value) && value > 0
 }
 
-const nonNegative = (value: unknown) => finite(value) && value >= 0
+const nonNegative = (value: unknown): value is number => finite(value) && value >= 0
 const gauge = (value: unknown) => between(value, 0, 100)
 const uint32 = (value: unknown) => between(value, 0, 0xffffffff) && Number.isInteger(value)
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -48,10 +49,12 @@ function validParents(parents: unknown, childId: unknown): boolean {
     parents[0] !== parents[1] && !parents.includes(childId))
 }
 
-function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number): boolean {
+function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
   if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
+  if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds)) ||
+      !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
@@ -162,11 +165,11 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
 /** Validate data read back from IndexedDB before giving it to the engine or the renderer. */
 export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
   if (!record(value)) return false
-  const { width, height, tiles, maxGeneration, nextHumanId } = value
+  const { width, height, tiles, maxGeneration, nextHumanId, elapsedSeconds } = value
   if (!positiveInteger(width) || !positiveInteger(height) || !Array.isArray(tiles) ||
       tiles.length !== width * height) return false
   if (!validIslandHistory(value, tiles.length) || !optional(value.hydrologyVersion, positiveInteger)) return false
-  if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(value.elapsedSeconds)) return false
+  if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(elapsedSeconds)) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false
 
@@ -208,6 +211,6 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
     positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), 24))) return false
   return entities(value.humans, entry => {
     // Births use this counter directly. Parents may have died and left the island.
-    return text(entry.id) && human(entry, inside, maxGeneration) && validHumanSerial(entry.id, nextHumanId)
+    return text(entry.id) && human(entry, inside, maxGeneration, elapsedSeconds) && validHumanSerial(entry.id, nextHumanId)
   }) && entities(value.animals, entry => animal(entry, inside)) && entities(value.resources, resource)
 }

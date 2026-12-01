@@ -1,12 +1,14 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
+import { MEDIUM_MEMORY_SECONDS, predictNeuralValue } from '../src/engine/brain/neuralMemory'
 import { markBurned } from '../src/engine/burnScars'
 import { climateAt, climateOf, SEASON_SECONDS, type Climate } from '../src/engine/climate'
 import { canopyCoverAt } from '../src/engine/exposure'
 import { addSpring } from '../src/engine/hydrology'
 import { generateWorld } from '../src/engine/mapGenerator'
-import { learnFromRest } from '../src/engine/systems/interactionSystem'
+import { applyDecision, learnFromRest, senseContext } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 
 const coldSnow: Climate = { season: 'winter', weather: 'snow', temperature: -4, windKph: 32 }
@@ -25,6 +27,32 @@ function clearing() {
   Object.assign(world.humans[0], { x: 8.5, y: 4.5, energy: 30, activity: 'idle' })
   return world
 }
+
+test('un même humain apprend un effet du feuillage sur le repos à partir de gains physiques différents', () => {
+  const world = clearing()
+  const human = world.humans[0]
+  const brain = new NeuralLearningBrain()
+  // Two sites, one mature tree. Only the degree of exposure differs between trials.
+  const positionForTrial = (x: number) => {
+    Object.assign(human, { x, hunger: 20, thirst: 20, wetness: 70, energy: 30 })
+    return senseContext(world, human, coldSnow.temperature)
+  }
+  for (let trial = 0; trial < 32; trial++) {
+    const sensations = positionForTrial(trial % 2 === 0 ? 3.5 : 8.5)
+    applyDecision(world, human, { type: 'sleep' }, brain, draw, [], undefined, sensations)
+    updatePhysiology(world, 1, draw, coldSnow)
+    world.elapsedSeconds++
+    learnFromRest(world, human, brain)
+  }
+  // After the episodic traces expire, compare two previously untested positions.
+  world.elapsedSeconds += MEDIUM_MEMORY_SECONDS + 1
+  const nearCrown = positionForTrial(3.9)
+  const open = positionForTrial(9)
+  const underTree = predictNeuralValue(human.neuralMemory, nearCrown, 'rest')
+  const inOpen = predictNeuralValue(human.neuralMemory, open, 'rest')
+  assert.ok(underTree > inOpen, 'le modèle retient la différence entre les deux situations')
+  assert.equal(human.belief, undefined)
+})
 
 test('le vent évolue de manière reproductible et régler la pluie ne le change pas', () => {
   const world = clearing()

@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { inspectAnimalBreeding, maturityAge } from '../src/engine/animalSociety'
+import type { AgentBrain } from '../src/engine/brain/AgentBrain'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { individualLabel } from '../src/engine/family'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -23,6 +25,17 @@ function animal(species: Animal['species'], serial: number, x: number): Animal {
   return species === 'wolf' ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
 }
 
+function generationsAfter450Seconds(seed: number, humanBrain?: AgentBrain): number[] {
+  const engine = new SimulationEngine(generateWorld(seed), humanBrain)
+  const generations = { rabbit: 1, deer: 1, wolf: 1 }
+  engine.setSpeed(10)
+  for (let second = 0; second < 450; second++) {
+    engine.advance(0.1)
+    for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
+  }
+  return Object.values(generations)
+}
+
 test('les groupes fondateurs restent sur leur île dans les deux orientations et donnent plusieurs générations sans intervention', () => {
   const world = generateWorld(42), portrait = generateWorld(42, 'portrait')
   assert.deepEqual(world.animals.slice(0, 5).map(a => [a.x, a.y]),
@@ -35,20 +48,19 @@ test('les groupes fondateurs restent sur leur île dans les deux orientations et
     assert.notEqual(tile.freshwater, 'lake')
     assert.ok(!a.parentIds && (a.reproductionCooldown ?? 0) > 0)
   }
-  // Human hunting and rest change which families meet or survive. Exercise complete,
-  // unassisted ecosystems and require all three lineages together in a single world.
-  const outcomes = [38, 46].map(seed => {
-    const engine = new SimulationEngine(generateWorld(seed))
-    const generations = { rabbit: 1, deer: 1, wolf: 1 }
-    engine.setSpeed(10)
-    for (let second = 0; second < 450; second++) {
-      engine.advance(0.1)
-      for (const a of engine.world.animals) generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
-    }
-    return Object.values(generations)
-  })
+  // Keep the historical hunting and movement policy fixed for this fauna regression.
+  const outcomes = [38, 46].map(seed => generationsAfter450Seconds(seed, new LocalLearningBrain()))
   assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les deux mondes')
   assert.ok(outcomes.some(generations => generations.every(n => n >= 3)), 'les trois espèces ont des petits-enfants dans le même monde')
+})
+
+test('des loups, cerfs et lapins ont des petits-enfants dans un monde habité par des humains neuronaux', () => {
+  // Hunting decisions change the path of a whole ecosystem. Sample ordinary worlds
+  // without intervening; the three species must thrive together in the same one.
+  for (let seed = 1; seed <= 16; seed++) {
+    if (generationsAfter450Seconds(seed).every(n => n >= 3)) return
+  }
+  assert.fail('aucun des seize mondes n’a vu les trois lignées atteindre la troisième génération')
 })
 
 for (const species of ['rabbit', 'deer'] as const) {

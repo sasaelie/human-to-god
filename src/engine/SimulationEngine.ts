@@ -2,9 +2,9 @@ import type { DNA, KnowledgeKind, SimulationClock, SimulationSpeed, World, World
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
 import { waterKinds } from './brain/waterKnowledge'
-import { LocalLearningBrain } from './brain/LocalLearningBrain'
+import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
-import { applyDecision, learnFromBites, learnFromRest, perceive } from './systems/interactionSystem'
+import { applyDecision, learnFromBites, learnFromRest, perceive, senseContext } from './systems/interactionSystem'
 import { climateOf, updateSurfaceMoisture } from './climate'
 import { updateFire } from './fireSystem'
 import { updateForest } from './forest'
@@ -64,7 +64,7 @@ export class SimulationEngine {
 
   constructor(
     readonly world: World,
-    private readonly brain: AgentBrain = new LocalLearningBrain(),
+    private readonly brain: AgentBrain = new NeuralLearningBrain(),
     clock?: SimulationClock,
   ) {
     this.random = new SeededRandom(world.randomState)
@@ -103,16 +103,17 @@ export class SimulationEngine {
       updateForest(this.world, TICK_SECONDS, emit)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit)
-      learnFromBites(this.world, bites, this.brain, emit)
+      learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
       for (const human of this.world.humans) {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
         learnFromRest(this.world, human, this.brain, emit)
-        const view = perceive(this.world, human)
+        const context = senseContext(this.world, human, climate.temperature)
+        const view = perceive(this.world, human, context)
         const decision = this.brain.decide(view, this.random.next)
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
-        applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit)
+        applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
       }
       transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate)

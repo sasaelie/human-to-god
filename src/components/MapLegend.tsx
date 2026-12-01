@@ -64,7 +64,8 @@ export const mapSignals: readonly SignalKey[] = [
   { label: 'Découverte', icon: Sparkle, color: '#38bdf8', symbol: 'discovery', text: 'Une étoile cyan marque une découverte par expérience.' },
   { label: 'Transmission', icon: Link2, color: '#7dd3fc', symbol: 'transmission', text: 'Un lien bleu suit un témoignage humain, un appel entre animaux ou le transport de pollen entre deux arbres.' },
   { label: 'Blessure', icon: CircleAlert, color: '#ff7670', symbol: 'danger', text: 'Un point d’exclamation rouge indique une perte de santé.' },
-  { label: 'Révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Un halo doré désigne pendant 1,5 seconde l’humain qui reçoit un ou plusieurs savoirs. Il reste visible en pause et quand les micro-icônes sont masquées.' },
+  { label: 'Éclat de révélation', icon: Circle, color: '#fbbf49', symbol: 'teaching', text: 'Des cercles dorés s’élargissent pendant 1,5 seconde quand vous transmettez un ou plusieurs savoirs à un humain.' },
+  { label: 'Halo du destinataire', icon: Circle, color: '#fbbf49', text: 'Un halo doré entoure toute sa vie l’humain à qui vous avez enseigné directement. Il reste visible en pause et quand les micro-icônes sont masquées. Le calque Habitants et ressources l’affiche avec sa silhouette.' },
 ]
 
 const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités'], ['signals', 'Signaux']] as const

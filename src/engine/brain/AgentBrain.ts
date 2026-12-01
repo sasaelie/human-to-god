@@ -1,4 +1,5 @@
 import type { BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
+import type { NeuralContext, NeuralMemory } from '../../types/neural'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
@@ -11,6 +12,8 @@ export interface PerceivedEntity extends Readonly<Position> {
 export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
+  readonly neuralContext?: Readonly<NeuralContext>
+  readonly neuralMemory?: NeuralMemory
   readonly thirst?: number
   readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>
   readonly hunger: number
@@ -103,4 +106,6 @@ export type Experience = EntityExperience | WaterExperience | CraftExperience | 
 export interface AgentBrain {
   decide(view: AgentPerception, random: () => number): AgentDecision
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge
+  /** Called for an observed consequence. Divine revelations and testimony do not call this hook. */
+  observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience): NeuralMemory
 }

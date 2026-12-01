@@ -1,3 +1,5 @@
+import type { NeuralContext, NeuralMemory } from './neural'
+
 /** Positions use tile units. A tile at column x and row y has its centre at (x + .5, y + .5). */
 export interface Position {
   x: number
@@ -66,6 +68,8 @@ export interface Human extends Entity {
   generation: number
   parentIds: [string, string] | null
   knowledge: Record<KnowledgeKind, Knowledge>
+  /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
+  neuralMemory?: NeuralMemory
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   spatialMemory: SpatialMemory[]
   logs: string[]
@@ -81,6 +85,7 @@ export interface Human extends Entity {
   /** Learned from the energy change during an actual rest decision. */
   restKnowledge?: Knowledge
   restStartEnergy?: number
+  restStartContext?: NeuralContext
   /** The brain supplies the intent; physiology resolves effort, motion and sleep. */
   activity?: 'idle' | 'acting' | 'sleeping'
   moveDirection?: Position

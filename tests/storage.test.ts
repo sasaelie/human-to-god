@@ -4,6 +4,8 @@ import { test, type TestContext } from 'node:test'
 import { IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
 import { deleteDB, openDB } from 'idb'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
+import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { generateWorld } from '../src/engine/mapGenerator'
@@ -122,6 +124,95 @@ test('une ancienne partie reprend à sec et une humidité hors limites est refus
   for (const wetness of [-1, 100.1, NaN, Infinity, null, '23']) {
     assert.equal(isValidWorld({ ...world, humans: [{ ...first, wetness }] }, world.tiles), false)
   }
+})
+
+test('la mémoire apprise et un repos en cours reprennent à l’identique, le nouveau-né reste novice', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(181)
+  world.animals = []
+  const [learner, partner] = world.humans
+  const fruit = world.resources.find(plant => plant.kind === 'berry_safe' && plant.regrowthRemaining === 0)
+  assert.ok(fruit)
+  world.humans = [learner, partner]
+  for (const adult of world.humans) {
+    Object.assign(adult, { x: fruit.x, y: fruit.y, age: 24, health: 100, hunger: 25, energy: 75,
+      reproductionCooldown: 0, nextDecisionAt: 1, nextSocialAt: 2 })
+  }
+  const brain = new NeuralLearningBrain()
+  const live = new SimulationEngine(world, brain)
+  assert.ok(!Object.hasOwn(learner, 'neuralMemory'))
+  applyDecision(world, learner, { type: 'interact', targetId: fruit.id }, brain, () => 0.5)
+  assert.equal(learner.hunger, 0)
+  assert.ok(learner.neuralMemory && learner.neuralMemory.learned > 0)
+  applyDecision(world, learner, { type: 'sleep' }, brain, () => 0.5)
+  live.advance(TICK_SECONDS)
+  const child = world.humans.find(human => human.parentIds?.includes(learner.id))
+  assert.ok(child)
+  assert.equal(child.neuralMemory, undefined)
+  assert.ok(learner.restStartContext)
+  const initialMemory = structuredClone(learner.neuralMemory)
+  const savedSleep = structuredClone(learner.restStartContext)
+  await store.save({ world, clock: live.clock, simulatedThrough: 1_000 })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  const restored = saved.world.humans[0]
+  assert.deepEqual(restored.neuralMemory, initialMemory)
+  assert.deepEqual(restored.restStartContext, savedSleep)
+  assert.equal(saved.world.humans.find(human => human.id === child.id)?.neuralMemory, undefined)
+
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  const timeline = new WorldTimeline(replay, saved.simulatedThrough)
+  live.advance(3)
+  while (timeline.remaining(4_000) > 0) timeline.advanceToward(4_000)
+  assert.ok(learner.neuralMemory.learned > initialMemory.learned)
+  assert.deepEqual(replay.world, live.world)
+  assert.deepEqual(replay.clock, live.clock)
+})
+
+test('les anciennes mémoires vides restent valides et les réseaux malformés sont refusés à la lecture', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(182)
+  const person = world.humans[0]
+  assert.ok(!Object.hasOwn(person, 'neuralMemory'))
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const old = await db.open().load()
+  assert.ok(old)
+  assert.equal(old.world.humans[0].neuralMemory, undefined)
+  const berry = world.resources.find(plant => plant.kind === 'berry_safe')
+  assert.ok(berry)
+  Object.assign(person, { x: berry.x, y: berry.y, hunger: 50 })
+  applyDecision(world, person, { type: 'interact', targetId: berry.id }, new NeuralLearningBrain(), () => 0.5)
+  const good = person.neuralMemory
+  assert.ok(good)
+  const episode = good.recent[0]
+  assert.ok(episode)
+  const valid = (override: Record<string, unknown>) => isValidWorld({ ...world, humans: [{ ...person, ...override }] }, world.tiles)
+  for (const neuralMemory of [
+    null, {}, { ...good, version: 2 }, { ...good, inputWeights: [] }, { ...good, learned: -1 },
+    { ...good, inputWeights: good.inputWeights.map(() => NaN) }, { ...good, outputWeights: good.outputWeights.map(() => 1e30) },
+    { ...good, recent: Array(9).fill(episode) }, { ...good, retained: Array(17).fill(episode) },
+    { ...good, recent: [{ ...episode, kind: 'inconnu' }] }, { ...good, retained: [{ ...episode, reward: 2 }] },
+    { ...good, recent: [{ ...episode, context: { ...episode.context, time: world.elapsedSeconds + 1 } }] },
+  ]) assert.equal(valid({ neuralMemory }), false)
+  const sleep = { time: 0, hunger: 30, energy: 70, thirst: 14, wetness: 0, temperature: 12, canopyCover: 0.3 }
+  for (const invalid of [{ time: 1 }, { energy: -1 }, { thirst: 150 }, { temperature: NaN }, { canopyCover: 2 }]) {
+    assert.equal(valid({ restStartContext: { ...sleep, ...invalid } }), false)
+  }
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state)
+    assert.ok(state.simulation && typeof state.simulation === 'object' && 'humans' in state.simulation)
+    assert.ok(Array.isArray(state.simulation.humans))
+    Object.assign(state.simulation.humans[0], { neuralMemory: { ...good, outputWeights: [] } })
+    await raw.put('world', state, 'state')
+  } finally { raw.close() }
+  await assert.rejects(db.open().load(), InvalidSaveError)
 })
 
 test('une partie en pause retrouve son horloge et les interventions effectuées en pause', async t => {
@@ -673,6 +764,36 @@ test('une graine en pause conserve sa filiation et les signaux végétaux jusqu�
   assert.ok(resumed)
   assert.deepEqual(resumed.world.resources.find(plant => plant.id === sprout.id), sprout)
   assert.deepEqual(resumed.world.forestRecruits, engine.world.forestRecruits)
+})
+
+test('la sauvegarde distingue le destinataire de deux révélations de la personne qui a entendu son récit', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(184)
+  const [direct, hearer] = world.humans
+  world.humans = [direct, hearer]
+  Object.assign(hearer, { x: direct.x, y: direct.y })
+  const engine = new SimulationEngine(world)
+  engine.setSpeed(0)
+  assert.ok(engine.usePower({ power: 'teach', kinds: ['fresh_water', 'rest'], humanId: direct.id }).ok)
+  for (let meeting = 0; meeting < 3; meeting++) {
+    transmitCulture(world, () => 0)
+    world.elapsedSeconds += 10
+  }
+  assert.equal(hearer.belief?.source, 'testimony')
+  // The ten recent log entries and the island journal may eventually contain newer events only.
+  for (const human of world.humans) human.logs = []
+  world.journal = []
+  await store.save({ world, clock: engine.clock })
+  const read = await db.open().load()
+  assert.ok(read)
+  const [witness, neighbour] = read.world.humans
+  assert.equal(witness.belief?.source, 'revelation')
+  assert.equal(neighbour.belief?.source, 'testimony')
+  assert.equal(neighbour.belief.fromId, witness.id)
+  assert.equal(witness.neuralMemory, undefined)
+  assert.equal(neighbour.neuralMemory, undefined)
 })
 
 test('une révélation ancienne est restaurée uniquement pour le témoin identifié, sans altérer un savoir naturel', async t => {

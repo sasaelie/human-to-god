@@ -133,6 +133,20 @@ export function humanUnit(human: Human, scale: number): number {
   return Math.max(.14, .68 / scale) * (.78 + .22 * Math.min(1, human.age / 18))
 }
 
+/** A direct revelation is part of the person, so its steady halo follows the sprite. */
+export function drawRevelationHalo(ctx: Pick<Ink, 'beginPath' | 'ellipse' | 'lineWidth' | 'stroke' | 'strokeStyle'>,
+  human: Human, unit: number, scale: number): void {
+  if (human.health <= 0 || human.belief?.source !== 'revelation') return
+  ctx.beginPath()
+  ctx.ellipse(human.x, human.y - 11.3 * unit, 12 * unit, 17 * unit, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = '#79531f'
+  ctx.lineWidth = 3.2 / scale
+  ctx.stroke()
+  ctx.strokeStyle = '#fbbf49'
+  ctx.lineWidth = 1.7 / scale
+  ctx.stroke()
+}
+
 function growthOfAnimal(animal: Animal): number {
   const age = animal.age
   return age === undefined ? 1 : Math.max(0, Math.min(1, age / maturityAge(animal.species)))
@@ -377,7 +391,9 @@ export class EntityIllustrations {
       if (human.health <= 0) continue
       const variant = human.id.charCodeAt(human.id.length - 1) % people.length
       const key = 'person-' + variant + (variant === 1 && human.age >= 18 ? '-beard' : '') + (human.hide ?? '')
-      this.stamp(ctx, human, humanUnit(human, scale), personBox, key, person)
+      const unit = humanUnit(human, scale)
+      drawRevelationHalo(ctx, human, unit, scale)
+      this.stamp(ctx, human, unit, personBox, key, person)
     }
     ctx.restore()
   }

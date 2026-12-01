@@ -1,0 +1,215 @@
+import type { NeuralContext, NeuralEpisode, NeuralKind, NeuralMemory } from '../../types/neural'
+import { PHYSIOLOGY } from '../constants'
+import type { Experience } from './AgentBrain'
+
+export const SHORT_MEMORY_SECONDS = 24
+export const MEDIUM_MEMORY_SECONDS = 300
+const shortLimit = 8, mediumLimit = 16
+const inputs = 6, hidden = 8
+const inputStride = inputs + 1, outputStride = hidden + 1 // The last weight of each row is its bias.
+const kinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human', 'fresh_water', 'salt_water',
+  'basket', 'barkGuard', 'hide', 'rest'] as const satisfies readonly NeuralKind[]
+const weightLimit = 4
+const clamp = (x: number, limit = 1): number => Math.max(-limit, Math.min(limit, x))
+
+function emptyMemory(): NeuralMemory {
+  // Distinct hidden features break symmetry. No connection to a subject exists until experience.
+  const inputWeights = Array.from({ length: hidden * inputStride }, (_, i) => {
+    let bits = Math.imul(i + 1, 0x85ebca6b)
+    bits = Math.imul(bits ^ (bits >>> 13), 0xc2b2ae35)
+    const jitter = ((bits >>> 0) / 4294967296 - 0.5) * 0.9
+    return jitter + (i % inputStride === Math.floor(i / inputStride) % inputs ? 0.9 : 0)
+  })
+  return { version: 1, learned: 0, recent: [], retained: [], inputWeights,
+    outputWeights: Array<number>(kinds.length * outputStride).fill(0) }
+}
+
+function features(context: NeuralContext): number[] {
+  return [context.hunger / 50 - 1, context.energy / 50 - 1, context.thirst / 50 - 1,
+    (context.wetness ?? 0) / 50 - 1, clamp(((context.temperature ?? 16) - 16) / 24),
+    (context.canopyCover ?? 0) * 2 - 1]
+}
+
+function activate(memory: NeuralMemory, input: readonly number[]): number[] {
+  const units: number[] = []
+  for (let h = 0; h < hidden; h++) {
+    const row = h * inputStride
+    let sum = memory.inputWeights[row + inputs]
+    for (let i = 0; i < inputs; i++) sum += memory.inputWeights[row + i] * input[i]
+    units.push(Math.tanh(sum))
+  }
+  return units
+}
+
+function output(memory: NeuralMemory, units: readonly number[], row: number): number {
+  let sum = memory.outputWeights[row + hidden]
+  for (let h = 0; h < hidden; h++) sum += memory.outputWeights[row + h] * units[h]
+  return Math.tanh(sum)
+}
+
+/** Backpropagate the error only through the output that was actually experienced. */
+function updateWeights(memory: NeuralMemory, sample: NeuralEpisode, rate: number): void {
+  const input = features(sample.context), units = activate(memory, input)
+  const row = kinds.indexOf(sample.kind) * outputStride
+  const predicted = output(memory, units, row)
+  const step = rate * (sample.reward - predicted) * (1 - predicted * predicted)
+  for (let h = 0; h < hidden; h++) {
+    const connection = memory.outputWeights[row + h]
+    const hiddenStep = step * connection * (1 - units[h] * units[h])
+    memory.outputWeights[row + h] = clamp(connection + step * units[h], weightLimit)
+    const start = h * inputStride
+    for (let i = 0; i < inputs; i++) {
+      memory.inputWeights[start + i] = clamp(memory.inputWeights[start + i] + hiddenStep * input[i], weightLimit)
+    }
+    memory.inputWeights[start + inputs] = clamp(memory.inputWeights[start + inputs] + hiddenStep, weightLimit)
+  }
+  memory.outputWeights[row + hidden] = clamp(memory.outputWeights[row + hidden] + step, weightLimit)
+}
+
+function outcome(experience: Experience): number {
+  // Targets are measured changes. The identity of a resource or an animal never sets its reward.
+  if ('capacityGained' in experience) return clamp(experience.capacityGained + experience.deltaEnergy / 50)
+  if (experience.action === 'intercept') return experience.intercepted
+  if (experience.action === 'rest') return clamp(experience.deltaEnergy / PHYSIOLOGY.sleepEnergyPerSecond)
+  const hydration = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
+  return clamp(experience.deltaHealth / 30 - experience.deltaHunger / 60 + hydration)
+}
+
+function distanceSquared(input: readonly number[], context: NeuralContext): number {
+  const other = features(context)
+  let distance = 0
+  for (let i = 0; i < inputs; i++) distance += (input[i] - other[i]) ** 2
+  return distance
+}
+
+const ageOf = (episode: NeuralEpisode, at: number) => at - episode.context.time
+const accessible = (age: number, horizon: number) => age >= 0 && age <= horizon
+
+function recall(memory: NeuralMemory, at: number, kind: NeuralKind, input: readonly number[], estimate: number): number {
+  let total = 0, evidence = 0
+  for (const sample of memory.recent) {
+    const age = ageOf(sample, at)
+    if (sample.kind !== kind || !accessible(age, SHORT_MEMORY_SECONDS)) continue
+    const similarity = 1 / (1 + 3 * distanceSquared(input, sample.context)) ** 2
+    const influence = similarity * (1 - age / SHORT_MEMORY_SECONDS)
+    total += influence * sample.reward
+    evidence += influence
+  }
+  if (!evidence) return estimate
+  return estimate + Math.min(evidence, 1) * 0.4 * (total / evidence - estimate)
+}
+
+/** Reuse the hidden activations for every alternative considered during the same decision. */
+export function prepareNeuralPrediction(memory: NeuralMemory | undefined, context: NeuralContext): (kind: NeuralKind) => number {
+  if (!memory?.learned) return () => 0
+  const input = features(context), units = activate(memory, input), at = context.time
+  const cache: Partial<Record<NeuralKind, number>> = {}
+  return kind => {
+    const existing = cache[kind]
+    if (existing !== undefined) return existing
+    const estimate = output(memory, units, kinds.indexOf(kind) * outputStride)
+    const prediction = recall(memory, at, kind, input, estimate)
+    cache[kind] = prediction
+    return prediction
+  }
+}
+
+export function predictNeuralValue(memory: NeuralMemory | undefined, context: NeuralContext, kind: NeuralKind): number {
+  return prepareNeuralPrediction(memory, context)(kind)
+}
+
+// A caller may pass a richer perception object. Keep only the six measured features and their date.
+function copyContext({ time, hunger, energy, thirst, wetness, temperature, canopyCover }: NeuralContext): NeuralContext {
+  const context: NeuralContext = { time, hunger, energy, thirst }
+  if (wetness !== undefined) context.wetness = wetness
+  if (temperature !== undefined) context.temperature = temperature
+  if (canopyCover !== undefined) context.canopyCover = canopyCover
+  return context
+}
+
+const copyEpisode = ({ kind, reward, context }: NeuralEpisode): NeuralEpisode => ({ kind, reward, context: copyContext(context) })
+
+export function cloneNeuralMemory(memory: NeuralMemory): NeuralMemory {
+  return { ...memory, recent: memory.recent.map(copyEpisode), retained: memory.retained.map(copyEpisode),
+    inputWeights: memory.inputWeights.slice(), outputWeights: memory.outputWeights.slice() }
+}
+
+/** Insert chronologically, including a sleep observation settled after another encounter. */
+function insertEpisode(list: NeuralEpisode[], sample: NeuralEpisode, limit: number): void {
+  const next = list.findIndex(prior => prior.context.time > sample.context.time)
+  if (next < 0) list.push(sample)
+  else list.splice(next, 0, sample)
+  if (list.length > limit) list.shift()
+}
+
+export function trainNeuralMemory(previous: NeuralMemory | undefined, context: NeuralContext, experience: Experience): NeuralMemory {
+  const memory = previous ? cloneNeuralMemory(previous) : emptyMemory()
+  const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: outcome(experience) }
+  if (!isNeuralContext(context) || !Number.isFinite(sample.reward)) return memory
+  const now = Math.max(context.time, memory.recent.at(-1)?.context.time ?? 0, memory.retained.at(-1)?.context.time ?? 0)
+  memory.recent = memory.recent.filter(item => ageOf(item, now) <= SHORT_MEMORY_SECONDS)
+  memory.retained = memory.retained.filter(item => ageOf(item, now) <= MEDIUM_MEMORY_SECONDS)
+  // Replay one earlier example per real experience. The clock and the world's random stream are untouched.
+  if (memory.retained.length) updateWeights(memory, memory.retained[memory.learned % memory.retained.length], 0.065)
+  updateWeights(memory, sample, 0.18)
+  memory.learned = Math.min(Number.MAX_SAFE_INTEGER, memory.learned + 1)
+  if (ageOf(sample, now) <= SHORT_MEMORY_SECONDS) insertEpisode(memory.recent, sample, shortLimit)
+  if (ageOf(sample, now) <= MEDIUM_MEMORY_SECONDS) {
+    // Keep distinct situations and outcomes instead of filling the replay set with identical meals.
+    const input = features(context)
+    const equivalent = memory.retained.findIndex(item => item.kind === sample.kind &&
+      Math.abs(item.reward - sample.reward) < 0.12 && distanceSquared(input, item.context) < 0.3)
+    if (equivalent < 0 || memory.retained[equivalent].context.time <= sample.context.time) {
+      if (equivalent >= 0) memory.retained.splice(equivalent, 1)
+      insertEpisode(memory.retained, copyEpisode(sample), mediumLimit)
+    }
+  }
+  return memory
+}
+
+export function neuralMemoryCounts(memory: NeuralMemory | undefined, at: number): { short: number; medium: number; long: number } {
+  const count = (list: NeuralEpisode[] | undefined, horizon: number) =>
+    list?.reduce((n, item) => n + Number(accessible(ageOf(item, at), horizon)), 0) ?? 0
+  return { short: count(memory?.recent, SHORT_MEMORY_SECONDS), medium: count(memory?.retained, MEDIUM_MEMORY_SECONDS),
+    long: memory?.learned ?? 0 }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function between(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+}
+
+export function isNeuralContext(value: unknown, at = Infinity): value is NeuralContext {
+  return record(value) && between(value.time, 0, at) && between(value.hunger, 0, 100) &&
+    between(value.energy, 0, 100) && between(value.thirst, 0, 100) &&
+    (value.wetness === undefined || between(value.wetness, 0, 100)) &&
+    (value.temperature === undefined || between(value.temperature, -100, 100)) &&
+    (value.canopyCover === undefined || between(value.canopyCover, 0, 1))
+}
+
+function weights(value: unknown, size: number): boolean {
+  if (!Array.isArray(value) || value.length !== size) return false
+  for (let i = 0; i < size; i++) if (!between(value[i], -weightLimit, weightLimit)) return false
+  return true
+}
+
+function episodes(value: unknown, limit: number, at: number): boolean {
+  if (!Array.isArray(value) || value.length > limit) return false
+  let last = 0
+  for (const item of value as unknown[]) {
+    if (!record(item) || !kinds.some(kind => kind === item.kind) || !isNeuralContext(item.context, at) ||
+      item.context.time < last || !between(item.reward, -1, 1)) return false
+    last = item.context.time
+  }
+  return true
+}
+
+export function isNeuralMemory(value: unknown, at = Infinity): value is NeuralMemory {
+  return record(value) && value.version === 1 && between(value.learned, 0, Number.MAX_SAFE_INTEGER) &&
+    Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at) &&
+    episodes(value.retained, Math.min(mediumLimit, value.learned), at) && weights(value.inputWeights, hidden * inputStride) &&
+    weights(value.outputWeights, kinds.length * outputStride)
+}

@@ -136,6 +136,16 @@
 .obs-empty { min-height: 115px; color: var(--obs-muted); margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; font-size: .85rem; }
 .obs-empty svg { color: #8badab; stroke-width: 1.35; }
 .obs-places, .obs-journal { padding: 0; margin: 0; list-style: none; }
+.obs-memory h3 { margin: 0 0 6px; font: 600 1.2rem/1.2 var(--display); color: #f5edda; }
+.obs-memory section + section { margin-top: 16px; }
+.obs-memory-horizons { margin: 0; }
+.obs-memory-horizons > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--obs-edge); }
+.obs-memory-horizons dt { font-weight: 500; font-size: .83rem; }
+.obs-memory-horizons dd { display: contents; }
+.obs-memory-horizons strong { justify-self: end; color: var(--obs-cyan); }
+.obs-memory-horizons span { grid-column: 1 / -1; color: var(--obs-muted); font-size: .75rem; }
+.obs-memory-example { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid #80acc0; color: var(--obs-muted); font-size: .78rem; }
+.obs-memory-example strong { display: block; color: var(--obs-cyan); font-weight: 500; }
 .obs-places li { display: flex; align-items: center; gap: 12px; min-height: 51px; }
 .obs-places li > div { flex: 1; display: grid; }
 .obs-places strong { font-size: .82rem; font-weight: 500; }

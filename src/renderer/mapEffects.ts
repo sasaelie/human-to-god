@@ -180,13 +180,13 @@ export class MapEffects {
     }, start: now })
   }
 
-  draw(ctx: Ink, world: World, scale: number, now: number, showSignals: boolean, reducedMotion = false): boolean {
+  draw(ctx: Ink, world: World, scale: number, now: number, showSignals: boolean, reducedMotion = false, showEntities = true): boolean {
     let kept = 0
     for (const entry of this.entries) {
       const progress = Math.max(0, now - entry.start) / durationMs
       if (progress >= 1 || (!showSignals && !isDivineEffect(entry.event.kind))) continue
       this.entries[kept++] = entry
-      paintEvent(ctx, entry.event, world, scale, reducedMotion ? 0.25 : progress)
+      if (showEntities || entry.event.kind !== 'teaching') paintEvent(ctx, entry.event, world, scale, reducedMotion ? 0.25 : progress)
     }
     this.entries.length = kept
     return kept > 0
