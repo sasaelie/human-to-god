@@ -146,6 +146,20 @@
 .obs-memory-horizons span { grid-column: 1 / -1; color: var(--obs-muted); font-size: .75rem; }
 .obs-memory-example { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid #80acc0; color: var(--obs-muted); font-size: .78rem; }
 .obs-memory-example strong { display: block; color: var(--obs-cyan); font-weight: 500; }
+.material-sheet { overflow-wrap: anywhere; }
+.material-sheet h3 { margin: 0 0 6px; font: 600 1.18rem/1.2 var(--display); color: #f5edda; }
+.material-sheet section + section, .material-properties + section { margin-top: 15px; }
+.material-sheet p, .material-sheet small { margin: 0; color: var(--obs-muted); font-size: .79rem; }
+.material-properties { margin: 0 0 9px; }
+.material-properties > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--obs-edge); }
+.material-properties dt { font-size: .81rem; }
+.material-properties dd { margin: 0; color: var(--obs-cyan); font: .78rem/1.4 var(--mono); text-align: right; }
+.material-parts { margin: 0; padding: 0; list-style: none; }
+.material-parts li { padding: 6px 0; border-bottom: 1px solid var(--obs-edge); }
+.material-parts strong { font-size: .84rem; font-weight: 600; }
+.material-link { min-height: 34px; color: var(--obs-cyan); text-align: left; text-decoration: underline; text-underline-offset: .15em; font: inherit; }
+.material-relative summary { min-height: 36px; align-content: center; cursor: pointer; color: var(--obs-cyan); font-size: .79rem; }
+@media (pointer: coarse) { .material-link, .material-relative summary { min-height: 44px; } }
 .obs-thought { margin: 0 0 9px; padding: 2px 0 8px; border-bottom: 1px solid var(--obs-edge); }
 .obs-thought h3, .obs-speech h3, .obs-speech summary { margin: 0 0 4px; font: 600 1.17rem/1.2 var(--display); color: #f5edda; }
 .obs-thought p, .obs-speech p { margin: 0; font-size: .81rem; }

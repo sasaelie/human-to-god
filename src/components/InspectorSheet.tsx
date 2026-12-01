@@ -10,10 +10,15 @@ import {
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
 import { MEDIUM_MEMORY_SECONDS, neuralMemoryCounts, SHORT_MEMORY_SECONDS } from '../engine/brain/neuralMemory'
+import { gestureLabels } from '../engine/brain/materialLearning'
+import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
+import type { MaterialAction } from '../types/materials'
+import type { NeuralKind } from '../types/neural'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { FamilyPanel } from './FamilyPanel'
 import { SpeechPanel, type Speak } from './SpeechPanel'
+import { HumanObjects, type CarriedSummary } from './MaterialInspector'
 import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory, World } from '../types/simulation'
 import './observation.css'
 
@@ -238,7 +243,11 @@ function Places({ memories }: { memories: SpatialMemory[] }) {
   )
 }
 
-function MemoryPanel({ human, at }: { human: Human; at: number }) {
+function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
+  return Object.hasOwn(gestureLabels, kind)
+}
+
+function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
   const { short, medium, long } = neuralMemoryCounts(memory, at)
   const latest = short ? memory?.recent.at(-1) : medium ? memory?.retained.at(-1) : undefined
@@ -257,11 +266,26 @@ function MemoryPanel({ human, at }: { human: Human; at: number }) {
           </div>)}
         </dl>
         {latest && <p className="obs-memory-example"><strong>Dernière observation disponible</strong>
-          {latest.kind === 'human' ? knowledgeTopics.human.name : teachingCatalog[latest.kind].name}
+          {isGesture(latest.kind) ? gestureLabels[latest.kind] : latest.kind === 'human' ? knowledgeTopics.human.name : teachingCatalog[latest.kind].name}
           {' · '}{latest.reward > 0 ? 'effet favorable' : latest.reward < 0 ? 'effet défavorable' : 'effet neutre'}
+          {latest.position && <> · x {coordinate.format(latest.position.x)}, y {coordinate.format(latest.position.y)}</>}
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      {(human.cooperation?.sighting || human.cooperation?.warning) && <section>
+        <h3>Rencontres avec les loups</h3>
+        {([['sighting', SIGHTING_SECONDS], ['warning', WARNING_SECONDS]] as const).map(([kind, duration]) => {
+          const observation = human.cooperation?.[kind]
+          if (!observation) return null
+          const age = Math.max(0, at - observation.at)
+          return <p className="obs-memory-example" key={kind}>
+            <strong>{'fromId' in observation ? `Alerte reçue de ${contacts[observation.fromId] ?? observation.fromId}` : 'Observation personnelle'}</strong>
+            Loup aperçu en x {coordinate.format(observation.x)}, y {coordinate.format(observation.y)}, il y a {coordinate.format(age)} s simulées.
+            {' '}{recent(observation.at, at, duration) ? 'Indice récent.' : 'Souvenir ancien.'}
+            {'confirmed' in observation && observation.confirmed && ' Alerte corroborée par une observation.'}
+          </p>
+        })}
+      </section>}
       <section><h3>Lieux mémorisés</h3><Places memories={human.spatialMemory} /></section>
     </div>
   )
@@ -273,23 +297,33 @@ function Journal({ logs }: { logs: string[] }) {
     <li key={`${index}-${text}`}>{text}</li>)}</ol>
 }
 
-const tabs = ['Savoirs', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
+const tabs = ['Savoirs', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
 type InspectorTab = (typeof tabs)[number]
 
-interface InspectorProps {
+export interface HumanInspection {
   human: Human
+  carried: CarriedSummary[]
+  contacts: Record<string, string>
   initialTab?: 'Paroles'
   wordbook: World['wordbook']
-  onSpeak: Speak
   canopyCover: number
+  objectCover: number
   at: number
   family: FamilyDetails
+}
+
+interface InspectorProps extends HumanInspection {
+  onInspectObject(id: string): void
+  onSpeak: Speak
   onInspect(id: string): void
   onClose(): void
   onTeach(kinds: readonly TeachingKind[]): Pick<GodResult, 'ok' | 'message'>
 }
 
-function InspectorContent({ human, initialTab, wordbook, onSpeak, canopyCover, at, family, onInspect, onClose, onTeach }: InspectorProps) {
+function InspectorContent({
+  human, carried, contacts, onInspectObject, initialTab, wordbook, onSpeak,
+  canopyCover, objectCover, at, family, onInspect, onClose, onTeach,
+}: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
   const [teaching, setTeaching] = useState(false)
@@ -310,6 +344,11 @@ function InspectorContent({ human, initialTab, wordbook, onSpeak, canopyCover, a
   function finishTeaching() {
     returnToTeach.current = true
     setTeaching(false)
+  }
+
+  function showJournal() {
+    setActiveTab('Journal')
+    document.getElementById(`${id}-tab-${tabs.indexOf('Journal')}`)?.focus()
   }
 
   function toggleLesson(kind: TeachingKind) {
@@ -397,6 +436,7 @@ function InspectorContent({ human, initialTab, wordbook, onSpeak, canopyCover, a
           <dl className="obs-exposure" aria-label="Exposition à la météo">
             <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
             <div><dt><TreeDeciduous aria-hidden="true" size={14} />Couvert des arbres</dt><dd>{percent(canopyCover)}</dd></div>
+            {objectCover > 0 && <div><dt><Shield aria-hidden="true" size={14} />Couvert des objets</dt><dd>{percent(objectCover)}</dd></div>}
           </dl>
           <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
             {tabs.map((tab, index) => (
@@ -410,17 +450,24 @@ function InspectorContent({ human, initialTab, wordbook, onSpeak, canopyCover, a
               className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
               {tab === activeTab && (
                 tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
-                  tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={() => {
-                    setActiveTab('Journal')
-                    document.getElementById(`${id}-tab-${tabs.indexOf('Journal')}`)?.focus()
-                  }} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
+                  tab === 'Objets' ? <HumanObjects human={human} objects={carried} onOpen={onInspectObject} onJournal={showJournal} /> :
+                  tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
                   tab === 'Famille' ? <>
                     <FamilyPanel family={family} onInspect={onInspect} />
+                    {!!human.cooperation?.ties?.length && <section className="natural-details"><h3>Confiance après une alerte</h3>
+                      <dl>{human.cooperation.ties.map(tie => <div key={tie.id}><dt>
+                        {contacts[tie.id] ? <button className="material-link" onClick={() => onInspect(tie.id)}>{contacts[tie.id]}</button> : tie.id}
+                      </dt><dd>{percent(tie.trust)}</dd></div>)}</dl>
+                    </section>}
+                    {(human.cooperation?.displayKnowledge || human.cooperation?.lastFollow) && <section className="natural-details"><h3>Action en groupe</h3>
+                      {human.cooperation.displayKnowledge && <p>Dissuader un loup ensemble · valeur {decimal.format(human.cooperation.displayKnowledge.value)}, confiance {percent(human.cooperation.displayKnowledge.confidence)}.</p>}
+                      {human.cooperation.lastFollow && <p>Dernière personne suivie · {contacts[human.cooperation.lastFollow.leaderId] ?? human.cooperation.lastFollow.leaderId}, il y a {coordinate.format(Math.max(0, at - human.cooperation.lastFollow.at))} s simulées.</p>}
+                    </section>}
                     <section className="natural-details"><h3>Reproduction</h3>
                       <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
                       {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
                     </section>
-                  </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} /> : <Journal logs={human.logs} />
+                  </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <Journal logs={human.logs} />
               )}
             </section>
           ))}

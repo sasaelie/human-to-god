@@ -192,11 +192,16 @@ test('les anciennes mémoires vides restent valides et les réseaux malformés s
   const episode = good.recent[0]
   assert.ok(episode)
   const valid = (override: Record<string, unknown>) => isValidWorld({ ...world, humans: [{ ...person, ...override }] }, world.tiles)
+  // Older saves recorded the reward and physiology without the place of the interaction.
+  const { kind, reward, context } = episode
+  assert.ok(valid({ neuralMemory: { ...good, recent: [{ kind, reward, context }] } }))
   for (const neuralMemory of [
     null, {}, { ...good, version: 2 }, { ...good, inputWeights: [] }, { ...good, learned: -1 },
     { ...good, inputWeights: good.inputWeights.map(() => NaN) }, { ...good, outputWeights: good.outputWeights.map(() => 1e30) },
     { ...good, recent: Array(9).fill(episode) }, { ...good, retained: Array(17).fill(episode) },
     { ...good, recent: [{ ...episode, kind: 'inconnu' }] }, { ...good, retained: [{ ...episode, reward: 2 }] },
+    { ...good, recent: [{ ...episode, position: { x: world.width, y: 1 } }] },
+    { ...good, retained: [{ ...episode, position: { x: 1, y: -0.5 } }] },
     { ...good, recent: [{ ...episode, context: { ...episode.context, time: world.elapsedSeconds + 1 } }] },
   ]) assert.equal(valid({ neuralMemory }), false)
   const sleep = { time: 0, hunger: 30, energy: 70, thirst: 14, wetness: 0, temperature: 12, canopyCover: 0.3 }
@@ -211,6 +216,193 @@ test('les anciennes mémoires vides restent valides et les réseaux malformés s
     assert.ok(Array.isArray(state.simulation.humans))
     Object.assign(state.simulation.humans[0], { neuralMemory: { ...good, outputWeights: [] } })
     await raw.put('world', state, 'state')
+  } finally { raw.close() }
+  await assert.rejects(db.open().load(), InvalidSaveError)
+})
+
+test('la reprise conserve chaque pièce portée, sa provenance, la saumure et les liens appris', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const [carrier, witness] = world.humans
+  carrier.hide = 'deer'
+  const { x, y } = carrier
+  world.objects = [{
+    id: 'object-41', parts: [{ id: 'object-41', kind: 'fiber', mass: 0.1 },
+      { id: 'object-39', kind: 'bone', mass: 0.3, sourceId: 'ancien-cerf', fragmentOf: 'object-7' }],
+    location: { kind: 'carried', humanId: carrier.id }, wetness: 0.38, abrasion: 0.22,
+  }, {
+    id: 'object-42', parts: [{ id: 'object-42', kind: 'branch', mass: 0.4, heatExposure: 2 }],
+    location: { kind: 'ground', x, y }, wetness: 0.4, abrasion: 0,
+  }, {
+    id: 'object-38', parts: [{ id: 'object-38', kind: 'hide', species: 'deer', mass: 0.6, sourceId: 'ancien-cerf' }],
+    location: { kind: 'carried', humanId: carrier.id, worn: true }, wetness: 0.12, abrasion: 0,
+  }]
+  world.nextObjectId = 43
+  world.brinePools = [{ id: 'brine-1', x, y, waterKg: 8, capacityKg: 12, dissolvedSaltKg: 1.4, runoffSaltKg: 0.2 }]
+  world.emittedMatterKg = 0.15
+  world.remains = [{ sourceId: 'ancien-cerf', species: 'deer', decay: 1, x, y, bonesTaken: 1 }]
+  carrier.materialKnowledge = [{ gesture: 'join', material: 'fiber', otherMaterial: 'bone', change: 0.6,
+    source: 'experience', value: 0.2, confidence: 0.35 }]
+  witness.materialKnowledge = carrier.materialKnowledge.map(practice => ({ ...practice, source: 'testimony' }))
+  world.humans[2].materialKnowledge = carrier.materialKnowledge.map(practice => ({ ...practice, source: 'observation' }))
+  const wolf = { predatorId: 'ancien-loup', x, y, at: 0, strength: 0.8 }
+  carrier.cooperation = { warning: { ...wolf, fromId: witness.id, confirmed: true }, ties: [{ id: witness.id, trust: 0.72 }],
+    nextCallAt: 3, rally: { predatorId: wolf.predatorId, at: 0, leaderId: witness.id },
+    lastFollow: { predatorId: wolf.predatorId, at: 0, leaderId: witness.id, hurt: true },
+    displayKnowledge: { value: 0.1, confidence: 0.2 } }
+  const clock = { speed: 0, resumeSpeed: 3, remainder: TICK_SECONDS / 2 } as const
+  const reference = new SimulationEngine(structuredClone(world), undefined, clock)
+  const writing = writer.save({ world, clock })
+  world.objects[0].parts.pop()
+  await writing
+  const saved = await db.open().load()
+  assert.ok(saved)
+  const resumed = new SimulationEngine(saved.world, undefined, saved.clock)
+  assert.deepEqual(resumed.world, reference.world)
+  assert.equal(resumed.advance(10_000), 0)
+  for (const engine of [reference, resumed]) {
+    engine.setSpeed(engine.resumeSpeed)
+    engine.advance(0.125)
+  }
+  assert.deepEqual(resumed.clock, reference.clock)
+  assert.deepEqual(resumed.world, reference.world)
+})
+
+test('une ancienne île en pause conserve son histoire et ses matières n’apparaissent qu’à la reprise', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const legacy = generateWorld(320)
+  delete legacy.objects
+  delete legacy.nextObjectId
+  delete legacy.brinePools
+  delete legacy.emittedMatterKg
+  legacy.humans[0].hide = 'deer'
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world: legacy, clock })
+  const read = await db.open().load()
+  assert.ok(read)
+  assert.deepEqual(read.world, legacy)
+  const resumed = new SimulationEngine(read.world, undefined, read.clock)
+  assert.equal(resumed.advance(80), 0)
+  assert.ok(!Object.hasOwn(resumed.world, 'objects'))
+  const reference = new SimulationEngine(structuredClone(legacy))
+  resumed.setSpeed(1)
+  resumed.advance(TICK_SECONDS)
+  reference.advance(TICK_SECONDS)
+  assert.ok((resumed.world.objects?.length ?? 0) > 0)
+  const ownerId = legacy.humans[0].id
+  const worn = resumed.world.objects?.filter(object => object.location.kind === 'carried' &&
+    object.location.humanId === ownerId && object.location.worn)
+  assert.equal(worn?.length, 1)
+  assert.equal(worn?.[0].parts[0].species, 'deer')
+  assert.deepEqual(resumed.world, reference.world)
+  resumed.world.objects = []
+  for (const human of resumed.world.humans) delete human.hide
+  resumed.world.brinePools = []
+  resumed.advance(TICK_SECONDS)
+  assert.deepEqual(resumed.world.objects, [])
+  assert.deepEqual(resumed.world.brinePools, [])
+})
+
+test('la peau libérée en pause dans une ancienne partie survit à la sauvegarde avant le premier tick', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const old = generateWorld(319)
+  delete old.objects
+  delete old.nextObjectId
+  delete old.brinePools
+  const [victim, survivor] = old.humans
+  victim.hide = 'wolf'
+  survivor.hide = 'deer'
+  const live = new SimulationEngine(old, undefined, { speed: 0, remainder: 0 })
+  assert.ok(live.usePower({ power: 'smite', point: victim, radius: 0.1 }).ok)
+  const before = structuredClone(live.world)
+  assert.equal(before.materialStockPending, true)
+  assert.equal(before.objects?.length, 1)
+  assert.equal(before.objects[0].parts[0].species, 'wolf')
+  assert.equal(before.objects[0].location.kind, 'ground')
+  await store.save({ world: before, clock: live.clock })
+  const saved = await db.open().load()
+  assert.ok(saved)
+  assert.deepEqual(saved.world, before)
+  const replay = new SimulationEngine(saved.world, undefined, saved.clock)
+  for (const engine of [live, replay]) {
+    engine.setSpeed(1)
+    engine.advance(TICK_SECONDS)
+    assert.equal(engine.world.materialStockPending, undefined)
+    assert.ok((engine.world.objects?.length ?? 0) > 2)
+    const skins = engine.world.objects?.flatMap(object => object.parts).filter(part => part.kind === 'hide')
+    assert.deepEqual(skins?.map(part => part.species).sort(), ['deer', 'wolf'])
+  }
+  assert.deepEqual(replay.world, live.world)
+})
+
+test('les doubles emplois de matière, porteurs absents et souvenirs incohérents sont refusés', async t => {
+  const db = database(t)
+  const store = db.open()
+  await store.load()
+  const world = generateWorld(321)
+  const person = world.humans[0]
+  const part = { id: 'object-1', kind: 'fiber', mass: 0.1 } as const
+  const position = { x: person.x, y: person.y }
+  const location = { kind: 'ground' as const, ...position }
+  const carried = { kind: 'carried' as const, humanId: person.id }
+  const object = { id: part.id, parts: [part], location, wetness: 0, abrasion: 0 }
+  const objectsForHands = [1, 2, 3].map(n => {
+    const id = `object-${n}`
+    return { ...object, id, parts: [{ ...part, id }], location: carried }
+  })
+  const pool = { id: 'brine-1', ...position, capacityKg: 8, waterKg: 3, dissolvedSaltKg: 1 }
+  const worldWith = (changes: Record<string, unknown>) => isValidWorld({ ...world, nextObjectId: 5, objects: [object], ...changes }, world.tiles)
+  const garment = { ...object, id: 'object-4', parts: [{ ...part, id: 'object-4', kind: 'hide', species: 'rabbit' }],
+    location: { ...carried, worn: true } }
+  assert.ok(worldWith({ brinePools: [pool], objects: objectsForHands.slice(0, 2) }))
+  assert.ok(worldWith({ brinePools: [{ ...pool, capacityKg: 100, waterKg: 100, dissolvedSaltKg: 36 }] }))
+  assert.ok(worldWith({ humans: [{ ...person, hide: 'rabbit' }], objects: [...objectsForHands.slice(0, 2), garment] }))
+  for (const changes of [
+    { nextObjectId: 1 }, { nextObjectId: 3, objects: [{ ...object, parts: [part, { ...part, id: 'object-4' }] }] },
+    { materialStockPending: false }, { materialStockPending: true, objects: undefined },
+    { objects: [object, object] }, { objects: objectsForHands }, { objects: [{ ...object, parts: [] }] },
+    { objects: [{ ...object, id: 'object-4' }] }, { objects: [{ ...object, parts: [part, part] }] },
+    { objects: [{ ...object, location: { ...carried, humanId: 'humain-absent' } }] },
+    { objects: [{ ...object, location: { ...location, x: -0.5 } }] },
+    { humans: [{ ...person, hide: 'wolf' }], objects: [garment] },
+    { humans: [{ ...person, hide: 'rabbit' }], objects: [{ ...garment, parts: [{ ...garment.parts[0], fragmentOf: 'object-1' }] }] },
+    { objects: [{ ...object, location: { ...carried, worn: true } }] },
+    ...[{ kind: 'acier' }, { mass: 0 }, { heatExposure: 5.1 }, { mass: Infinity }, { fragmentOf: 'no-id' }, { species: 'wolf' }].map(fields =>
+      ({ objects: [{ ...object, parts: [{ ...part, ...fields }] }] })),
+    { objects: [{ ...object, wetness: -0.1 }] }, { objects: [{ ...object, abrasion: NaN }] },
+    { brinePools: [pool, pool] }, { brinePools: [{ ...pool, waterKg: 9 }] }, { brinePools: [{ ...pool, runoffSaltKg: -1 }] },
+    { brinePools: [{ ...pool, dissolvedSaltKg: 36.1 }] },
+    { emittedMatterKg: -0.1 }, { remains: [{ sourceId: 'lapin-ancien', ...position, species: 'rabbit', decay: 1, bonesTaken: 4 }] },
+  ]) assert.equal(worldWith(changes), false)
+  const practice = { gesture: 'join', material: 'fiber', otherMaterial: 'branch', value: 0, confidence: 0.3, source: 'experience', change: 0.5 }
+  const warning = { predatorId: 'ancien-loup', ...position, at: 0, strength: 1, fromId: 'ancien-humain' }
+  for (const fields of [
+    { materialKnowledge: [practice, practice] }, { materialKnowledge: [{ ...practice, otherMaterial: undefined }] },
+    { materialKnowledge: [{ ...practice, gesture: 'take' }] }, { materialKnowledge: [{ ...practice, source: 'divine' }] },
+    { materialKnowledge: [{ ...practice, change: 1.01 }] }, { cooperation: { warning: { ...warning, at: 8 } } },
+    { cooperation: { warning: { ...warning, fromId: person.id } } }, { cooperation: { ties: [{ id: person.id, trust: 0.5 }] } },
+    { cooperation: { lastFollow: { predatorId: 'ancien-loup', leaderId: person.id, at: 0 } } },
+    { cooperation: { displayKnowledge: { value: 2, confidence: 0.3 } } },
+  ]) assert.equal(worldWith({ humans: [{ ...person, ...fields }] }), false)
+  const clock = { speed: 0, remainder: 0 } as const
+  world.objects = [object]
+  world.nextObjectId = 5
+  await store.save({ world, clock })
+  world.objects.push(object)
+  await assert.rejects(store.save({ world, clock }), InvalidSaveError)
+  assert.deepEqual((await db.open().load())?.world.objects, [object])
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state)
+    assert.ok(state.simulation && typeof state.simulation === 'object')
+    await raw.put('world', { ...state, simulation: { ...state.simulation, objects: [object, object] } }, 'state')
   } finally { raw.close() }
   await assert.rejects(db.open().load(), InvalidSaveError)
 })

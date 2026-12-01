@@ -1,6 +1,10 @@
 import type { Tile, World } from '../types/simulation'
 import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
 import { frenchWords, normalizeWord, personalWordLimit, wordbookLimit } from '../engine/language'
+import { materialKinds } from '../types/materials'
+import { materialGestures, practiceLimit } from '../types/materialPractice'
+import { SALT_SOLUBILITY_KG_PER_KG_WATER } from '../types/chemistry'
+import { boneYields, MATERIAL_HAND_LIMIT, MATERIAL_PART_LIMIT, MAX_PART_MASS } from '../engine/materials'
 
 type Fields = Record<string, unknown>
 type Check = (value: unknown) => boolean
@@ -11,6 +15,9 @@ const islandIds = new Set(['main', 'northwest', 'southeast'])
 const landBiomes = new Set(['sand', 'grass', 'forest', 'rock'])
 const remainsSpecies = new Set(['human', 'rabbit', 'deer', 'wolf'])
 const familySpecies = new Set([...remainsSpecies, 'oak', 'alder', 'berry_safe', 'berry_toxic'])
+const materialNames = new Set<string>(materialKinds)
+const gestures = new Set<string>(materialGestures)
+const bonesBySpecies = new Map<string, number>(Object.entries(boneYields))
 
 function record(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -45,6 +52,42 @@ function knowledge(value: unknown): boolean {
   return record(value) && between(value.value, -1, 1) && between(value.confidence, 0, 1)
 }
 
+function validMaterialKnowledge(entries: unknown): boolean {
+  const seen = new Set<string>()
+  return list(entries, entry => {
+    if (!record(entry) || !text(entry.gesture) || !gestures.has(entry.gesture) ||
+        !text(entry.material) || !materialNames.has(entry.material) || !knowledge(entry) || !between(entry.change, 0, 1) ||
+        (entry.source !== 'experience' && entry.source !== 'testimony' && entry.source !== 'observation')) return false
+    const usesPair = entry.gesture === 'rub' || entry.gesture === 'join'
+    if (usesPair ? !text(entry.otherMaterial) || !materialNames.has(entry.otherMaterial) : entry.otherMaterial !== undefined) return false
+    const key = [entry.gesture, entry.material, entry.otherMaterial].join(':')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }, practiceLimit)
+}
+
+function validCooperation(value: unknown, owner: unknown, inside: (point: Fields) => boolean, now: number): boolean {
+  const otherPerson = (id: unknown) => text(id) && id !== owner
+  const observation = (entry: unknown): entry is Fields => record(entry) && text(entry.predatorId) &&
+    inside(entry) && between(entry.at, 0, now) && between(entry.strength, 0, 1)
+  const peers = new Set<string>()
+  return record(value) && optional(value.nextCallAt, nonNegative) && optional(value.nextDisplayAt, nonNegative) &&
+    optional(value.displayKnowledge, knowledge) &&
+    optional(value.rally, rally => record(rally) && text(rally.predatorId) && between(rally.at, 0, now) &&
+      optional(rally.leaderId, otherPerson)) &&
+    optional(value.lastFollow, follow => record(follow) && otherPerson(follow.leaderId) && text(follow.predatorId) &&
+      between(follow.at, 0, now) && optional(follow.hurt, flag => flag === true)) &&
+    optional(value.sighting, observation) &&
+    optional(value.warning, warning => observation(warning) && otherPerson(warning.fromId) &&
+      optional(warning.confirmed, flag => flag === true)) &&
+    optional(value.ties, ties => list(ties, tie => {
+      if (!record(tie) || !text(tie.id) || tie.id === owner || peers.has(tie.id) || !between(tie.trust, 0, 1)) return false
+      peers.add(tie.id)
+      return true
+    }, 4))
+}
+
 const wordConcept = (value: unknown) => typeof value === 'string' && Object.hasOwn(frenchWords, value)
 const wordForm = (value: unknown) => typeof value === 'string' && normalizeWord(value) === value
 
@@ -69,13 +112,15 @@ function validParents(parents: unknown, childId: unknown): boolean {
 }
 
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
+  if (!optional(person.materialKnowledge, validMaterialKnowledge) ||
+      !optional(person.cooperation, exchanges => validCooperation(exchanges, person.id, inside, elapsedSeconds))) return false
   if (!optional(person.language, language => validLanguage(language, inside, elapsedSeconds))) return false
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
   if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
-  if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds)) ||
+  if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
@@ -155,11 +200,73 @@ function validRemains(
         !text(entry.species) || !remainsSpecies.has(entry.species) || !optional(entry.name, text) ||
         !between(entry.decay, 0, 1) || (entry.species === 'human' && entry.decay === 1) ||
         !optional(entry.hideTaken, flag => entry.species !== 'human' && typeof flag === 'boolean')) return false
+    const availableBones = bonesBySpecies.get(entry.species) ?? 0
+    if (!optional(entry.bonesTaken, count => between(count, 0, availableBones) && Number.isInteger(count))) return false
     const savedSpecies = archived.get(entry.sourceId)
     if (savedSpecies !== undefined && savedSpecies !== entry.species) return false
     ids.add(entry.sourceId)
     return true
   })
+}
+
+function objectSerial(id: unknown): number {
+  if (!text(id) || !/^object-[1-9]\d*$/.test(id)) return 0
+  const serial = Number(id.slice('object-'.length))
+  return positiveInteger(serial) ? serial : 0
+}
+
+function validObjects(world: Fields, inside: (point: Fields) => boolean, living: ReadonlyMap<string, unknown>,
+  occupiedIds: Set<string>, archived: ReadonlyMap<string, string>): boolean {
+  const hands = new Map<string, number>()
+  const wearing = new Set<string>()
+  const nextId = world.nextObjectId
+  if (!optional(nextId, positiveInteger) ||
+      !optional(world.materialStockPending, flag => flag === true && Array.isArray(world.objects))) return false
+  return optional(world.objects, objects => list(objects, object => {
+    if (!record(object) || !record(object.location) || !text(object.id) ||
+        !between(object.wetness, 0, 1) || !between(object.abrasion, 0, 1) ||
+        !Array.isArray(object.parts) || !record(object.parts[0]) || object.parts[0].id !== object.id) return false
+    const location = object.location
+    if (location.kind === 'carried') {
+      if (!text(location.humanId) || !living.has(location.humanId) || location.x !== undefined || location.y !== undefined) return false
+      if (location.worn === undefined) {
+        const count = (hands.get(location.humanId) ?? 0) + 1
+        if (count > MATERIAL_HAND_LIMIT) return false
+        hands.set(location.humanId, count)
+      } else {
+        const hide = object.parts[0]
+        if (location.worn !== true || wearing.has(location.humanId) || object.parts.length !== 1 || hide.kind !== 'hide' ||
+            !text(hide.species) || hide.species !== living.get(location.humanId) || hide.fragmentOf !== undefined) return false
+        wearing.add(location.humanId)
+      }
+    } else if (location.kind !== 'ground' || !inside(location) || location.humanId !== undefined ||
+        location.worn !== undefined) return false
+    return list(object.parts, part => {
+      if (!record(part) || !text(part.id) || !text(part.kind) || !materialNames.has(part.kind) ||
+          !finite(part.mass) || part.mass <= 0 || part.mass > MAX_PART_MASS ||
+          !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
+          occupiedIds.has(part.id) || archived.has(part.id)) return false
+      if (!optional(part.species, species => part.kind === 'hide' && (species === 'rabbit' || species === 'deer' || species === 'wolf')) ||
+          !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide') && id !== part.id && objectSerial(id) > 0)) return false
+      const serial = objectSerial(part.id)
+      if (!serial || (typeof nextId === 'number' && serial >= nextId)) return false
+      occupiedIds.add(part.id)
+      return true
+    }, MATERIAL_PART_LIMIT)
+  }))
+}
+
+function validBrine(world: Fields, inside: (point: Fields) => boolean): boolean {
+  const ids = new Set<string>()
+  const maxCapacityKg = 100
+  return optional(world.emittedMatterKg, nonNegative) && optional(world.brinePools, pools => list(pools, pool => {
+    if (!record(pool) || !text(pool.id) || !/^brine-[1-9]\d*$/.test(pool.id) || ids.has(pool.id) ||
+        !inside(pool) || !between(pool.capacityKg, 0, maxCapacityKg) || pool.capacityKg === 0 ||
+        !between(pool.waterKg, 0, pool.capacityKg) || !between(pool.dissolvedSaltKg, 0, maxCapacityKg * SALT_SOLUBILITY_KG_PER_KG_WATER) ||
+        !optional(pool.runoffSaltKg, nonNegative)) return false
+    ids.add(pool.id)
+    return true
+  }, 3))
 }
 
 function validIslandHistory(world: Fields, cellCount: number): boolean {
@@ -241,8 +348,12 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
   if (!optional(value.forestRecruits, recruits => entities(recruits, entry =>
     (entry.species === 'oak' || entry.species === 'alder') && nonNegative(entry.bornAt) &&
     positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), 24))) return false
+  const livingHumans = new Map<string, unknown>()
   return entities(value.humans, entry => {
     // Births use this counter directly. Parents may have died and left the island.
-    return text(entry.id) && human(entry, inside, maxGeneration, elapsedSeconds) && validHumanSerial(entry.id, nextHumanId)
-  }) && entities(value.animals, entry => animal(entry, inside)) && entities(value.resources, resource)
+    if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds) || !validHumanSerial(entry.id, nextHumanId)) return false
+    if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry.hide)
+    return true
+  }) && entities(value.animals, entry => animal(entry, inside)) && entities(value.resources, resource) &&
+    validObjects(value, inside, livingHumans, ids, archived) && validBrine(value, inside)
 }

@@ -2,6 +2,8 @@ import type { Human, SpatialMemory, World, WorldEventSink } from '../../types/si
 import { readKnowledge, writeKnowledge, type LearningKind } from './waterKnowledge'
 import { logHuman } from '../islandJournal'
 import { exchangeWords } from '../language'
+import type { MaterialPractice } from '../../types/materialPractice'
+import { describeGesture, samePractice, storePractice } from './materialLearning'
 export { logHuman } from '../islandJournal'
 import { traversableFraction } from '../terrainMovement'
 
@@ -75,6 +77,7 @@ export function decayMemories(human: Human, dt: number): void {
 
 type Share =
   | { type: 'knowledge'; subject: LearningKind; confidence: number; gain: number }
+  | { type: 'material'; practice: MaterialPractice; confidence: number; gain: number }
   | { type: 'belief'; confidence: number; gain: number }
   | { type: 'craft'; technique: typeof techniques[number]; value: number; confidence: number; gain: number }
   | { type: 'location'; memory: SpatialMemory; gain: number }
@@ -92,6 +95,13 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
     const confidence = insight.confidence * testimonyRetention
     const gain = confidence - (recipient[technique.field]?.confidence ?? 0)
     if (gain > (best?.gain ?? 0)) best = { type: 'craft', technique, value: insight.value, confidence, gain }
+  }
+  for (const practice of donor.materialKnowledge ?? []) {
+    const confidence = practice.confidence * testimonyRetention
+    if (confidence <= (best?.gain ?? 0)) continue
+    const own = recipient.materialKnowledge?.find(entry => samePractice(entry, practice))
+    const gain = confidence - (own?.confidence ?? 0)
+    if (gain > (best?.gain ?? 0)) best = { type: 'material', practice, confidence, gain }
   }
   for (const source of donor.spatialMemory) {
     const strength = source.strength * testimonyRetention
@@ -112,6 +122,13 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
 
 function passOn(world: World, donor: Human, recipient: Human, share: Share): boolean {
   const source = /^[aeiouyàâäéèêëîïôöùûüœ]/iu.test(donor.name) ? `d’${donor.name}` : `de ${donor.name}`
+  if (share.type === 'material') {
+    if (!storePractice(recipient, { ...share.practice, confidence: share.confidence, source: 'testimony' })) return false
+    const gesture = describeGesture(share.practice)
+    logHuman(recipient, `A reçu ${source} un témoignage sur le geste « ${gesture} ».`, world)
+    logHuman(donor, `A parlé du geste « ${gesture} » à ${recipient.name}.`)
+    return true
+  }
   if (share.type === 'belief') {
     recipient.belief = { confidence: share.confidence, source: 'testimony', fromId: donor.id, fromName: donor.name }
     logHuman(recipient, `A entendu ${donor.name} témoigner d’une présence divine.`, world)

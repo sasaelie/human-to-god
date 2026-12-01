@@ -1,6 +1,8 @@
+import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
 import { isWaterKind } from './waterKnowledge'
+import { distinctTrials, samePractice } from './materialLearning'
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
@@ -118,6 +120,24 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
       trialWeight: (0.35 + 0.4 * danger) * (1 - 0.75 * technique.confidence) * energy,
     })
   }
+  if (view.materialOptions?.length) {
+    const trials = distinctTrials(view.materialOptions)
+    for (const action of trials) {
+      const known = view.materialKnowledge?.find(practice => samePractice(practice, action))
+      const confidence = known?.confidence ?? 0
+      // A general forecast can suggest an unfamiliar pairing; firsthand evidence progressively takes precedence.
+      const prediction = view.gestureEstimates?.[action.gesture]
+      const generalization = 0.35 * (1 - confidence) * (prediction ?? 0)
+      const effect = (known?.change ?? 0) * confidence + generalization
+      const curiosity = view.dna.curiosity
+      const interest = curiosity * effect * (1 - 0.95 * confidence)
+      options.push({
+        decision: { type: 'manipulate', action },
+        score: energy * ((known?.value ?? 0) * confidence + interest),
+        trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / trials.length,
+      })
+    }
+  }
   if (!view.basket) return options
   const carried = view.basket.berry
   if (carried) {
@@ -161,9 +181,12 @@ export class LocalLearningBrain implements AgentBrain {
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
     // Benefits and costs come from the individual's observed changes.
     const thirstRelief = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
-    const outcome = 'capacityGained' in experience ? experience.capacityGained + experience.deltaEnergy / 50
+    const outcome = experience.action === 'witnessBite' ? -experience.observedDamage / 30
+      : experience.action === 'jointDisplay' ? experience.distanceGained / 2.5 + experience.deltaEnergy / 12
+      : 'capacityGained' in experience ? experience.capacityGained + experience.deltaEnergy / 50
       : experience.action === 'intercept' ? experience.intercepted
       : experience.action === 'rest' ? experience.deltaEnergy
+      : experience.action === 'manipulate' ? experience.deltaEnergy / 20
       : experience.deltaHealth / 30 - experience.deltaHunger / 60 + thirstRelief
     const reward = Math.max(-1, Math.min(1, outcome))
     const rate = 1 / (1 + 2 * previous.confidence)
@@ -174,8 +197,8 @@ export class LocalLearningBrain implements AgentBrain {
   }
 
   decide(view: AgentPerception, random: () => number): AgentDecision {
-    const escape = flee(view)
-    if (escape) return escape
+    const socialOrEscape = collectiveChoice(view, flee(view), random)
+    if (socialOrEscape) return socialOrEscape
 
     const { curiosity, caution } = view.dna
     const appetite = clamp01((view.hunger - 8) / 72)

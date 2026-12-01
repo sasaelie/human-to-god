@@ -1,6 +1,7 @@
-import type { KnowledgeKind, PracticalKind, WaterKind } from './simulation'
+import type { KnowledgeKind, Position, PracticalKind, WaterKind } from './simulation'
+import type { MaterialAction } from './materials'
 
-export type NeuralKind = KnowledgeKind | WaterKind | PracticalKind
+export type NeuralKind = KnowledgeKind | WaterKind | PracticalKind | MaterialAction['gesture']
 
 /** Observable body and surroundings at the start of an interaction; time is in simulation seconds. */
 export interface NeuralContext {
@@ -15,6 +16,8 @@ export interface NeuralContext {
 
 export interface NeuralEpisode {
   context: NeuralContext
+  /** Observed location of the interaction, absent from older memories. */
+  position?: Position
   kind: NeuralKind
   reward: number
 }

@@ -223,7 +223,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const unbind = bindCamera(canvas, camera, schedule, (point, radius, scale) => {
       const { layers } = current.current
       const hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
-      if ((layers.relief || world.burnScars?.length) && !hit.entityId && !hit.remainsId) {
+      if ((layers.relief || world.burnScars?.length) && !hit.entityId && !hit.remainsId && !hit.objectId && !hit.poolId) {
         renderer ??= new CanvasRenderer(world)
         hit.treePoint = renderer.pickTree(point, layers.relief)
         hit.treeId = hit.treePoint?.id

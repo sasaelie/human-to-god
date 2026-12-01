@@ -1,14 +1,17 @@
 import type { NeuralContext, NeuralEpisode, NeuralKind, NeuralMemory } from '../../types/neural'
+import type { Position } from '../../types/simulation'
 import { PHYSIOLOGY } from '../constants'
 import type { Experience } from './AgentBrain'
+import { materialGestures } from '../../types/materialPractice'
 
 export const SHORT_MEMORY_SECONDS = 24
 export const MEDIUM_MEMORY_SECONDS = 300
 const shortLimit = 8, mediumLimit = 16
 const inputs = 6, hidden = 8
 const inputStride = inputs + 1, outputStride = hidden + 1 // The last weight of each row is its bias.
-const kinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human', 'fresh_water', 'salt_water',
+const initialKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human', 'fresh_water', 'salt_water',
   'basket', 'barkGuard', 'hide', 'rest'] as const satisfies readonly NeuralKind[]
+const kinds: readonly NeuralKind[] = [...initialKinds, ...materialGestures]
 const weightLimit = 4
 const clamp = (x: number, limit = 1): number => Math.max(-limit, Math.min(limit, x))
 
@@ -42,6 +45,7 @@ function activate(memory: NeuralMemory, input: readonly number[]): number[] {
 }
 
 function output(memory: NeuralMemory, units: readonly number[], row: number): number {
+  if (row >= memory.outputWeights.length) return 0 // This output had no weights in the original save format.
   let sum = memory.outputWeights[row + hidden]
   for (let h = 0; h < hidden; h++) sum += memory.outputWeights[row + h] * units[h]
   return Math.tanh(sum)
@@ -71,6 +75,9 @@ function outcome(experience: Experience): number {
   if ('capacityGained' in experience) return clamp(experience.capacityGained + experience.deltaEnergy / 50)
   if (experience.action === 'intercept') return experience.intercepted
   if (experience.action === 'rest') return clamp(experience.deltaEnergy / PHYSIOLOGY.sleepEnergyPerSecond)
+  // For a gesture the target describes a perceptible effect, discounted by real effort.
+  // The policy weighs that prediction with curiosity rather than treating it as nourishment or health.
+  if (experience.action === 'manipulate') return clamp(Number(experience.changed) + experience.deltaEnergy / 20)
   const hydration = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
   return clamp(experience.deltaHealth / 30 - experience.deltaHunger / 60 + hydration)
 }
@@ -127,7 +134,9 @@ function copyContext({ time, hunger, energy, thirst, wetness, temperature, canop
   return context
 }
 
-const copyEpisode = ({ kind, reward, context }: NeuralEpisode): NeuralEpisode => ({ kind, reward, context: copyContext(context) })
+const copyEpisode = ({ kind, reward, context, position }: NeuralEpisode): NeuralEpisode => ({
+  kind, reward, context: copyContext(context), ...(position && { position: { x: position.x, y: position.y } }),
+})
 
 export function cloneNeuralMemory(memory: NeuralMemory): NeuralMemory {
   return { ...memory, recent: memory.recent.map(copyEpisode), retained: memory.retained.map(copyEpisode),
@@ -144,8 +153,10 @@ function insertEpisode(list: NeuralEpisode[], sample: NeuralEpisode, limit: numb
 
 export function trainNeuralMemory(previous: NeuralMemory | undefined, context: NeuralContext, experience: Experience): NeuralMemory {
   const memory = previous ? cloneNeuralMemory(previous) : emptyMemory()
-  const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: outcome(experience) }
+  const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: outcome(experience),
+    position: { x: experience.position.x, y: experience.position.y } }
   if (!isNeuralContext(context) || !Number.isFinite(sample.reward)) return memory
+  while (memory.outputWeights.length < kinds.length * outputStride) memory.outputWeights.push(0)
   const now = Math.max(context.time, memory.recent.at(-1)?.context.time ?? 0, memory.retained.at(-1)?.context.time ?? 0)
   memory.recent = memory.recent.filter(item => ageOf(item, now) <= SHORT_MEMORY_SECONDS)
   memory.retained = memory.retained.filter(item => ageOf(item, now) <= MEDIUM_MEMORY_SECONDS)
@@ -196,20 +207,25 @@ function weights(value: unknown, size: number): boolean {
   return true
 }
 
-function episodes(value: unknown, limit: number, at: number): boolean {
+function episodes(value: unknown, limit: number, at: number, inside?: (point: Position) => boolean): boolean {
   if (!Array.isArray(value) || value.length > limit) return false
   let last = 0
   for (const item of value as unknown[]) {
     if (!record(item) || !kinds.some(kind => kind === item.kind) || !isNeuralContext(item.context, at) ||
       item.context.time < last || !between(item.reward, -1, 1)) return false
+    const point = item.position
+    if (point !== undefined && (!record(point) || !between(point.x, 0, Infinity) || !between(point.y, 0, Infinity) ||
+      (inside && !inside({ x: point.x, y: point.y })))) return false
     last = item.context.time
   }
   return true
 }
 
-export function isNeuralMemory(value: unknown, at = Infinity): value is NeuralMemory {
+export function isNeuralMemory(value: unknown, at = Infinity, inside?: (point: Position) => boolean): value is NeuralMemory {
   return record(value) && value.version === 1 && between(value.learned, 0, Number.MAX_SAFE_INTEGER) &&
-    Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at) &&
-    episodes(value.retained, Math.min(mediumLimit, value.learned), at) && weights(value.inputWeights, hidden * inputStride) &&
-    weights(value.outputWeights, kinds.length * outputStride)
+    Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at, inside) &&
+    episodes(value.retained, Math.min(mediumLimit, value.learned), at, inside) && weights(value.inputWeights, hidden * inputStride) &&
+    (weights(value.outputWeights, kinds.length * outputStride) || (weights(value.outputWeights, initialKinds.length * outputStride) &&
+      [...value.recent as NeuralEpisode[], ...value.retained as NeuralEpisode[]].every(sample =>
+        initialKinds.some(kind => kind === sample.kind))))
 }

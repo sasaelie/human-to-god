@@ -1,4 +1,5 @@
 import type { NeuralKind } from '../../types/neural'
+import type { MaterialAction } from '../../types/materials'
 import type { Knowledge } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
 import { LocalLearningBrain } from './LocalLearningBrain'
@@ -37,8 +38,12 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       if (isWaterKind(kind)) waterKnowledge[kind] = interpret(kind, waterKnowledge[kind])
       else knowledge[kind] = interpret(kind, knowledge[kind])
     }
+    const gestureEstimates: Partial<Record<MaterialAction['gesture'], number>> = {}
+    for (const action of view.materialOptions ?? []) {
+      if (gestureEstimates[action.gesture] === undefined) gestureEstimates[action.gesture] = predict(action.gesture)
+    }
     return super.decide({
-      ...view, knowledge, waterKnowledge, restKnowledge: interpret('rest', view.restKnowledge),
+      ...view, knowledge, waterKnowledge, gestureEstimates, restKnowledge: interpret('rest', view.restKnowledge),
       craftKnowledge: view.fibresHere && !view.basket ? interpret('basket', view.craftKnowledge) : view.craftKnowledge,
       guardKnowledge: view.barkHere && !view.barkGuard ? interpret('barkGuard', view.guardKnowledge) : view.guardKnowledge,
       hideKnowledge: view.hideSourceHere ? interpret('hide', view.hideKnowledge) : view.hideKnowledge,

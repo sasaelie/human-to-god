@@ -5,6 +5,7 @@ import type { TreeDetails } from '../engine/forest'
 import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
+import { availableBones } from '../engine/materials'
 import { wolfHunger, wolfSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
@@ -52,10 +53,11 @@ function AnimalDetails({ animal, breeding }: { animal: Animal; breeding: AnimalB
 function BodyDetails({ body }: { body: Remains }) {
   const stage = decayStage(body.decay)
   return <section className="natural-details"><h3>Sur le terrain</h3>
-    <dl><div><dt>État</dt><dd>{stages[stage]}</dd></div>
+    <dl><div><dt>État</dt><dd>{stage === 'bones' && !availableBones(body) ? 'Os tous prélevés' : stages[stage]}</dd></div>
+      {stage === 'bones' && <div><dt>Os détachables restants</dt><dd>{availableBones(body)}</dd></div>}
       {body.species !== 'human' && <div><dt>Peau</dt><dd>{body.hideTaken ? 'Déjà prélevée' : stage === 'bones' ? 'Décomposée' : 'Disponible'}</dd></div>}
     </dl>
-    {body.species !== 'human' && <p>{stage === 'bones' ? 'Le squelette reste à cet endroit.' :
+    {body.species !== 'human' && <p>{stage === 'bones' ? 'Les os encore présents peuvent être détachés et transportés.' :
       !body.hideTaken ? 'Un humain qui explore cette dépouille peut en prélever la peau et la porter.' : 'La dépouille poursuit sa décomposition.'}</p>}
   </section>
 }

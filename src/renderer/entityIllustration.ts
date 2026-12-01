@@ -1,9 +1,12 @@
 import type { Animal, Human, Position, Remains, Resource, World } from '../types/simulation'
 import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT, hasAvailableHide, settledAnimalCount } from '../engine/remains'
 import { maturityAge } from '../engine/animalSociety'
+import { availableBones, skeletalRevision } from '../engine/materials'
 import { plantGrowth, plantStage } from '../engine/systems/resourceSystem'
 import { dot, ink, strokeInk } from './atlasInk'
-import { paintLooseHide, paintRemains } from './remainsIllustration'
+import { paintLooseHide, paintRemainingBones, paintRemains } from './remainsIllustration'
+import type { MaterialObject } from '../types/materials'
+import { materialBox, materialSprite, materialSpriteKey, materialUnit, paintBrinePool, paintMaterial } from './materialIllustration'
 
 type Ink = CanvasRenderingContext2D
 
@@ -163,6 +166,8 @@ export interface MapHit {
   animalId?: string
   plantId?: string
   remainsId?: string
+  objectId?: string
+  poolId?: string
   /** Ground contact of the tree whose illustrated crown or trunk was touched. */
   treePoint?: Position & { id: string }
   treeId?: string
@@ -198,15 +203,31 @@ export function pickIllustration(world: World, point: Position, scale: number): 
     const height = stage === 'seed' ? 5.0 : 8.8
     if (covers(plant, width * unit, height * unit)) return { entityId: plant.id, plantId: plant.id }
   }
+  const objects = world.objects ?? []
+  const objectUnit = materialUnit(scale)
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const object = objects[i], pointOnGround = object.location
+    if (pointOnGround.kind !== 'ground') continue
+    if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
+        point.y >= pointOnGround.y - 10 * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin) {
+      return { objectId: object.id }
+    }
+  }
   const unit = remainsUnit(scale)
   const bodies = world.remains ?? []
   for (let i = bodies.length - 1; i >= 0; i--) {
     const body = bodies[i]
+    if (body.bonesTaken && !availableBones(body)) continue
     const halfWidth = body.species === 'rabbit' && !hasAvailableHide(body) ? 9 : 14
     if (Math.abs(body.x - point.x) <= halfWidth * unit + margin &&
         point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin) {
       return { remainsId: body.sourceId }
     }
+  }
+  for (const pool of world.brinePools ?? []) {
+    const dx = (point.x - pool.x) / (11 * objectUnit + margin)
+    const dy = (point.y - pool.y) / (5 * objectUnit + margin)
+    if (dx * dx + dy * dy <= 1) return { poolId: pool.id }
   }
   return {}
 }
@@ -289,6 +310,11 @@ export class EntityIllustrations {
 
   private drawRemains(ctx: Ink, body: Remains, unit: number): void {
     const { decay, species } = body
+    if (body.bonesTaken) {
+      const count = availableBones(body)
+      if (count) this.stamp(ctx, body, unit, remainsBox, `picked-bones-${count}`, (ink, item) => paintRemainingBones(ink, availableBones(item)))
+      return
+    }
     const halfWidth = 0.045
     if (species !== 'human' && decay >= BONES_DECAY_START + halfWidth) {
       this.stamp(ctx, body, unit, remainsBox, `remains-${species}-bones`, remainsPaint.bones)
@@ -315,12 +341,12 @@ export class EntityIllustrations {
 
   /** A long-lived world can have thousands of skeletons. Cache the settled group
    * only beyond that ordinary sprite workload. Cap its backing store at 8 MiB. */
-  private drawSettled(ctx: Ink, bodies: Remains[], count: number, unit: number,
+  private drawSettled(ctx: Ink, bodies: Remains[], count: number, unit: number, revision: number,
     visible: (body: Remains) => boolean): number {
     if (count < 512) return 0
     const { width, height } = ctx.canvas
     const m = ctx.getTransform()
-    const viewKey = [width, height, m.a, m.d, m.e, m.f, unit].join('/')
+    const viewKey = [width, height, m.a, m.d, m.e, m.f, unit, revision].join('/')
     let cache = this.bonesLayer
     if (!cache) {
       cache = this.bonesLayer = { image: document.createElement('canvas'), source: bodies, painted: 0, viewKey: '' }
@@ -366,17 +392,41 @@ export class EntityIllustrations {
     ctx.save()
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
+    const objectSize = materialUnit(scale)
+    for (const pool of world.brinePools ?? []) {
+      this.stamp(ctx, pool, objectSize, materialBox, pool.waterKg > 0 ? 'pool-wet' : 'pool-dry', paintBrinePool)
+    }
     if (world.remains?.length) {
       const left = -transform.e / transform.a - 15 * remainsSize
       const right = (ctx.canvas.width - transform.e) / transform.a + 15 * remainsSize
       const top = -transform.f / transform.d - 6 * remainsSize
       const bottom = (ctx.canvas.height - transform.f) / transform.d + 10 * remainsSize
       const visible = (body: Remains) => body.x >= left && body.x <= right && body.y >= top && body.y <= bottom
-      const settled = this.drawSettled(ctx, world.remains, settledAnimalCount(world.remains), remainsSize, visible)
+      const settled = this.drawSettled(ctx, world.remains, settledAnimalCount(world.remains), remainsSize, skeletalRevision(world), visible)
       for (let i = settled; i < world.remains.length; i++) {
         const body = world.remains[i]
         if (visible(body)) this.drawRemains(ctx, body, remainsSize)
       }
+    }
+    const pad = 13 * objectSize
+    const left = -transform.e / transform.a - pad, right = (ctx.canvas.width - transform.e) / transform.a + pad
+    const top = -transform.f / transform.d - pad, bottom = (ctx.canvas.height - transform.f) / transform.d + pad
+    const inHand = new Map<string, MaterialObject[]>()
+    for (const object of world.objects ?? []) {
+      const location = object.location
+      if (!object.parts.length) continue
+      if (location.kind === 'carried') {
+        if (!location.worn) {
+          const held = inHand.get(location.humanId)
+          if (held) held.push(object)
+          else inHand.set(location.humanId, [object])
+        }
+        continue
+      }
+      if (location.x < left || location.x > right ||
+          location.y < top || location.y > bottom) continue
+      const shape = materialSprite(object, location)
+      this.stamp(ctx, shape, objectSize, materialBox, materialSpriteKey(shape), paintMaterial)
     }
     for (const plant of world.resources) {
       this.drawPlant(ctx, plant, plantSize, world.elapsedSeconds)
@@ -394,6 +444,12 @@ export class EntityIllustrations {
       const unit = humanUnit(human, scale)
       drawRevelationHalo(ctx, human, unit, scale)
       this.stamp(ctx, human, unit, personBox, key, person)
+      const held = inHand.get(human.id)
+      if (held) for (const [index, item] of held.entries()) {
+        const point = { x: human.x + (index ? -5.4 : 5.4) * unit, y: human.y - 7.2 * unit }
+        const shape = materialSprite(item, point)
+        this.stamp(ctx, shape, unit * .55, materialBox, materialSpriteKey(shape), paintMaterial)
+      }
     }
     ctx.restore()
   }

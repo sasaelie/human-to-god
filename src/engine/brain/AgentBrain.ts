@@ -1,10 +1,15 @@
+import type { Cooperation } from '../../types/cooperation'
 import type { BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 import type { NeuralContext, NeuralMemory } from '../../types/neural'
+import type { MaterialAction, MaterialOpportunity } from '../../types/materials'
+import type { MaterialPractice } from '../../types/materialPractice'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
   readonly id: string
   readonly kind: KnowledgeKind | WaterKind
+  readonly rallyFor?: string
+  readonly sleeping?: boolean
   readonly inReach: boolean
   /** Measured at this observation; hand-built perceptions may supply only coordinates. */
   readonly distance?: number
@@ -16,6 +21,9 @@ export interface AgentPerception extends Readonly<Position> {
   readonly time: number
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
+  readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
+  readonly materialKnowledge?: readonly Readonly<MaterialPractice>[]
+  readonly gestureEstimates?: Readonly<Partial<Record<MaterialAction['gesture'], number>>>
   readonly thirst?: number
   readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>
   readonly hunger: number
@@ -31,6 +39,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly basket?: Readonly<{ berry?: BerryKind }>
   readonly craftKnowledge?: Readonly<Knowledge>
   readonly restKnowledge: Readonly<Knowledge>
+  readonly cooperation?: Readonly<Cooperation>
   readonly isSleeping?: boolean
   readonly heading?: Readonly<Position>
   readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
@@ -47,11 +56,17 @@ export type ToolDecision =
   | { type: 'eatStored' }
   | { type: 'discardStored' }
 
+export type CollectiveDecision =
+  | { type: 'warnPeer'; targetId: string }
+  | { type: 'rally'; targetId: string; leaderId?: string }
+
 export type AgentDecision =
+  | CollectiveDecision
   | ToolDecision
+  | { type: 'manipulate'; action: MaterialAction }
   | { type: 'idle' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall'; targetId?: string }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup'; targetId?: string }
   | { type: 'interact'; targetId: string }
 
 export interface EntityExperience {
@@ -91,7 +106,24 @@ export interface GuardInterception {
 }
 
 /** Energy feedback is local to the individual's own rest, separate from encounters. */
-export type Experience = EntityExperience | WaterExperience | CraftExperience | GuardInterception | {
+export interface MaterialExperience {
+  readonly action: 'manipulate'
+  readonly kind: MaterialAction['gesture']
+  readonly position: Readonly<Position>
+  readonly deltaEnergy: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+  readonly changed: boolean
+}
+
+export type SocialExperience = Readonly<{
+  position: Readonly<Position>; deltaHealth: 0; deltaHunger: 0
+}> & (
+  | { action: 'witnessBite'; kind: 'predator'; observedDamage: number }
+  | { action: 'jointDisplay'; kind: 'human'; distanceGained: number; deltaEnergy: number }
+)
+
+export type Experience = SocialExperience | EntityExperience | WaterExperience | CraftExperience | GuardInterception | MaterialExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

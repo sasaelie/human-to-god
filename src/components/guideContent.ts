@@ -6,7 +6,7 @@ import {
 import type { MapPower } from '../engine/godPowers'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities, mapSignals, mapWaters } from './MapLegend'
+import { mapBiomes, mapEntities, mapMaterials, mapSignals, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -54,7 +54,7 @@ const entityTips = {
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
   Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
   'Peau animale': 'Avant le stade des os, la fourrure brun clair près d’une dépouille animale indique une peau à prélever. Portée par un humain, elle arrête une morsure de loup puis se déchire.',
-  Ossements: 'Les os ivoire d’un animal restent sur le lieu de sa mort. Les ossements humains finissent par disparaître.',
+  Ossements: 'La fiche d’un squelette indique le nombre d’os encore détachables. Chaque prélèvement réduit ce nombre. Les os détachés gardent leur origine.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
 
 const waterTips = {
@@ -99,6 +99,10 @@ export const guideSections: readonly GuideSection[] = [
         items: mapEntities.map(({ title, color, icon }) => ({ label: title, color, icon, text: entityTips[title] })),
       },
       {
+        title: 'Objets et matières',
+        items: mapMaterials.map(({ title, color, icon, text }) => ({ label: title, color, icon, text })),
+      },
+      {
         title: 'Naviguer',
         items: [
           { label: 'Au doigt ou à la souris', icon: Hand, text: 'Glissez pour déplacer la carte. Pincez avec deux doigts ou tournez la molette pour zoomer autour du point visé.' },
@@ -128,6 +132,8 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
           { label: 'Dernière décision', icon: ScanEye, text: 'Ouvrez Savoirs dans la fiche d’un humain pour voir son dernier choix. Retrouvez dans le journal individuel les conséquences vécues et les circonstances dans lesquelles il emploie des mots.' },
+          { label: 'Objets transportés', icon: Hand, text: 'Touchez Objets dans une fiche humaine pour inspecter les pièces transportées. Gestes et découvertes indique comment la personne a appris et sa confiance. Au sol, certains assemblages abritent de la pluie. Le couvert des objets apparaît dans la fiche d’un humain lorsqu’il en bénéficie.' },
+          { label: 'Alertes et coopération', icon: UsersRound, text: 'Dans Mémoire, retrouvez où un loup a été aperçu et qui a donné l’alerte. L’onglet Famille montre la confiance acquise envers les témoins et les effets appris d’une action en groupe.' },
           { label: 'Croyance en la présence divine', icon: Sparkles, text: 'Une première révélation donne une conviction de 80 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
           { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
           { label: 'Voir naître un enfant', icon: UsersRound, text: 'En pause, placez deux humains côte à côte sur la même prairie, puis passez à ×1. Les adultes créés par ce pouvoir commencent nourris et reposés. Ouvrez Journal de l’île → Naissances, puis Voir la fiche de l’enfant pour retrouver ses parents. Chez un adulte, l’onglet Famille indique les conditions de reproduction.' },

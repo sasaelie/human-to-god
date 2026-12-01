@@ -3,7 +3,8 @@ import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { CompassRose } from './components/CompassRose'
 import { GodDock } from './components/GodDock'
-import { InspectorSheet } from './components/InspectorSheet'
+import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
+import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
 import { NatureInspector, type NatureSubject } from './components/NatureInspector'
 import { IslandJournalSheet } from './components/IslandJournalSheet'
 import { WeatherSheet } from './components/WeatherSheet'
@@ -23,11 +24,12 @@ import { climateOf } from './engine/climate'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
 import { inspectTree } from './engine/forest'
+import { carriedObjects, materialShelterAt } from './engine/materials'
 import type { LanguageCommand } from './engine/language'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
-import type { Human, IslandJournalEntry, Position, WeatherControl, World, WorldStats } from './types/simulation'
+import type { IslandJournalEntry, Position, WeatherControl, World, WorldStats } from './types/simulation'
 
 function entityCounts(world: World) {
   return {
@@ -37,9 +39,11 @@ function entityCounts(world: World) {
   }
 }
 
-type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number; at: number; wordbook: World['wordbook']; initialTab?: 'Paroles' } |
+type Observation = ({ kind: 'person' } & HumanInspection) |
+  { kind: 'material'; subject: MaterialSubject } |
   { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
-type ObservationTarget = { kind: 'person' | 'nature'; id: string; initialTab?: 'Paroles' } | { kind: 'stats' }
+type ObservationTarget = { kind: 'person' | 'nature'; id: string; initialTab?: 'Paroles' } |
+  { kind: 'object' | 'pool'; id: string; partIds?: readonly string[] } | { kind: 'stats' }
 
 interface GameProps {
   simulation: SimulationEngine
@@ -94,13 +98,45 @@ function Game({ simulation, restored, game }: GameProps) {
       setObservation({ kind: 'stats', stats: simulation.getStats() })
       return
     }
+    if (watching.kind === 'object' || watching.kind === 'pool') {
+      if (watching.kind === 'object') {
+        const object = world.objects?.find(item => item.id === watching.id) ??
+          world.objects?.find(item => item.parts.some(part => watching.partIds?.includes(part.id)))
+        if (object) {
+          target.current = { kind: 'object', id: object.id, partIds: object.parts.map(part => part.id) }
+          setObservation({ kind: 'material', subject: materialDetails(world, object) })
+          return
+        }
+      } else {
+        const pool = world.brinePools?.find(item => item.id === watching.id)
+        if (pool) {
+          const objects = (world.objects ?? []).filter(({ location }) => location.kind === 'ground' &&
+            Math.floor(location.x) === Math.floor(pool.x) && Math.floor(location.y) === Math.floor(pool.y)).map(summarizeObject)
+          const spring = world.tiles[Math.floor(pool.y) * world.width + Math.floor(pool.x)]?.freshwater === 'spring'
+          setObservation({ kind: 'material', subject: { kind: 'pool', pool: { ...pool }, objects, spring } })
+          return
+        }
+      }
+      closeObservation()
+      setNotice({ text: 'L’observation de cette matière est terminée.' })
+      return
+    }
     if (watching.kind === 'person') {
       const human = world.humans.find(candidate => candidate.id === watching.id && candidate.health > 0)
       if (human) {
+        const contacts: Record<string, string> = {}
+        const ids = new Set(human.cooperation?.ties?.map(tie => tie.id))
+        if (human.cooperation?.warning) ids.add(human.cooperation.warning.fromId)
+        if (human.cooperation?.lastFollow) ids.add(human.cooperation.lastFollow.leaderId)
+        for (const id of ids) {
+          const name = world.humans.find(person => person.id === id)?.name ?? archivedIndividual(world, id)?.label
+          if (name) contacts[id] = name
+        }
         setObservation({
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
-          canopyCover: canopyCoverAt(world, human.x, human.y), at: world.elapsedSeconds,
+          canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at: world.elapsedSeconds,
           wordbook: world.wordbook?.slice(), initialTab: watching.initialTab,
+          carried: carriedObjects(world, human.id).map(summarizeObject), contacts,
         })
       } else {
         closeObservation()
@@ -199,17 +235,29 @@ function Game({ simulation, restored, game }: GameProps) {
     refreshObservation()
   }
 
+  function inspectMaterial(link: Pick<MaterialLink, 'kind' | 'id'>) {
+    if (link.kind === 'individual') { inspectIndividual(link.id); return }
+    target.current = { kind: link.kind, id: link.id }
+    setNotice(null)
+    refreshObservation()
+  }
+
   function mapTap(point: Position, radius: number, hit: MapHit) {
     setShowWelcome(false)
     if (power === 'inspect' && !layers.entities && !hit.treeId) {
       setNotice({ text: 'Touchez un arbre visible ou activez le calque Habitants et ressources.' })
       return
     }
-    const targetId = power === 'inspect' ? hit.entityId ?? hit.remainsId ?? hit.treeId : power === 'smite' ? hit.entityId : undefined
+    const targetId = power === 'inspect' ? hit.entityId ?? hit.objectId ?? hit.remainsId ?? hit.poolId ?? hit.treeId : power === 'smite' ? hit.entityId : undefined
     // A miss between two sprites strikes the ground under the pointer.
     const terrainOnly = power === 'smite' && (!layers.entities || !targetId)
     const impact = terrainOnly && hit.treePoint ? hit.treePoint : point
     const result = game.onPower({ power, point: impact, radius, targetId, terrainOnly })
+    if (power === 'inspect' && result.ok && (result.objectId || result.poolId)) {
+      if (result.objectId) inspectMaterial({ kind: 'object', id: result.objectId })
+      else if (result.poolId) inspectMaterial({ kind: 'pool', id: result.poolId })
+      return
+    }
     const inspectedId = result.humanId ?? result.animalId ?? result.plantId ?? result.remainsId
     if (power === 'inspect' && result.ok && inspectedId) {
       target.current = { kind: result.humanId ? 'person' : 'nature', id: inspectedId }
@@ -380,10 +428,14 @@ function Game({ simulation, restored, game }: GameProps) {
         <InspectorSheet
           key={observation.human.id}
           human={observation.human}
+          carried={observation.carried}
+          contacts={observation.contacts}
+          onInspectObject={id => inspectMaterial({ kind: 'object', id })}
           initialTab={observation.initialTab}
           wordbook={observation.wordbook}
           onSpeak={speak}
           canopyCover={observation.canopyCover}
+          objectCover={observation.objectCover}
           at={observation.at}
           family={observation.family}
           onInspect={inspectIndividual}
@@ -395,6 +447,9 @@ function Game({ simulation, restored, game }: GameProps) {
         <NatureInspector key={target.current?.kind === 'nature' ? target.current.id : undefined}
           subject={observation.subject} family={observation.family} onInspect={inspectIndividual} onClose={closeObservation} />
       )}
+      {observation?.kind === 'material' && <MaterialInspector
+        key={observation.subject.kind === 'pool' ? observation.subject.pool.id : observation.subject.object.id}
+        subject={observation.subject} onOpen={inspectMaterial} onClose={closeObservation} />}
       {observation?.kind === 'stats' && (
         <IslandStatsModal stats={observation.stats} onClose={closeObservation} />
       )}

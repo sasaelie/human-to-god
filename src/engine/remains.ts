@@ -1,11 +1,12 @@
 import type { Animal, Human, Remains, World } from '../types/simulation'
-import { RESOURCES } from './constants'
+import { BONES_DECAY_START, RESOURCES } from './constants'
+import { dropMaterialsAtDeath } from './materials'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
 
 export const FRESH_DECAY_LIMIT = 0.32
-export const BONES_DECAY_START = 0.74
+export { BONES_DECAY_START } from './constants'
 const temperateLifetimeSeconds = 120
 
 export function decayStage(decay: number): 'fresh' | 'decaying' | 'bones' {
@@ -51,6 +52,7 @@ export function leaveRemains(world: World, entity: Animal | Human): void {
   const remains = world.remains ??= []
   const atDeath = { sourceId: entity.id, x: entity.x, y: entity.y, decay: 0 }
   if (entity.kind === 'human') {
+    dropMaterialsAtDeath(world, entity)
     remains.push({ ...atDeath, species: 'human', name: entity.name })
   } else {
     remains.push({ ...atDeath, species: entity.species })

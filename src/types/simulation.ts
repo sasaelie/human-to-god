@@ -1,4 +1,8 @@
+import type { Cooperation } from './cooperation'
 import type { NeuralContext, NeuralMemory } from './neural'
+import type { BrinePool } from './chemistry'
+import type { MaterialObject } from './materials'
+import type { MaterialPractice } from './materialPractice'
 
 /** Positions use tile units. A tile at column x and row y has its centre at (x + .5, y + .5). */
 export interface Position {
@@ -87,8 +91,10 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
   neuralMemory?: NeuralMemory
+  materialKnowledge?: MaterialPractice[]
   /** Most recent intention, recorded from the decision before its physical outcome. */
   thought?: { at: number; text: string }
+  cooperation?: Cooperation
   language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   spatialMemory: SpatialMemory[]
@@ -141,6 +147,7 @@ export interface Remains extends Position {
   species: 'human' | Animal['species']
   name?: string
   hideTaken?: boolean
+  bonesTaken?: number
   /** Progress from death (0) to finished decomposition (1). */
   decay: number
 }
@@ -226,6 +233,13 @@ export interface ForestRecruit extends Position {
 }
 
 export interface World {
+  brinePools?: BrinePool[]
+  /** Mass of volatile matter released by heated wood, in kilograms. */
+  emittedMatterKg?: number
+  objects?: MaterialObject[]
+  /** An early intervention created an object before a legacy world received its natural material stock. */
+  materialStockPending?: true
+  nextObjectId?: number
   wordbook?: { word: string; concept: WordConcept }[]
   /** Founding trees are reconstructed from the terrain and seed. */
   forestRecruits?: ForestRecruit[]

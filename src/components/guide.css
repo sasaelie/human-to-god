@@ -226,6 +226,8 @@
 .legend-guide-link { width: 100%; border: 0; border-top: 1px solid #c8c8a82e; }
 .legend-tabs { margin-inline: 8px; }
 .legend-tabs button { min-height: 32px; }
+.legend.is-open { min-width: min(13.2rem, calc(100% - 88px)); }
+.legend-rows.legend-materials { gap: 3px; max-height: min(15rem, 27dvh); overflow-y: auto; overscroll-behavior: contain; }
 .legend.is-open[data-tab="signals"] { width: min(17rem, calc(100% - 88px)); }
 .legend-signals {
   display: grid;

@@ -3,6 +3,7 @@ import { logHuman } from './brain/cognitiveMemory'
 import { nextSerial } from './entityIds'
 import { archiveDeath, individualLabel, remainsLabel } from './family'
 import { inspectTree } from './forest'
+import { materialLabel } from './materials'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
@@ -17,7 +18,7 @@ type TeachCommand = { power: 'teach'; humanId: string } & (
   { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
 )
 export type GodCommand = MapCommand | TeachCommand | LanguageCommand | { power: 'weather'; mode: WeatherControl }
-export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; event?: WorldEvent }
+export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; objectId?: string; poolId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
 const founderNames = ['Kael', 'Naïa', 'Ayo', 'Asha', 'Oran', 'Maï', 'Tarek', 'Ina', 'Yuna', 'Noam', 'Alma', 'Sol']
@@ -48,13 +49,15 @@ function targetAt(world: World, command: MapCommand): Entity | undefined {
 }
 
 function smite(world: World, impact: Position, target?: Entity): GodResult {
-  const fire = igniteFromLightning(world, impact)
+  const wetPool = world.brinePools?.some(pool => pool.waterKg > 0 &&
+    Math.floor(pool.x) === Math.floor(impact.x) && Math.floor(pool.y) === Math.floor(impact.y))
+  const fire = !wetPool && igniteFromLightning(world, impact)
   const event: WorldEvent = { kind: 'lightning', from: positionOf(impact) }
   if (!target) {
     const tile = impact.x >= 0 && impact.x < world.width && impact.y >= 0 && impact.y < world.height
       ? world.tiles[Math.floor(impact.y) * world.width + Math.floor(impact.x)] : undefined
     const message = fire ? 'La foudre frappe la végétation et attise un foyer.' :
-      !tile || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
+      wetPool || !tile || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
         'La foudre frappe le sol.'
     return { ok: true, message, event }
   }
@@ -149,6 +152,12 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
         return { ok: true, animalId: target.id, message: `Vous observez ${individualLabel(target)}.` }
       }
       if (target) return { ok: true, plantId: target.id, message: `Vous observez ${individualLabel(target)}.` }
+      if (command.targetId) {
+        const object = world.objects?.find(item => item.id === command.targetId && item.location.kind === 'ground')
+        if (object) return { ok: true, objectId: object.id, message: `Objet observé · ${materialLabel(object)}.` }
+        const pool = world.brinePools?.find(item => item.id === command.targetId)
+        if (pool) return { ok: true, poolId: pool.id, message: 'Vous observez le bassin côtier.' }
+      }
       const body = command.targetId && world.remains?.find(body => body.sourceId === command.targetId)
       if (body) return { ok: true, remainsId: body.sourceId, message: `Dépouille de ${remainsLabel(body)}.` }
       if (command.targetId?.startsWith('tree-')) {

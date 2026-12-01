@@ -1,4 +1,5 @@
 import type { AgentDecision, AgentPerception, PerceivedEntity } from './AgentBrain'
+import type { MaterialAction } from '../../types/materials'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'les baies ambrées', berry_toxic: 'les baies pourpres',
@@ -13,10 +14,21 @@ const attempts: Record<PerceivedEntity['kind'], string> = {
   fresh_water: 'Je vais boire ici.', salt_water: 'Je vais boire ici.',
 }
 
+const materialThoughts: Record<MaterialAction['gesture'], string> = {
+  take: 'Je vais essayer de ramasser cet objet.',
+  drop: 'Je vais poser cet objet ici.',
+  detach: 'Je vais essayer de détacher un morceau de ce squelette.',
+  rub: 'Je vais frotter ces deux surfaces l’une contre l’autre.',
+  join: 'Je vais essayer de faire tenir ces deux pièces ensemble.',
+  wear: 'Je vais essayer de porter cette peau sur les épaules.',
+}
+
 /** A player-facing interpretation of the actual intent. It teaches the agent nothing. */
 export function describeThought(view: AgentPerception, decision: AgentDecision): string {
   switch (decision?.type) {
+    case 'manipulate': return materialThoughts[decision.action.gesture]
     case 'move': {
+      if (decision.reason === 'regroup') return 'Je me rapproche d’une personne en qui j’ai confiance en m’éloignant du danger.'
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
       if (decision.reason === 'explore') return 'Je vais voir ce qu’il y a par là.'
       const target = view.nearby.find(entity => entity.id === decision.targetId)
@@ -36,6 +48,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
       }
       return attempt
     }
+    case 'warnPeer': return 'Je vais montrer à cette personne où la morsure a eu lieu.'
+    case 'rally': return 'Je vais essayer un geste commun avec les autres.'
     case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
     case 'weave': return 'Je vais essayer de tresser ces fibres.'
     case 'makeGuard': return 'Je vais essayer de façonner cette écorce.'

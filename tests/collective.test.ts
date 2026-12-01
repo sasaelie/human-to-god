@@ -1,0 +1,240 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { observeWolfBites, resolveJointDisplays } from '../src/engine/collective'
+import { createFounder } from '../src/engine/mapGenerator'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { applyDecision, learnFromBites, perceive } from '../src/engine/systems/interactionSystem'
+import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
+import type { Human, Tile, World } from '../src/types/simulation'
+
+const local = new LocalLearningBrain()
+const high = () => 0.99
+const low = () => 0.01
+
+function clearing(): World {
+  const size = 22
+  return {
+    width: size, height: size, seed: 1, randomState: 127, elapsedSeconds: 0, humans: [], resources: [], nextHumanId: 1,
+    animals: [{ id: 'wolf', kind: 'predator', species: 'wolf', x: 9.5, y: 8.5, hunger: 90 }],
+    tiles: Array.from({ length: size * size }, (): Tile => ({ biome: 'grass', elevation: 0.3, island: 'main' })),
+    islands: [{ id: 'main', name: 'Clairière', x: 11, y: 11 }], maxGeneration: 1,
+  }
+}
+
+function resident(world: World, name: string, x: number, y = 8.5): Human {
+  const human = createFounder(`human-${world.nextHumanId++}`, name, { x, y }, () => 0.6)
+  human.dna.sociability = 1
+  human.energy = 100
+  world.humans.push(human)
+  return human
+}
+
+function bite(world: World, brain: AgentBrain = local) {
+  const bites = updateWildlife(world, 0.05, low)
+  learnFromBites(world, bites, brain)
+  observeWolfBites(world, bites, brain)
+  return bites
+}
+
+test('seuls les témoins éveillés qui voient la victime et le loup apprennent des dégâts réellement subis', () => {
+  const world = clearing()
+  const victim = resident(world, 'Ayla', 9.7)
+  const witness = resident(world, 'Jo', 7.5)
+  const asleep = resident(world, 'Tao', 7.5, 9.5)
+  asleep.activity = 'sleeping'
+  const far = resident(world, 'Lia', 19.5)
+  const across = resident(world, 'Kael', 12.5)
+  for (let y = 0; y < world.height; y++) world.tiles[y * world.width + 11] = { island: null, biome: 'deep_water', elevation: -1 }
+  const seen: Experience[] = []
+  const recorder: AgentBrain = {
+    decide: () => ({ type: 'idle' }),
+    learn(previous, experience) { seen.push(experience); return local.learn(previous, experience) },
+  }
+  assert.equal(bite(world, recorder)[0].damage, 25)
+  assert.equal(victim.health, 75)
+  const observation = seen.find(sample => sample.action === 'witnessBite')
+  assert.ok(observation?.action === 'witnessBite')
+  assert.equal(observation.observedDamage, 25)
+  assert.equal(observation.deltaHealth, 0)
+  assert.equal(witness.health, 100)
+  assert.ok(witness.knowledge.predator.value < 0 && witness.knowledge.predator.confidence > 0)
+  assert.ok(witness.knowledge.predator.confidence < victim.knowledge.predator.confidence)
+  for (const other of [asleep, far, across]) assert.equal(other.knowledge.predator.confidence, 0)
+  assert.ok(witness.logs.some(line => line.includes(victim.name)))
+  // Give an unbitten, isolated person the same sensory input with or without the observed experience.
+  world.humans = [witness]
+  const experienced = perceive(world, witness)
+  const ignore = { ...experienced, cooperation: undefined, spatialMemory: [], knowledge: {
+    ...experienced.knowledge, predator: { value: 0, confidence: 0 },
+  } }
+  const before = local.decide(ignore, high), after = local.decide(experienced, high)
+  assert.ok(before.type === 'move' && before.direction.x > 0)
+  assert.ok(after.type === 'move' && after.direction.x < 0)
+})
+
+test('une interception n’est pas une preuve de blessure pour les voisins', () => {
+  const world = clearing()
+  const victim = resident(world, 'Ayla', 9.7)
+  const witness = resident(world, 'Jo', 7.5)
+  victim.barkGuard = true
+  const hits = bite(world)
+  assert.equal(hits[0].intercepted, true)
+  assert.equal(hits[0].damage, 0)
+  assert.equal(witness.cooperation, undefined)
+  assert.equal(witness.knowledge.predator.confidence, 0)
+})
+
+test('une alerte choisie devient un lien de confiance après confirmation locale et oriente un repli vers son auteur', () => {
+  const world = clearing()
+  const victim = resident(world, 'Ayla', 9.7)
+  const scout = resident(world, 'Jo', 6.5)
+  const listener = resident(world, 'Tao', 1.6)
+  bite(world)
+  assert.equal(structuredClone(listener).cooperation, undefined, 'hors de vue de la première morsure')
+  victim.x = 20
+  const warn = local.decide(perceive(world, scout), low)
+  assert.deepEqual(warn, { type: 'warnPeer', targetId: listener.id })
+  applyDecision(world, scout, warn, local, low)
+  assert.equal(listener.cooperation?.warning?.fromId, scout.id)
+  assert.equal(listener.cooperation?.ties, undefined)
+  assert.equal(listener.knowledge.predator.confidence, 0)
+  assert.ok(listener.spatialMemory.some(memory => memory.kind === 'danger'))
+
+  victim.x = 9.7
+  listener.x = 8
+  scout.x = 5
+  scout.y = 11
+  world.elapsedSeconds = 3.1
+  const motion = world.animals[0].motion
+  assert.ok(motion)
+  motion.biteCooldown = 0
+  bite(world)
+  const social = structuredClone(listener).cooperation
+  assert.ok(social?.warning?.confirmed)
+  assert.equal(social.ties?.[0].id, scout.id)
+  assert.ok((social.ties?.[0].trust ?? 0) > 0)
+  const follow = local.decide(perceive(world, listener), high)
+  assert.ok(follow.type === 'move' && follow.reason === 'regroup' && follow.targetId === scout.id && follow.direction.x < 0)
+})
+
+function groupTrial(count: number, physicalDraw: number) {
+  const world = clearing()
+  const actors = Array.from({ length: count }, (_, n) => resident(world, `Membre ${n + 1}`, 7.5, 8.5 + n * 0.2))
+  const spectator = resident(world, 'Témoin', 6.5)
+  const before = { x: world.animals[0].x, y: world.animals[0].y }
+  applyDecision(world, actors[0], { type: 'rally', targetId: 'wolf' }, local, high)
+  for (const actor of actors.slice(1)) {
+    applyDecision(world, actor, { type: 'rally', targetId: 'wolf', leaderId: actors[0].id }, local, high)
+  }
+  resolveJointDisplays(world, local, () => physicalDraw)
+  return { world, actors, spectator, before }
+}
+
+test('le nombre de participants volontaires change le résultat physique et le choix ultérieur au même tirage', () => {
+  const solo = groupTrial(1, 0)
+  assert.equal(solo.world.animals[0].x, solo.before.x)
+  assert.equal(solo.actors[0].cooperation?.displayKnowledge, undefined)
+  const pair = groupTrial(2, 0.62), trio = groupTrial(3, 0.62)
+  assert.equal(pair.world.animals[0].x, pair.before.x)
+  assert.ok(trio.world.animals[0].x > trio.before.x + 1)
+  for (const person of trio.actors) {
+    assert.equal(person.energy, 98)
+    assert.ok((person.cooperation?.displayKnowledge?.value ?? 0) > 0)
+    assert.ok((person.cooperation?.ties ?? []).every(tie => tie.id !== trio.spectator.id))
+  }
+  assert.equal(trio.spectator.energy, 100)
+  assert.equal(trio.spectator.cooperation, undefined)
+  assert.ok((pair.actors[0].cooperation?.displayKnowledge?.value ?? 0) < 0)
+  const actor = pair.actors[0]
+  pair.world.elapsedSeconds = 9
+  actor.knowledge.predator = { value: -0.8, confidence: 0.8 }
+  const failed = perceive(pair.world, actor)
+  const succeeded = { ...failed, cooperation: { ...failed.cooperation, displayKnowledge: trio.actors[0].cooperation?.displayKnowledge } }
+  assert.notEqual(local.decide(failed, () => 0.35).type, 'rally')
+  assert.deepEqual(local.decide(succeeded, () => 0.35), { type: 'rally', targetId: 'wolf' })
+})
+
+test('le moteur résout les engagements après les décisions et un loup bloqué ne produit aucun faux succès', () => {
+  const world = clearing()
+  world.animals[0].x = 9.99
+  for (let y = 0; y < world.height; y++) world.tiles[10 + y * world.width] = { island: null, biome: 'deep_water', elevation: -1 }
+  const a = resident(world, 'A', 7.5)
+  const b = resident(world, 'B', 7.5, 8.7)
+  const observer = resident(world, 'C', 7, 9)
+  const brain: AgentBrain = {
+    decide: view => view.id === observer.id ? { type: 'idle' } : view.id === a.id ? { type: 'rally', targetId: 'wolf' } :
+      { type: 'rally', targetId: 'wolf', leaderId: a.id },
+    learn: (previous, experience) => local.learn(previous, experience),
+  }
+  new SimulationEngine(world, brain).advance(0.05)
+  for (const actor of [a, b]) assert.ok((actor.cooperation?.displayKnowledge?.value ?? 0) < 0)
+  assert.equal(observer.cooperation, undefined)
+  assert.ok(world.animals[0].x < 10)
+})
+
+test('le choix du meneur dépend de l’issue passée ; une morsure ultérieure corrige sa réputation', () => {
+  const { world, actors } = groupTrial(3, 0)
+  const [initiator, follower, rival] = actors
+  assert.equal(initiator.cooperation?.lastFollow, undefined)
+  assert.equal(follower.cooperation?.lastFollow?.leaderId, initiator.id)
+  assert.ok(follower.logs.some(line => line.includes(`A suivi ${initiator.name}`)))
+  assert.equal(follower.cooperation?.ties?.some(tie => tie.id === rival.id), false)
+  const wolf = world.animals[0]
+  world.elapsedSeconds = 7
+  wolf.x = 9.5
+  wolf.y = 8.5
+  // The unproven candidate stands closer than the one the follower saw succeed.
+  rival.x = follower.x
+  rival.y = follower.y + 0.02
+  applyDecision(world, rival, { type: 'rally', targetId: wolf.id }, local, high)
+  applyDecision(world, initiator, { type: 'rally', targetId: wolf.id }, local, high)
+  resolveJointDisplays(world, local, low)
+  assert.equal(wolf.x, 9.5, 'deux initiateurs sans volontaire ne forment pas un groupe')
+  const view = perceive(world, follower)
+  const experienced = { ...view, cooperation: { ...view.cooperation, displayKnowledge: undefined } }
+  const novice = { ...experienced, cooperation: { ...experienced.cooperation, ties: [] } }
+  assert.notEqual(local.decide(novice, () => 0.44).type, 'rally')
+  const choice = local.decide(experienced, () => 0.44)
+  assert.deepEqual(choice, { type: 'rally', targetId: wolf.id, leaderId: initiator.id })
+  applyDecision(world, follower, choice, local, high)
+  resolveJointDisplays(world, local, low)
+  const trust = follower.cooperation?.ties?.find(tie => tie.id === initiator.id)?.trust ?? 0
+  assert.ok(trust > 0)
+  assert.equal(rival.cooperation?.lastFollow?.at, 0, 'le proposant indépendant n’a pas suivi cette fois')
+  world.elapsedSeconds = 8
+  wolf.x = follower.x
+  wolf.y = follower.y
+  assert.equal(bite(world)[0].humanId, follower.id)
+  assert.equal(follower.cooperation?.lastFollow?.hurt, true)
+  assert.ok((follower.cooperation?.ties?.find(tie => tie.id === initiator.id)?.trust ?? 0) < trust)
+})
+
+test('des fondateurs ignorants découvrent un geste commun par le moteur normal et nomment leur initiateur', () => {
+  const world = clearing()
+  world.randomState = 1
+  world.animals[0].x = 10
+  world.animals[0].y = 11
+  world.objects = []
+  for (let i = 0; i < 6; i++) {
+    const position = { x: 10 - (i % 3) * 1.3, y: 11 + Math.floor(i / 3) * 1.3 }
+    const person = createFounder(`human-${world.nextHumanId++}`, `H${i}`, position, () => 0.65)
+    Object.assign(person.dna, { sociability: 0.95, curiosity: 0.85, caution: 0.35 })
+    person.reproductionCooldown = 100
+    assert.equal(person.knowledge.predator.confidence, 0)
+    assert.equal(person.cooperation, undefined)
+    world.humans.push(person)
+  }
+  const engine = new SimulationEngine(world)
+  const successfulFollower = (person: Human) => person.cooperation?.lastFollow &&
+    (person.cooperation?.displayKnowledge?.value ?? 0) > 0
+  for (let i = 0; i < 24 && !world.humans.some(successfulFollower); i++) engine.advance(1)
+  const follower = world.humans.find(successfulFollower)
+  assert.ok(follower)
+  const leader = world.humans.find(person => person.id === follower.cooperation?.lastFollow?.leaderId)
+  assert.ok(leader)
+  assert.ok(world.journal?.some(entry => entry.message.includes('a vu un loup mordre')))
+  assert.ok(world.journal?.some(entry => entry.humanId === follower.id && entry.message.includes(`a suivi ${leader.name} et vu le loup reculer`)))
+  assert.ok(follower.cooperation?.ties?.some(tie => tie.id === leader.id && tie.trust > 0))
+})

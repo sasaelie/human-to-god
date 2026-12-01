@@ -1,3 +1,4 @@
+import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
@@ -7,12 +8,14 @@ import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, perceive, senseContext } from './systems/interactionSystem'
 import { climateOf, updateSurfaceMoisture } from './climate'
+import { updateChemistry } from './chemistry'
 import { updateFire } from './fireSystem'
 import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
 import { considerPrayer } from './language'
 import { SeededRandom } from './random'
 import { updateRemains } from './remains'
+import { initializeMaterials, updateMaterialGrowth } from './materials'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { practicalKinds, readTeachingKnowledge } from './teaching'
 import { updatePhysiology } from './systems/physiologySystem'
@@ -110,14 +113,19 @@ export class SimulationEngine {
     this.remainder = Math.max(0, available - ticks * TICK_SECONDS)
     const emit = this.listeners.size > 0 ? this.publish : undefined
     for (let i = 0; i < ticks; i++) {
+      if (!this.world.objects || this.world.materialStockPending) initializeMaterials(this.world)
       const climate = climateOf(this.world)
       updateRemains(this.world, TICK_SECONDS, climate.temperature)
       updateSurfaceMoisture(this.world, climate, TICK_SECONDS)
       updateResources(this.world, TICK_SECONDS)
       updateForest(this.world, TICK_SECONDS, emit)
+      updateMaterialGrowth(this.world, TICK_SECONDS)
+      updateChemistry(this.world, TICK_SECONDS, climate)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
+      if (bites.length) observeWolfBites(this.world, bites, this.brain, emit)
+      let displayRequested = false
       let perceptionIndex: PerceptionIndex | undefined
       for (const human of this.world.humans) {
         if (human.health <= 0) continue
@@ -129,10 +137,12 @@ export class SimulationEngine {
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const view = perceive(this.world, human, context, perceptionIndex)
         const decision = this.brain.decide(view, this.random.next)
+        if (decision.type === 'rally') displayRequested = true
         human.thought = { at: this.world.elapsedSeconds, text: describeThought(view, decision) }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
       }
+      if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
       const before = this.world.elapsedSeconds

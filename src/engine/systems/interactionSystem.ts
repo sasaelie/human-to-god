@@ -1,6 +1,8 @@
+import { applyCollectiveDecision, collectivePerception } from '../collective'
+import { RALLY_SECONDS, recent } from '../brain/collectiveChoice'
 import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSink } from '../../types/simulation'
 import type { NeuralContext } from '../../types/neural'
-import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
+import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, GuardInterception, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
@@ -8,9 +10,11 @@ import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf } from '../climate'
 import { groundWord } from '../language'
-import { canopyCoverAt } from '../exposure'
+import { coverAt } from '../exposure'
 import { traversableFraction } from '../terrainMovement'
 import { hasForestMaterials, useTool } from '../toolSystem'
+import { applyMaterialAction, materialOpportunities } from '../materials'
+import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { hideWithinReach } from '../remains'
 import { consumeBerry } from './resourceSystem'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
@@ -22,7 +26,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -51,7 +55,13 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   } else {
     inReach = distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
   }
-  return { distance, order, percept: { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance } }
+  const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance }
+  if (target.kind === 'human' && target.activity === 'sleeping') return { distance, order, percept: { ...percept, sleeping: true } }
+  const offer = target.kind === 'human' && target.cooperation?.rally
+  if (offer && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) {
+    return { distance, order, percept: { ...percept, rallyFor: offer.predatorId } }
+  }
+  return { distance, order, percept }
 }
 
 function walkable(world: World, human: Human, direction: Position): boolean {
@@ -63,7 +73,7 @@ function walkable(world: World, human: Human, direction: Position): boolean {
 export function senseContext(world: World, human: Human, temperature = climateOf(world).temperature): NeuralContext {
   return {
     time: world.elapsedSeconds, hunger: human.hunger, energy: human.energy, thirst: human.thirst ?? HYDRATION.initialThirst,
-    wetness: human.wetness ?? 0, temperature, canopyCover: canopyCoverAt(world, human.x, human.y),
+    wetness: human.wetness ?? 0, temperature, canopyCover: coverAt(world, human.x, human.y),
   }
 }
 
@@ -96,11 +106,14 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    materialOptions: materialOpportunities(world, human),
+    materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
     neuralContext: { ...context },
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
     waterKnowledge: { fresh_water: { ...waterKnowledge.fresh_water }, salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health,
+    cooperation: collectivePerception(human),
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
@@ -129,7 +142,9 @@ function reinforced(
   if (context && brain.observeOutcome) {
     const memory = human.neuralMemory && cloneNeuralMemory(human.neuralMemory)
     const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } })
-    if (isNeuralMemory(next, world.elapsedSeconds)) human.neuralMemory = cloneNeuralMemory(next)
+    if (isNeuralMemory(next, world.elapsedSeconds, point => point.x < world.width && point.y < world.height)) {
+      human.neuralMemory = cloneNeuralMemory(next)
+    }
   }
   const result = brain.learn({ ...previous }, experience)
   if (!result || !Number.isFinite(result.value) || !Number.isFinite(result.confidence)) return { ...previous }
@@ -235,6 +250,11 @@ export function applyDecision(
   const wasSleeping = human.activity === 'sleeping'
   human.activity = 'idle'
   delete human.moveDirection
+  if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
+  if (decision?.type === 'rally' || decision?.type === 'warnPeer') {
+    applyCollectiveDecision(world, human, decision, emit)
+    return
+  }
   if (decision?.type === 'sleep') {
     human.activity = 'sleeping'
     human.restStartEnergy = human.energy
@@ -257,11 +277,34 @@ export function applyDecision(
     human.activity = 'acting'
     human.moveDirection = step
     if (decision.reason === 'avoid') logHuman(human, target ? `Évite ${nouns[target.kind]}.` : 'S’éloigne d’un danger mémorisé.')
+    if (decision.reason === 'regroup' && target?.kind === 'human') logHuman(human, `Se replie vers ${target.name}.`)
     if (decision.reason === 'recall') logHuman(human, 'Retourne vers un lieu mémorisé.')
     if (human.logs.length === 0) logHuman(human, 'Explore les environs.')
     return
   }
 
+  if (decision?.type === 'manipulate') {
+    const observed = applyMaterialAction(world, human, decision.action)
+    if (!observed) return
+    const { gesture, material, otherMaterial } = observed
+    const previous = human.materialKnowledge?.find(practice => samePractice(practice, observed))
+    const changed = observed.massMoved > 0 || observed.abrasionGain > 0 || observed.joined
+    const firstTrial = previous?.source !== 'experience'
+    const discovery = changed && (firstTrial || previous?.change === 0)
+    const knowledge = reinforced(world, human, brain, previous ?? unknownRest, {
+      action: 'manipulate', kind: gesture, position: { x: human.x, y: human.y },
+      deltaEnergy: -observed.energySpent, deltaHunger: 0, deltaHealth: 0, changed,
+    }, context)
+    const rate = 1 / (1 + 2 * (previous?.confidence ?? 0))
+    const priorChange = previous?.change ?? 0
+    storePractice(human, { gesture, material, ...(otherMaterial && { otherMaterial }), ...knowledge,
+      change: priorChange + rate * (Number(changed) - priorChange), source: 'experience' })
+    human.activity = 'acting'
+    logHuman(human, observed.message, firstTrial || discovery ? world : undefined)
+    observeMaterialTrial(world, human, observed, changed)
+    if (discovery) emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+    return
+  }
   if (decision?.type === 'weave' || decision?.type === 'makeGuard' || decision?.type === 'takeHide' || decision?.type === 'storeBerry' ||
       decision?.type === 'eatStored' || decision?.type === 'discardStored') {
     const experience = useTool(world, human, decision, random)
@@ -328,10 +371,19 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     const context = brain.observeOutcome ? senseContext(world, human, temperature) : undefined
     if (bite.intercepted) {
       const field = bite.hideIntercepted ? 'hideKnowledge' : 'guardKnowledge'
-      human[field] = reinforced(world, human, brain, human[field] ?? unknownRest, {
+      const impact: GuardInterception = {
         action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
         deltaHealth: 0, deltaHunger: 0,
-      }, context)
+      }
+      human[field] = reinforced(world, human, brain, human[field] ?? unknownRest, impact, context)
+      if (bite.hideIntercepted) {
+        const worn = human.materialKnowledge?.find(practice => practice.gesture === 'wear' && practice.material === 'hide')
+        // The impact already supplied one neural episode. Associate it with wearing only after a personal trial.
+        if (worn?.source === 'experience') {
+          const learned = reinforced(world, human, brain, worn, impact)
+          storePractice(human, { ...worn, ...learned })
+        }
+      }
       emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
       continue
     }

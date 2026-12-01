@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { MaterialKind } from '../types/materials'
+import { paintBrinePool, paintMaterial } from '../renderer/materialIllustration'
 import {
   Bone,
   BookOpen,
@@ -9,6 +11,7 @@ import {
   CircleDot,
   CircleHelp,
   Droplets,
+  Flame, Gem, GitBranch, Mountain, Wheat,
   Hexagon,
   Link2,
   PersonStanding,
@@ -51,6 +54,35 @@ export const mapWaters = [
   { title: 'Mer salée', color: '#8bb2d0', icon: Waves },
 ] as const
 
+export const mapMaterials = [
+  { kind: 'stone', title: 'Pierre', icon: Mountain, color: '#b7bab1', text: 'Le galet gris est un objet ramassable, distinct du relief rocheux.' },
+  { kind: 'branch', title: 'Branche', icon: GitBranch, color: '#cba17a', text: 'Le bois tombé garde son origine quand la branche provient d’un arbre identifié.' },
+  { kind: 'fiber', title: 'Fibre végétale', icon: Wheat, color: '#dfc98b', text: 'Les brins clairs représentent une matière souple que les humains peuvent essayer d’assembler.' },
+  { kind: 'bone', title: 'Os détaché', icon: Bone, color: '#ecdfbd', text: 'Un os détaché du squelette peut être transporté. Sa fiche indique la dépouille d’origine.' },
+  { kind: 'hide', title: 'Peau détachée', icon: Shirt, color: '#c9a67d', text: 'Une peau peut être transportée, déposée ou portée sur les épaules.' },
+  { kind: 'salt', title: 'Cristaux de sel', icon: Gem, color: '#e7e5cd', text: 'Les cristaux clairs peuvent apparaître au sol quand une saumure se concentre.' },
+  { kind: 'charcoal', title: 'Charbon de bois', icon: Flame, color: '#93978a', text: 'Le bois exposé au feu assez longtemps peut se transformer en charbon.' },
+  { kind: 'clay', title: 'Argile', icon: CircleDot, color: '#ca906d', text: 'Le dépôt ocre contient des minéraux argileux. Touchez-le pour en voir la masse et la composition.' },
+  { kind: 'mineral', title: 'Roche ferrugineuse', icon: Mountain, color: '#cf926c', text: 'Une roche sombre veinée d’ocre contient des minéraux riches en fer.' },
+  { kind: 'pool', title: 'Bassin côtier', icon: Droplets, color: '#bbd7d0', text: 'Touchez la cuvette pour mesurer son eau et son sel. Une source créée dans le bassin dilue la saumure. Quand le bassin déborde, du sel peut être emporté.' },
+] as const satisfies readonly { kind: MaterialKind | 'pool'; title: string; icon: LucideIcon; color: string; text: string }[]
+
+function MaterialSwatch({ kind }: { kind: MaterialKind | 'pool' }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, 52, 40)
+    ctx.setTransform(2, 0, 0, 2, 25, 26)
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    if (kind === 'pool') paintBrinePool(ctx, { x: 0, y: 0, waterKg: 1 })
+    else paintMaterial(ctx, { x: 0, y: 0, first: kind, wet: false })
+  }, [kind])
+  return <canvas aria-hidden="true" ref={ref} width={52} height={40} style={{width:26,height:20}} />
+}
+
 interface SignalKey {
   label: string
   icon: LucideIcon
@@ -68,7 +100,7 @@ export const mapSignals: readonly SignalKey[] = [
   { label: 'Halo du destinataire', icon: Circle, color: '#fbbf49', text: 'Un halo doré entoure toute sa vie l’humain à qui vous avez enseigné directement. Il reste visible en pause et quand les micro-icônes sont masquées. Le calque Habitants et ressources l’affiche avec sa silhouette.' },
 ]
 
-const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités'], ['signals', 'Signaux']] as const
+const legendTabs = [['terrain', 'Biomes'], ['water', 'Eaux'], ['entities', 'Entités'], ['materials', 'Objets'], ['signals', 'Signaux']] as const
 
 export function MapLegend({ onGuide }: { onGuide: () => void }) {
   const [open, setOpen] = useState(
@@ -104,6 +136,8 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                 <div><strong>{label}</strong><p>{text}</p></div>
               </li>
             ))}
+          </ul> : tab === 'materials' ? <ul className="legend-rows legend-materials">
+            {mapMaterials.map(({title,kind}) => <li key={kind}><MaterialSwatch kind={kind} />{title}</li>)}
           </ul> : <ul className="legend-rows">
             {tab === 'terrain'
               ? mapBiomes.map(([title, color]) => (
@@ -124,6 +158,9 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
           </p>}
           {tab === 'entities' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
             Inspectez une silhouette pour consulter sa famille. Le filtre Naissances du journal de l’île permet de retrouver les enfants et les petits.
+          </p>}
+          {tab === 'materials' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
+            Avec Inspecter, touchez un objet au sol. Deux formes superposées représentent un assemblage. Ces objets apparaissent avec le calque Habitants et ressources.
           </p>}
           <button type="button" className="legend-guide-link" aria-haspopup="dialog" onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })

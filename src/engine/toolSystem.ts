@@ -4,6 +4,7 @@ import { logHuman } from './brain/cognitiveMemory'
 import { isBurned } from './fireSystem'
 import { recordIslandEvent } from './islandJournal'
 import { hideWithinReach } from './remains'
+import { equipNewHide, tearWornHide } from './materials'
 import { eatBerryPortion, harvestBerry } from './systems/resourceSystem'
 
 const weavingEffort = 6
@@ -34,7 +35,7 @@ export function interceptBite(world: World, human: Human): boolean {
   }
   if (human.hide) {
     const species = human.hide
-    delete human.hide
+    tearWornHide(world, human)
     logTool(world, human, `a évité une morsure de loup grâce à sa peau de ${hideNames[species]}, qui s’est déchirée.`)
     return true
   }
@@ -54,12 +55,11 @@ export function useTool(
     if (!body) return
     const technique = human.hideKnowledge
     const mastery = technique ? Math.max(0, technique.value) * technique.confidence : 0
-    const success = random() < 0.65 + 0.30 * mastery
+    const success = random() < 0.65 + 0.30 * mastery && Boolean(equipNewHide(world, human, body.species, body.sourceId))
     human.energy -= effort
     human.activity = 'acting'
     if (success) {
       body.hideTaken = true
-      human.hide = body.species
       logTool(world, human, `a prélevé une peau de ${hideNames[body.species]} et l’a passée sur ses épaules.`)
     } else {
       logTool(world, human, `a essayé de détacher une peau de ${hideNames[body.species]}, sans y parvenir.`)

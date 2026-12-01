@@ -1,3 +1,4 @@
+import { initializeChemistry } from './chemistry'
 import type {
   Animal,
   Human,
@@ -8,6 +9,7 @@ import type {
   World,
 } from '../types/simulation'
 import { SeededRandom } from './random'
+import { initializeMaterials } from './materials'
 import { emptyKnowledge } from './systems/physiologySystem'
 import { HYDRATION, PHYSIOLOGY } from './constants'
 import { initializeHydrology } from './hydrology'
@@ -251,5 +253,7 @@ export function generateWorld(
     }
   }
   world.nextAnimalId = animals.length + 1
+  initializeMaterials(world)
+  initializeChemistry(world)
   return world
 }

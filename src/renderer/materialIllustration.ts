@@ -1,0 +1,86 @@
+import type { MaterialKind, MaterialObject } from '../types/materials'
+import type { Position } from '../types/simulation'
+import { dot, ink, strokeInk } from './atlasInk'
+
+type Ink = CanvasRenderingContext2D
+export const materialUnit = (scale: number) => Math.max(.105, .68 / scale)
+export const materialBox = { left: -12, top: -12, width: 25, height: 18 }
+
+export interface MaterialSprite extends Position {
+  first: MaterialKind
+  second?: MaterialKind
+  wet: boolean
+  fragment?: boolean
+}
+
+export function materialSprite(object: MaterialObject, point: Position): MaterialSprite {
+  const first = object.parts[0].kind
+  const second = object.parts.length > 1 ? object.parts.find(part => part.kind !== first)?.kind ?? first : undefined
+  return { x: point.x, y: point.y, first, second, wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf }
+}
+
+export function materialSpriteKey(shape: MaterialSprite): string {
+  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}`
+}
+
+function drawPart(ctx: Ink, kind: MaterialKind) {
+  switch (kind) {
+    case 'hide':
+      ink(ctx, 'M-8 -5.3 Q-5.8 -4.1 -3 -5.2 L-.9 -7.5 1 -6.2 Q3.8 -7.3 6.6 -6.1 L5.3 -3.4 8.6 -1.7 6.9 -.2 4.7 -.4 3.2 1.8 .7 .8 -1.5 3.1 -3 .8 -6.5 1.9 -5.8 -.8 -8.7 -2 Z', '#b4926f', '#685345')
+      strokeInk(ctx, 'M-5.4 -3.3 Q-2.7 -4.2 -.9 -4 M1.2 -1.2 3.1 -2.4', '#d2b88e', .8)
+      break
+    case 'branch':
+      ink(ctx, 'M-8 2 Q-6 .1 -3 -1.7 L.5 -4.5 .4 -8.7 1.8 -8.8 2.3 -5.3 7 -8.4 8.3 -7.6 3.8 -3.1 -6.8 3.2 Z', '#a97e52', '#584735')
+      strokeInk(ctx, 'M-5 1 Q-.5 -2.6 3.6 -4.9', '#dab482', .7)
+      break
+    case 'fiber':
+      strokeInk(ctx, 'M-7 1 Q-2 -5.6 5.8 -7.9 M-6.8 2.3 Q-.4 -1 8 -5.7 M-5.9 2.7 Q2 -2.1 7.8 -2.9', '#515332', 2)
+      strokeInk(ctx, 'M-7 1 Q-2 -5.6 5.8 -7.9 M-6.8 2.3 Q-.4 -1 8 -5.7 M-5.9 2.7 Q2 -2.1 7.8 -2.9', '#dfc98b', 1)
+      break
+    case 'bone':
+      ink(ctx, 'M-7.7 .3 Q-8.3 -2.6 -6.2 -2.7 Q-4.9 -2.7 -4.6 -1.9 L3.7 -6.5 Q3 -8.7 4.7 -9.1 Q6.2 -9.8 7.1 -8 Q9.5 -8.3 9.1 -6.2 Q8.8 -4.1 6.1 -4.7 L-3.5 .3 Q-3.2 2.7 -4.9 3.1 Q-6.6 3.5 -7 2 Q-9.2 2 -7.7 .3 Z', '#ecdfbd', '#766651')
+      break
+    case 'salt':
+      ink(ctx, 'M-8 .3 -6.8 -4 -3.4 -4.8 -1.2 -2.4 -1.7 .8 -5.8 2.2 Z M-1.6 -.8 -.5 -7.2 3.1 -8.2 5.4 -5 4 -.6 .7 .8 Z M3.1 1 4.8 -3.1 7.8 -2.8 8.4 .3 6.2 2.1 Z', '#e7e5cd', '#979c8a', .8)
+      strokeInk(ctx, 'M-.5 -7.2 2 -6 3.1 -8.2 M-6.8 -4 -4.7 -3.6', '#fff8dc', 1)
+      break
+    case 'clay':
+      ink(ctx, 'M-8.2 .2 Q-8 -3.7 -5 -5 Q-2 -7.1 .6 -5.3 Q5 -6 7.1 -3.5 L8.2 -.3 Q6 2.1 1.3 2.1 Q-4 3.3 -8.2 .2 Z', '#bd835f', '#785740')
+      strokeInk(ctx, 'M-5 -3 Q-2.7 -4.6 .8 -3.7', '#dca885', 1)
+      break
+    case 'mineral':
+      ink(ctx, 'M-8 0 -6 -5.8 -.8 -8.1 4.5 -6.1 8 -1.3 4.7 2 -2.5 2.4 Z', '#805a48', '#514741')
+      strokeInk(ctx, 'M-5 -3 -1.7 -5 1.3 -4.1 4.2 -5 M-.2 .7 3.1 -1.5 5.7 -1.3', '#ce8958', 1.3)
+      break
+    case 'charcoal':
+      ink(ctx, 'M-8 .2 -7 -4.4 -3.1 -5 -1.4 -7.3 5.8 -6.6 8.1 -3 4.8 .8 -.7 2 Z', '#3e413b', '#2f312d')
+      strokeInk(ctx, 'M-5.4 -.8 -.9 -3.1 -1.4 -5.2 M.1 .1 4.1 -2.4', '#818276', .9)
+      break
+    case 'stone':
+      ink(ctx, 'M-8.2 -.2 -5.8 -5.5 -.2 -7.2 5.4 -5 8 -1.3 5 1.7 -3.6 2.2 Z', '#919596', '#545c5c')
+      ink(ctx, 'M-5.8 -5.5 -.2 -7.2 3 -5.3 .8 -3.7 -5.2 -2.9 Z', '#bdc1b6')
+      break
+  }
+}
+
+export function paintMaterial(ctx: Ink, shape: MaterialSprite) {
+  ctx.save()
+  if (shape.fragment) ctx.scale(.74, .74)
+  dot(ctx, 0, 1, 8.8, 2.1, 'rgba(42,49,41,.25)')
+  if (shape.second) {
+    ctx.save()
+    ctx.translate(-1.6, -.8)
+    ctx.rotate(.44)
+    drawPart(ctx, shape.second)
+    ctx.restore()
+  }
+  drawPart(ctx, shape.first)
+  if (shape.wet) strokeInk(ctx, 'M-3.5 -.9 Q-2.7 -1.8 -1.4 -1.7', '#bedbd7', .9)
+  ctx.restore()
+}
+
+export function paintBrinePool(ctx: Ink, pool: Position & { waterKg: number }) {
+  ink(ctx, 'M-10 -.4 Q-9 -4.8 -4.6 -4.2 Q.8 -6.5 4 -4.4 Q9.5 -4.8 10.1 -1.3 Q11 1.1 7.3 2.2 Q4.6 4.1 .1 3.1 Q-5.3 4.7 -8.8 2.3 Q-11.2 1.8 -10 -.4 Z',
+    pool.waterKg > 0 ? '#729a9c' : '#aa9e86', '#d2c8a9', 1)
+  if (pool.waterKg > 0) strokeInk(ctx, 'M-6.3 -.5 Q-4.1 -1.7 -1.9 -1.1 M1.8 .8 Q4.4 -.4 6.7 -.1', '#bbd7d0', .75)
+}

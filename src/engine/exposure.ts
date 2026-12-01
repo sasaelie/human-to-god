@@ -1,6 +1,7 @@
 import type { Human, World } from '../types/simulation'
 import type { WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
+import { materialShelterAt } from './materials'
 
 interface Crown {
   tree: ForestTree
@@ -51,9 +52,16 @@ export function canopyCoverAt(world: World, x: number, y: number): number {
   return cover
 }
 
+/** Independent tree crowns and nearby constructions intercept part of the same rainfall. */
+export function coverAt(world: World, x: number, y: number): number {
+  const canopy = canopyCoverAt(world, x, y)
+  const shelter = materialShelterAt(world, x, y)
+  return 1 - (1 - canopy) * (1 - shelter)
+}
+
 /** Advance body wetness and return the fraction of normal sleep recovery over this interval. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): number {
-  const cover = canopyCoverAt(world, human.x, human.y)
+  const cover = coverAt(world, human.x, human.y)
   const wind = (climate.windKph ?? 0) * (1 - cover)
   const tile = world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x)]
   const wading = tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||

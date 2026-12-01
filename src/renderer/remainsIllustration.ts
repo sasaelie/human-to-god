@@ -82,3 +82,19 @@ export function paintRemains(ctx: Ink, species: Remains['species'], stage: Stage
   }
   ctx.restore()
 }
+
+const looseBones = [
+  [0, 0, -.2], [-3.6, -1.6, .7], [4.1, -2.2, -.8], [-1.4, -3.1, 1.1],
+  [6.8, .2, -.4], [-7.1, .6, .55], [2.4, 1.5, .15], [-5.8, -3.9, -.8],
+  [5.4, -4.5, 1.2], [-3.5, 2.4, .1], [.8, -5.2, -.35], [7, 2.6, -.2],
+] as const
+
+export function paintRemainingBones(ctx: Ink, count: number) {
+  for (const [x, y, angle] of looseBones.slice(0, count)) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(angle)
+    ink(ctx, 'M-2.8 -.1 Q-3.1 -1.5 -1.9 -1.4 L-1.3 -.8 1.5 -.8 Q2.5 -1.8 2.9 -.8 Q3.3 .4 2.4 .9 L1.5 .4 -1.4 .4 Q-2.6 1.3 -2.8 -.1 Z', '#e4d7b6', '#726955', .42)
+    ctx.restore()
+  }
+}
