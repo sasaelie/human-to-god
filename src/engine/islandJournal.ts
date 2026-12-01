@@ -1,4 +1,4 @@
-import type { IslandJournalEntry, World } from '../types/simulation'
+import type { Human, IslandJournalEntry, World } from '../types/simulation'
 
 const capacity = 120
 const repeatInterval = 10
@@ -14,7 +14,7 @@ export function journalNewborn(entry: IslandJournalEntry): string | undefined {
 
 /** Snapshot an occurrence at simulation time, including during offline catch-up. */
 export function recordIslandEvent(
-  world: World, category: IslandJournalEntry['category'], message: string, subject?: string | { newbornId: string },
+  world: World, category: IslandJournalEntry['category'], message: string, subject?: string | { newbornId: string } | { prayingHumanId: string },
 ): void {
   const text = message.trim()
   if (!text) return
@@ -22,7 +22,10 @@ export function recordIslandEvent(
   const at = world.elapsedSeconds
   const entry: IslandJournalEntry = { at, category, message: text }
   if (typeof subject === 'string') entry.humanId = subject
-  else if (subject) {
+  else if (subject && 'prayingHumanId' in subject) {
+    entry.humanId = subject.prayingHumanId
+    entry.prayer = true
+  } else if (subject) {
     entry.newbornId = subject.newbornId
     if (category === 'human') entry.humanId = subject.newbornId
   }
@@ -36,4 +39,13 @@ export function recordIslandEvent(
   }
   journal.push(entry)
   if (journal.length > capacity) journal.splice(0, journal.length - capacity)
+}
+
+/** Supplying the world also records this significant observation in the island's journal. */
+export function logHuman(human: Human, text: string, world?: World): void {
+  if (!text) return
+  if (world) recordIslandEvent(world, 'human', `${human.name} ${text[0].toLocaleLowerCase('fr-FR')}${text.slice(1)}`, human.id)
+  if (human.logs.at(-1) === text) return
+  human.logs.push(text)
+  if (human.logs.length > 10) human.logs.splice(0, human.logs.length - 10)
 }

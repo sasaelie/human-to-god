@@ -3,11 +3,13 @@ import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { updateBodyExposure } from '../exposure'
+import { speciesLabel } from '../family'
 import { recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
+import type { WildlifeBite } from './wildlifeSystem'
 
 export function emptyKnowledge(): Human['knowledge'] {
   return {
@@ -75,7 +77,9 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
-export function updatePhysiology(world: World, seconds: number, random: () => number, climate?: WeatherConditions): void {
+export function updatePhysiology(
+  world: World, seconds: number, random: () => number, climate?: WeatherConditions, bites: readonly WildlifeBite[] = [],
+): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
   const weather = climate ?? climateOf(world)
   const heat = Math.max(0, weather.temperature - HYDRATION.heatThreshold)
@@ -91,7 +95,9 @@ export function updatePhysiology(world: World, seconds: number, random: () => nu
     advanceVitals(human, seconds, thirstRate, restEfficiency)
     if (human.health <= 0) {
       let cause = ''
-      if (wasAlive) {
+      const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)
+      if (fatalBite) cause = ` des suites de la morsure du ${speciesLabel('wolf', fatalBite.predatorId).toLocaleLowerCase('fr-FR')}`
+      else if (wasAlive) {
         if (human.age >= PHYSIOLOGY.maxAge) cause = ' de vieillesse'
         else if (human.hunger >= 100 && human.thirst === 100) cause = ' de faim et de soif'
         else if (human.hunger >= 100) cause = ' de faim'

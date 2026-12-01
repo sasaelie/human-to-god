@@ -4,12 +4,13 @@ import { PHYSIOLOGY } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { WorldTimeline } from '../src/engine/worldTimeline'
+import { formatWorldYear, SIMULATED_SECONDS_PER_YEAR, worldAgeYears, YEARS_BEFORE_PRESENT_AT_START } from '../src/engine/time'
 import type { WorldEvent } from '../src/types/simulation'
 
 const start = Date.UTC(2026, 10, 30, 21)
 
 test('le rattrapage borné reproduit les ticks, le hasard et les événements à chaque vitesse', () => {
-  for (const speed of [1, 3, 10] as const) {
+  for (const speed of [1, 3, 10, 50] as const) {
     const direct = new SimulationEngine(generateWorld(42091))
     const elder = direct.world.humans[0]
     elder.age = PHYSIOLOGY.maxAge
@@ -21,7 +22,7 @@ test('le rattrapage borné reproduit les ticks, le hasard et les événements à
     direct.subscribeEvents(event => directEvents.push(event))
     replay.subscribeEvents(event => replayEvents.push(event))
 
-    const target = start + 9413
+    const target = start + (speed === 50 ? 1013 : 9413)
     const expectedTicks = direct.advance((target - start) / 1000)
     let totalTicks = 0
     while (timeline.simulatedThrough < target) {
@@ -44,6 +45,19 @@ test('le rattrapage borné reproduit les ticks, le hasard et les événements à
     }
     assert.deepEqual(replayEvents, directEvents)
   }
+})
+
+test('le calendrier compte les années écoulées depuis 2 500 000 ans avant le présent, puis franchit le présent', () => {
+  const year = SIMULATED_SECONDS_PER_YEAR
+  assert.equal(worldAgeYears(0), 0)
+  assert.equal(worldAgeYears(year - 0.05), 0)
+  assert.equal(worldAgeYears(year - 1e-11), 1)
+  assert.equal(formatWorldYear(0).replace(/\s/gu, ' '), '2 500 000 ans avant le présent')
+  const origin = YEARS_BEFORE_PRESENT_AT_START * year
+  assert.equal(formatWorldYear(worldAgeYears(origin - 0.05)), '1 an avant le présent')
+  assert.equal(formatWorldYear(worldAgeYears(origin)), 'Présent')
+  assert.equal(formatWorldYear(worldAgeYears(origin + year)), '1 an après le présent')
+  assert.equal(formatWorldYear(worldAgeYears(origin + year), true), '+1 an')
 })
 
 test('une pause consomme même une longue absence sans toucher au reliquat du moteur', () => {

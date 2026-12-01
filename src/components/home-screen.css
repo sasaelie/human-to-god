@@ -168,3 +168,6 @@
 .catch-up-meter progress::-webkit-progress-value { background: #daba7f; }
 .catch-up-meter progress::-moz-progress-bar { background: #daba7f; }
 .catch-up-panel .home-action { margin-top: 19px; }
+.catch-up-panel .home-main-action + p { margin-top: 7px; font-size: .82rem; }
+
+.home-version { margin: .35rem 0 0; color: var(--muted, #adc2ba); text-align: center; font-size: .75rem; }

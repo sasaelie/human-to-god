@@ -78,6 +78,7 @@ export function useWorldSession() {
     retry(): void
     reset(): void
     resume(): void
+    playNowPaused(): void
     home(): void
   } | null>(null)
 
@@ -165,7 +166,7 @@ export function useWorldSession() {
         const savedAt = await storage.save({
           world: engine.world,
           clock: engine.clock,
-          simulatedThrough: playback.timeline.simulatedThrough,
+          simulatedThrough: playback.checkpointThrough,
         })
         if (write === latestWrite) update({ status: 'idle', lastSavedAt: savedAt })
         else update({ lastSavedAt: savedAt })
@@ -182,6 +183,10 @@ export function useWorldSession() {
       update({ status: 'loading', error: null })
       let saveRecoveredSession = false
       try {
+        if (reason === 'continue' && current.session && await storage.isCurrent()) {
+          if (!disposed) update({ screen: 'game', played: true, status: 'idle' })
+          return
+        }
         const stored = await storage.load()
         if (disposed) return
         storageUnavailable = false
@@ -304,6 +309,11 @@ export function useWorldSession() {
       save,
       reset,
       resume,
+      playNowPaused() {
+        if (current.screen !== 'game' || !current.session?.playback.playNowPaused()) return
+        update({ catchUp: null, returnSummary: null })
+        void save()
+      },
       home,
       retry: () => (current.confirmRestore || !current.session ? void read('retry') : void save()),
     }
@@ -358,6 +368,7 @@ export function useWorldSession() {
     onRetry: () => actions.current?.retry(),
     onReset: () => actions.current?.reset(),
     onContinue: () => actions.current?.resume(),
+    onPlayNowPaused: () => actions.current?.playNowPaused(),
     onHome: () => actions.current?.home(),
   }
 }

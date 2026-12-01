@@ -16,6 +16,14 @@ const lifeHistory = {
 const breedingCost = 0.75
 const pairRange = 2.8
 type Species = Animal['species']
+type Wolf = Extract<Animal, { kind: 'predator' }>
+
+export const WOLF_FEEDING = {
+  initialHunger: 60, huntThreshold: 55, hungerPerSecond: 0.44, extraChaseHungerPerSecond: 0.12,
+  mealRelief: { rabbit: 35, deer: 75, human: 75 },
+} as const
+export function wolfHunger(wolf: Wolf): number { return wolf.hunger ?? WOLF_FEEDING.initialHunger }
+export function wolfSeeksFood(wolf: Wolf): boolean { return wolfHunger(wolf) >= WOLF_FEEDING.huntThreshold }
 
 export function maturityAge(species: Species): number {
   return lifeHistory[species].maturity
@@ -60,6 +68,7 @@ export function advanceAnimalLife(world: World, seconds: number): void {
       continue
     }
     if (animal.reproductionCooldown) animal.reproductionCooldown = remainingSeconds(animal.reproductionCooldown, seconds)
+    if (animal.kind === 'predator') animal.hunger = Math.min(100, wolfHunger(animal) + WOLF_FEEDING.hungerPerSecond * seconds)
     if (animal.signal && animal.signal.until <= world.elapsedSeconds) delete animal.signal
     world.animals[living++] = animal
   }
@@ -85,6 +94,7 @@ export function callConspecifics(
   let listeners = 0
   for (const peer of peers) {
     if (peer === caller || peer.species !== caller.species || peer.signal || removed.has(peer)) continue
+    if (peer.kind === 'predator' && !wolfSeeksFood(peer)) continue
     if (Math.hypot(peer.x - caller.x, peer.y - caller.y) > range || !crossesLand(world, caller, peer, island)) continue
     peer.signal = { kind, fromId: caller.id, x: sighting.x, y: sighting.y, until: world.elapsedSeconds + 4 }
     const sender = individualLabel(caller)
@@ -211,6 +221,7 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
   const obstacle = (candidate: Animal): string | undefined => {
     const barrier = personalBarrier(candidate)
     if (barrier) return barrierText[barrier]
+    if (candidate.kind === 'predator' && !wolfSeeksFood(candidate)) return
     if (closestVisible(world, candidate, island, targets, radius) || closestVisible(world, candidate, island, world.humans, radius)) {
       return candidate.kind === 'predator' ? 'a une cible de chasse en vue.' : 'a une menace en vue.'
     }

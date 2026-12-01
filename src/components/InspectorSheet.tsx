@@ -13,7 +13,8 @@ import { MEDIUM_MEMORY_SECONDS, neuralMemoryCounts, SHORT_MEMORY_SECONDS } from 
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { FamilyPanel } from './FamilyPanel'
-import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory } from '../types/simulation'
+import { SpeechPanel, type Speak } from './SpeechPanel'
+import type { DNA, Human, Knowledge, KnowledgeKind, SpatialMemory, World } from '../types/simulation'
 import './observation.css'
 
 const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -166,7 +167,7 @@ function KnowledgeRow({ name, icon: Icon, colour, entry }: {
   )
 }
 
-function KnowledgePanel({ human }: { human: Human }) {
+function KnowledgePanel({ human, at }: { human: Human; at: number }) {
   const berry = human.basket?.berry
   const contents = berry === 'berry_safe' ? '1 portion · baie ambrée' : '1 portion · baie pourpre'
   const { belief } = human
@@ -181,6 +182,12 @@ function KnowledgePanel({ human }: { human: Human }) {
   }
   return (
     <>
+      <section className="obs-thought">
+        <h3>Dernière décision</h3>
+        {human.thought ? <><p>{human.thought.text}</p>
+          <small>Il y a {coordinate.format(Math.max(0, at - human.thought.at))} s simulées.</small></> :
+          <p>En attente de sa première décision observée.</p>}
+      </section>
       <table className="obs-knowledge">
         <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
         <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
@@ -266,11 +273,14 @@ function Journal({ logs }: { logs: string[] }) {
     <li key={`${index}-${text}`}>{text}</li>)}</ol>
 }
 
-const tabs = ['Savoirs', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
+const tabs = ['Savoirs', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
 type InspectorTab = (typeof tabs)[number]
 
 interface InspectorProps {
   human: Human
+  initialTab?: 'Paroles'
+  wordbook: World['wordbook']
+  onSpeak: Speak
   canopyCover: number
   at: number
   family: FamilyDetails
@@ -279,9 +289,9 @@ interface InspectorProps {
   onTeach(kinds: readonly TeachingKind[]): Pick<GodResult, 'ok' | 'message'>
 }
 
-function InspectorContent({ human, canopyCover, at, family, onInspect, onClose, onTeach }: InspectorProps) {
+function InspectorContent({ human, initialTab, wordbook, onSpeak, canopyCover, at, family, onInspect, onClose, onTeach }: InspectorProps) {
   const id = useId()
-  const [activeTab, setActiveTab] = useState<InspectorTab>('Savoirs')
+  const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
   const [teaching, setTeaching] = useState(false)
   const [selected, setSelected] = useState<readonly TeachingKind[]>([])
   const [notice, setNotice] = useState('')
@@ -399,7 +409,11 @@ function InspectorContent({ human, canopyCover, at, family, onInspect, onClose, 
             <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
               className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
               {tab === activeTab && (
-                tab === 'Savoirs' ? <KnowledgePanel human={human} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
+                tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
+                  tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={() => {
+                    setActiveTab('Journal')
+                    document.getElementById(`${id}-tab-${tabs.indexOf('Journal')}`)?.focus()
+                  }} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
                   tab === 'Famille' ? <>
                     <FamilyPanel family={family} onInspect={onInspect} />
                     <section className="natural-details"><h3>Reproduction</h3>

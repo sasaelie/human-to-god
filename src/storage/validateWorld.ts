@@ -1,5 +1,6 @@
 import type { Tile, World } from '../types/simulation'
 import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
+import { frenchWords, normalizeWord, personalWordLimit, wordbookLimit } from '../engine/language'
 
 type Fields = Record<string, unknown>
 type Check = (value: unknown) => boolean
@@ -44,15 +45,36 @@ function knowledge(value: unknown): boolean {
   return record(value) && between(value.value, -1, 1) && between(value.confidence, 0, 1)
 }
 
+const wordConcept = (value: unknown) => typeof value === 'string' && Object.hasOwn(frenchWords, value)
+const wordForm = (value: unknown) => typeof value === 'string' && normalizeWord(value) === value
+
+function validLanguage(language: unknown, inside: (point: Fields) => boolean, now: number): boolean {
+  const words = new Set<string>()
+  if (!record(language) || !list(language.words, entry => {
+    if (!record(entry) || !text(entry.word) || !wordForm(entry.word) || words.has(entry.word) ||
+        !wordConcept(entry.concept) || !between(entry.confidence, 0, 1) || typeof entry.playerWord !== 'boolean' ||
+        (entry.source !== 'invented' && entry.source !== 'heard' && entry.source !== 'taught')) return false
+    words.add(entry.word)
+    return true
+  }, personalWordLimit)) return false
+  return optional(language.taughtByPlayer, flag => flag === true) && optional(language.nextSpeechAt, nonNegative) &&
+    optional(language.lastUse, use => record(use) && between(use.at, 0, now) && inside(use) && wordConcept(use.concept)) &&
+    optional(language.prayer, prayer => record(prayer) && between(prayer.at, 0, now) && wordForm(prayer.word) &&
+      wordConcept(prayer.concept) && typeof prayer.understood === 'boolean' && optional(prayer.reply, wordForm))
+}
+
 function validParents(parents: unknown, childId: unknown): boolean {
   return parents === null || (Array.isArray(parents) && parents.length === 2 && list(parents, text) &&
     parents[0] !== parents[1] && !parents.includes(childId))
 }
 
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
+  if (!optional(person.language, language => validLanguage(language, inside, elapsedSeconds))) return false
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
   if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
+  if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
+      text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds)) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
@@ -89,7 +111,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
 function animal(entry: Fields, inside: (point: Fields) => boolean): boolean {
   const speciesMatches = (entry.kind === 'prey' && (entry.species === 'rabbit' || entry.species === 'deer')) ||
     (entry.kind === 'predator' && entry.species === 'wolf')
-  if (!speciesMatches || !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
+  if (!speciesMatches || (entry.hunger !== undefined && (entry.kind !== 'predator' || !gauge(entry.hunger))) ||
+      !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
       !optional(entry.generation, positiveInteger) || !optional(entry.age, nonNegative) ||
       !optional(entry.reproductionCooldown, nonNegative) || !optional(entry.breedingReserve, value => between(value, 0, 1)) ||
       !optional(entry.nextSignalAt, nonNegative) || !optional(entry.logs, logs => list(logs, text, 6))) return false
@@ -140,6 +163,14 @@ function validRemains(
 }
 
 function validIslandHistory(world: Fields, cellCount: number): boolean {
+  const translations = new Set<string>()
+  if (!optional(world.wordbook, book => list(book, entry => {
+    if (!record(entry) || !wordForm(entry.word) || !wordConcept(entry.concept)) return false
+    const key = `${entry.concept}/${entry.word}`
+    if (translations.has(key)) return false
+    translations.add(key)
+    return true
+  }, wordbookLimit))) return false
   if (!optional(world.surfaceMoisture, moisture => between(moisture, 0, 1)) ||
       !optional(world.weatherControl, mode => mode === 'natural' || mode === 'wet' || mode === 'dry') ||
       !optional(world.burnRevision, uint32)) return false
@@ -159,7 +190,8 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
   }, cellCount))) return false
   return optional(world.journal, entries => list(entries, entry => record(entry) && nonNegative(entry.at) &&
     (entry.category === 'nature' || entry.category === 'human' || entry.category === 'divine') &&
-    text(entry.message) && optional(entry.humanId, text) && optional(entry.newbornId, text), 120))
+    text(entry.message) && optional(entry.humanId, text) && optional(entry.newbornId, text) &&
+    optional(entry.prayer, flag => flag === true && entry.category === 'human' && text(entry.humanId)), 120))
 }
 
 /** Validate data read back from IndexedDB before giving it to the engine or the renderer. */

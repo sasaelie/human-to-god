@@ -136,7 +136,7 @@ export function humanUnit(human: Human, scale: number): number {
 /** A direct revelation is part of the person, so its steady halo follows the sprite. */
 export function drawRevelationHalo(ctx: Pick<Ink, 'beginPath' | 'ellipse' | 'lineWidth' | 'stroke' | 'strokeStyle'>,
   human: Human, unit: number, scale: number): void {
-  if (human.health <= 0 || human.belief?.source !== 'revelation') return
+  if (human.health <= 0 || (human.belief?.source !== 'revelation' && !human.language?.taughtByPlayer)) return
   ctx.beginPath()
   ctx.ellipse(human.x, human.y - 11.3 * unit, 12 * unit, 17 * unit, 0, 0, Math.PI * 2)
   ctx.strokeStyle = '#79531f'

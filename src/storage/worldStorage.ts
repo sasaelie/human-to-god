@@ -3,6 +3,7 @@ import { initializeHydrology } from '../engine/hydrology'
 import { ensureWaterKnowledge } from '../engine/brain/waterKnowledge'
 import { HYDRATION, TICK_SECONDS } from '../engine/constants'
 import type { SimulationClock, Tile, World } from '../types/simulation'
+import { simulationSpeeds } from '../types/simulation'
 import { isValidWorld } from './validateWorld'
 
 export interface WorldSnapshot {
@@ -57,7 +58,8 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function validClock(value: unknown): value is SimulationClock {
-  return record(value) && (value.speed === 0 || value.speed === 1 || value.speed === 3 || value.speed === 10) &&
+  return record(value) && simulationSpeeds.some(rate => rate === value.speed) &&
+    (value.resumeSpeed === undefined || (value.speed === 0 && simulationSpeeds.some(rate => rate !== 0 && rate === value.resumeSpeed))) &&
     typeof value.remainder === 'number' && Number.isFinite(value.remainder) &&
     value.remainder >= 0 && value.remainder < TICK_SECONDS
 }
@@ -133,6 +135,15 @@ export class WorldStorage {
     const result = this.pending.then(operation)
     this.pending = result.then(() => undefined, () => undefined)
     return result
+  }
+
+  /** The title screen can reuse its loaded world if another tab has not replaced the snapshot. */
+  isCurrent(): Promise<boolean> {
+    return this.inOrder(async () => {
+      if (this.unreadable || typeof this.revision !== 'string') return false
+      const db = await this.database()
+      return this.revision === revisionOf(await db.get('world', 'revision'))
+    })
   }
 
   load(): Promise<StoredWorld | null> {

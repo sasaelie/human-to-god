@@ -13,6 +13,7 @@ import { MapLegend } from './components/MapLegend'
 import { NavigationGuide } from './components/NavigationGuide'
 import type { GuideSectionId } from './components/guideContent'
 import { TopBar } from './components/TopBar'
+import { worldAgeYears } from './engine/time'
 import type { MapPower, TeachingKind } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, formatAbsence } from './components/HomeScreen'
@@ -22,6 +23,7 @@ import { climateOf } from './engine/climate'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
 import { inspectTree } from './engine/forest'
+import type { LanguageCommand } from './engine/language'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
 import type { MapView } from './renderer/camera'
@@ -35,9 +37,9 @@ function entityCounts(world: World) {
   }
 }
 
-type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number; at: number } |
+type Observation = { kind: 'person'; human: Human; family: FamilyDetails; canopyCover: number; at: number; wordbook: World['wordbook']; initialTab?: 'Paroles' } |
   { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
-type ObservationTarget = { kind: 'person' | 'nature'; id: string } | { kind: 'stats' }
+type ObservationTarget = { kind: 'person' | 'nature'; id: string; initialTab?: 'Paroles' } | { kind: 'stats' }
 
 interface GameProps {
   simulation: SimulationEngine
@@ -58,6 +60,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [climate, setClimate] = useState(() => climateOf(world))
   const [moisture, setMoisture] = useState(world.surfaceMoisture ?? 0)
   const [speed, setSpeed] = useState<SimulationSpeed>(simulation.speed)
+  const [ageYears, setAgeYears] = useState(() => worldAgeYears(world.elapsedSeconds))
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -98,6 +101,7 @@ function Game({ simulation, restored, game }: GameProps) {
         setObservation({
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
           canopyCover: canopyCoverAt(world, human.x, human.y), at: world.elapsedSeconds,
+          wordbook: world.wordbook?.slice(), initialTab: watching.initialTab,
         })
       } else {
         closeObservation()
@@ -178,6 +182,7 @@ function Game({ simulation, restored, game }: GameProps) {
         setJournalEntries(previous => previous.at(-1) === entries.at(-1) ? previous : entries.slice())
       }
       setSpeed(simulation.speed)
+      setAgeYears(worldAgeYears(world.elapsedSeconds))
       const next = climateOf(world)
       setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
         previous.temperature === next.temperature && previous.windKph === next.windKph ? previous : next)
@@ -196,8 +201,8 @@ function Game({ simulation, restored, game }: GameProps) {
     setNotice(null)
   }
 
-  function inspectIndividual(id: string) {
-    target.current = { kind: world.humans.some(h => h.id === id && h.health > 0) ? 'person' : 'nature', id }
+  function inspectIndividual(id: string, initialTab?: 'Paroles') {
+    target.current = { kind: world.humans.some(h => h.id === id && h.health > 0) ? 'person' : 'nature', id, initialTab }
     refreshObservation()
   }
 
@@ -244,6 +249,15 @@ function Game({ simulation, restored, game }: GameProps) {
     canvas.current?.refreshEntities()
   }
 
+  function speak(command: LanguageCommand) {
+    if (target.current?.kind !== 'person' || target.current.id !== command.humanId) {
+      return { ok: false, message: 'Cette personne n’est plus sélectionnée.' }
+    }
+    const result = game.onPower(command)
+    if (result.ok) refreshObservation()
+    return result
+  }
+
   function openJournal() {
     setJournalEntries(world.journal?.slice() ?? [])
     setIslandPanel('journal')
@@ -254,7 +268,7 @@ function Game({ simulation, restored, game }: GameProps) {
     refreshObservation()
   }
 
-  if (catchUp) return <CatchUpScreen {...catchUp} onHome={game.onHome} />
+  if (catchUp) return <CatchUpScreen {...catchUp} onHome={game.onHome} onPlayNowPaused={game.onPlayNowPaused} />
 
   function dismissReturnSummary() {
     if (summary) setDismissedSummary(summary)
@@ -282,6 +296,8 @@ function Game({ simulation, restored, game }: GameProps) {
     >
       <TopBar
         speed={speed}
+        resumeSpeed={simulation.resumeSpeed}
+        ageYears={ageYears}
         climate={climate}
         population={counts.humans}
         showSignals={showSignals}
@@ -371,6 +387,9 @@ function Game({ simulation, restored, game }: GameProps) {
         <InspectorSheet
           key={observation.human.id}
           human={observation.human}
+          initialTab={observation.initialTab}
+          wordbook={observation.wordbook}
+          onSpeak={speak}
           canopyCover={observation.canopyCover}
           at={observation.at}
           family={observation.family}

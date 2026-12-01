@@ -1,12 +1,14 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { inspectAnimalBreeding, maturityAge } from '../src/engine/animalSociety'
+import { inspectAnimalBreeding, maturityAge, wolfHunger, wolfSeeksFood } from '../src/engine/animalSociety'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { individualLabel } from '../src/engine/family'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
+import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { isValidWorld } from '../src/storage/validateWorld'
 import type { Animal, World, WorldEvent } from '../src/types/simulation'
 
 const speciesNames = { rabbit: 'lapin', deer: 'cerf', wolf: 'loup' } as const
@@ -24,6 +26,93 @@ function animal(species: Animal['species'], serial: number, x: number): Animal {
   const base = { id: `animal-${serial}`, x, y: 5.5, motion: { heading: 0, biteCooldown: 0, wanderRemaining: 3 } }
   return species === 'wolf' ? { ...base, kind: 'predator', species } : { ...base, kind: 'prey', species }
 }
+
+test('face à 92 humains, deux loups cessent de mordre après leur repas puis rechassent quand la faim revient', () => {
+  const world = grassland()
+  world.width = world.height = 9
+  world.tiles.length = 81
+  const centre = { x: 4.5, y: 4.5 }
+  world.islands = [{ id: 'main', name: 'Prairie', ...centre }]
+  world.nextHumanId = 93
+  world.animals = [0, 1].map(i => ({ kind: 'predator', species: 'wolf', id: `animal-${i + 1}`, ...centre, x: centre.x + i * 0.1 }))
+  world.humans = Array.from({ length: 92 }, (_, i) => createFounder(`human-${i + 1}`, `Humain ${i + 1}`, centre, () => 0.5))
+  let bites = 0, deaths = 0
+  function advance(ticks: number) {
+    for (let tick = 0; tick < ticks; tick++) {
+      for (const bite of updateWildlife(world, 0.05, () => 0.5)) {
+        bites++
+        if (bite.fatal) deaths++
+      }
+      world.elapsedSeconds += 0.05
+    }
+  }
+  advance(1200)
+  assert.deepEqual([bites, deaths], [8, 2])
+  advance(1200)
+  assert.deepEqual([bites, deaths], [8, 2], 'personne ne fuit et les deux loups rassasiés laissent le groupe en paix')
+  advance(3600)
+  assert.ok(deaths > 2, 'le groupe reste vulnérable quand la faim revient')
+  assert.equal(world.humans.filter(human => human.health === 0).length, deaths)
+})
+
+test('seule une capture nourrit le loup, et le gibier plus volumineux le rassasie davantage', () => {
+  function afterCatch(species: 'rabbit' | 'deer'): number {
+    const world = grassland()
+    const wolf = { kind: 'predator', species: 'wolf', id: 'animal-1', x: 5, y: 5.5, hunger: 80 } satisfies Animal
+    const prey = animal(species, 2, 5)
+    world.animals = [wolf, prey]
+    updateWildlife(world, 0.05, () => 0.5)
+    assert.ok(!world.animals.includes(prey))
+    assert.ok(world.remains?.some(body => body.sourceId === prey.id))
+    assert.ok(!wolfSeeksFood(wolf))
+    return wolfHunger(wolf)
+  }
+  assert.ok(afterCatch('rabbit') > afterCatch('deer'))
+  const world = grassland()
+  const wolf = { kind: 'predator', species: 'wolf', id: 'animal-1', x: 5, y: 5.5, hunger: 80 } satisfies Animal
+  world.animals = [wolf]
+  world.humans = [createFounder('human-1', 'Ayo', { x: wolf.x, y: wolf.y }, () => 0.5)]
+  const [wound] = updateWildlife(world, 0.05, () => 0.5)
+  assert.equal(wound.damage, 25)
+  assert.equal(wound.fatal, undefined)
+  assert.ok(wolfHunger(wolf) >= 80)
+  world.humans[0].health = 15
+  const [fatal] = updateWildlife(world, 3, () => 0.5)
+  assert.equal(fatal.damage, 15)
+  assert.equal(fatal.fatal, true)
+  assert.ok(!wolfSeeksFood(wolf))
+  updatePhysiology(world, 0.05, () => 0.5, undefined, [fatal])
+  assert.ok(world.journal?.some(entry => entry.humanId === 'human-1' && entry.message.includes('morsure du loup n°1')))
+  assert.equal(world.remains?.filter(body => body.sourceId === 'human-1').length, 1)
+})
+
+test('une morsure non mortelle suivie d’une déshydratation fatale reste une mort de soif', () => {
+  const world = grassland()
+  world.animals = [animal('wolf', 1, 5)]
+  const human = createFounder('human-1', 'Ayo', { x: 5, y: 5.5 }, () => 0.5)
+  world.humans = [human]
+  human.health = 25.01
+  human.thirst = 100
+  const bites = updateWildlife(world, 0.05, () => 0.5)
+  assert.equal(bites.length, 1)
+  assert.ok(!bites[0].fatal && human.health > 0)
+  updatePhysiology(world, 0.05, () => 0.5, undefined, bites)
+  assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.message.includes('a succombé de soif')))
+})
+
+test('la faim du loup reste compatible avec les anciennes parties et ne dépasse pas les bornes à la sauvegarde', () => {
+  const world = generateWorld(42)
+  const wolf = world.animals.find(a => a.kind === 'predator')
+  assert.ok(wolf && isValidWorld(world))
+  assert.ok(wolfSeeksFood(wolf))
+  wolf.hunger = 20
+  const saved = structuredClone(world)
+  assert.ok(isValidWorld(saved))
+  const loaded = saved.animals.find(a => a.kind === 'predator')
+  assert.ok(loaded && !wolfSeeksFood(loaded))
+  wolf.hunger = 101
+  assert.ok(!isValidWorld(world))
+})
 
 function generationsAfter450Seconds(seed: number, humanBrain?: AgentBrain): number[] {
   const engine = new SimulationEngine(generateWorld(seed), humanBrain)

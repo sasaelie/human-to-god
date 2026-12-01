@@ -1,11 +1,14 @@
-import { BookOpenText, ChartNoAxesCombined, ChevronDown, CircleHelp, CloudRain, CloudSnow, FolderOpen, Pause, Sparkles, Sun, UsersRound } from 'lucide-react'
+import { BookOpenText, ChartNoAxesCombined, ChevronDown, CircleHelp, CloudRain, CloudSnow, FolderOpen, Pause, Play, Sparkles, Sun, UsersRound } from 'lucide-react'
 import type { Climate } from '../engine/climate'
-import type { SimulationSpeed } from '../types/simulation'
+import { formatAgeYears, formatWorldYear } from '../engine/time'
+import { simulationSpeeds, type RunningSpeed, type SimulationSpeed } from '../types/simulation'
 import './god-controls.css'
 
 interface TopBarProps {
   climate: Climate
   speed: SimulationSpeed
+  resumeSpeed: RunningSpeed
+  ageYears: number
   population: number
   showSignals: boolean
   onSpeedChange: (speed: SimulationSpeed) => void
@@ -18,7 +21,6 @@ interface TopBarProps {
   hasSaveError?: boolean
 }
 
-const speeds = [0, 1, 3, 10] as const satisfies readonly SimulationSpeed[]
 const seasons = { spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver' } as const
 const weather = {
   clear: { name: 'Ciel clair', icon: Sun },
@@ -32,9 +34,10 @@ export function describeClimate(climate: Climate) {
 }
 
 export function TopBar({
-  climate, speed, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
+  climate, speed, resumeSpeed, ageYears, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
 }: TopBarProps) {
   const gameLabel = hasSaveError ? 'Gérer la partie — problème de sauvegarde' : 'Gérer la partie'
+  const dateDescription = `Année atteinte : ${formatWorldYear(ageYears)}. Âge du monde : ${formatAgeYears(ageYears)}.`
   const { name: sky, icon: WeatherIcon, season, degrees: temperature } = describeClimate(climate)
   return (
     <header className="atlas-header god-header">
@@ -43,6 +46,10 @@ export function TopBar({
           <img src="/atlas.svg" alt="" width="44" height="44" />
           <div>
             <div className="wordmark">Human to God</div>
+            <p className="god-world-date" title={dateDescription}>
+              <span aria-hidden="true">{formatWorldYear(ageYears, true)}<span className="god-world-date__age"> · {formatAgeYears(ageYears)} {ageYears < 2 ? 'écoulé' : 'écoulés'}</span></span>
+              <span className="sr-only">{dateDescription}</span>
+            </p>
             <button type="button" className="god-climate" data-weather={climate.weather} id="weather-trigger"
               onClick={event => { event.currentTarget.focus({ preventScroll: true }); onWeather() }}
               aria-haspopup="dialog" aria-label="Modifier la météo" aria-describedby="weather-reading"
@@ -90,14 +97,15 @@ export function TopBar({
 
       <div className="god-header__controls">
         <div role="group" aria-label="Vitesse de simulation" className="god-clock">
-          {speeds.map((rate) => {
-            const label = rate === 0 ? 'Pause' : `Vitesse ×${rate}`
+          {simulationSpeeds.map((rate) => {
+            const resume = rate === 0 && speed === 0
+            const label = resume ? `Reprendre à ×${resumeSpeed}` : rate === 0 ? 'Pause' : `Vitesse ×${rate}`
             return (
               <button
                 key={rate} type="button" aria-label={label} title={label}
-                aria-pressed={speed === rate} onClick={() => onSpeedChange(rate)}
+                aria-pressed={speed === rate} onClick={() => onSpeedChange(resume ? resumeSpeed : rate)}
               >
-                {rate === 0 ? <Pause aria-hidden="true" size={15} /> : `×${rate}`}
+                {rate === 0 ? (resume ? <Play aria-hidden="true" size={15} /> : <Pause aria-hidden="true" size={15} />) : `×${rate}`}
               </button>
             )
           })}

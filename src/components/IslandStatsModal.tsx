@@ -1,7 +1,8 @@
 import { useId } from 'react'
-import { ChartNoAxesCombined, Dna, GitBranch, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
+import { CalendarDays, ChartNoAxesCombined, Dna, GitBranch, Hourglass, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
 import type { WorldStats } from '../types/simulation'
 import { practicalKinds } from '../engine/teaching'
+import { formatAgeYears, formatWorldYear } from '../engine/time'
 import { CloseObservation, describeTopic, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
 
 interface StatsProps {
@@ -34,6 +35,10 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
         <dl className="obs-census">
           <div><dt><UsersRound size={16} aria-hidden="true" />Population humaine</dt><dd>{stats.population}</dd></div>
           <div><dt><GitBranch size={16} aria-hidden="true" />Génération maximale</dt><dd>{stats.maxGeneration}</dd></div>
+        </dl>
+        <dl className="obs-world-calendar">
+          <div><dt><Hourglass size={16} aria-hidden="true" />Âge du monde</dt><dd>{formatAgeYears(stats.ageYears)}</dd></div>
+          <div><dt><CalendarDays size={16} aria-hidden="true" />Année atteinte</dt><dd>{formatWorldYear(stats.ageYears)}</dd></div>
         </dl>
         <dl className="obs-ecology">
           {ecology.map(({ name, count, icon: Icon }) => (

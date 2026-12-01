@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { CircleAlert, CircleHelp, Compass, HardDrive, Play, Plus, RotateCw, Save } from 'lucide-react'
+import { version } from '../../package.json'
 import { NavigationGuide } from './NavigationGuide'
 import './home-screen.css'
 
@@ -97,6 +98,7 @@ export function HomeScreen({
             <div className="home-storage" role="status">
               <HardDrive size={14} aria-hidden="true" /><span>{state}</span>
             </div>
+            <p className="home-version">Version {version}</p>
             {error && <div className="home-error">
               <p role="alert"><CircleAlert size={16} aria-hidden="true" />{error}</p>
               <button type="button" disabled={busy} onClick={() => confirmRestore ? setConfirmation('restore') : onRetry()}>
@@ -143,9 +145,10 @@ interface CatchUpProps {
   totalSeconds: number
   remainingSeconds: number
   onHome(): void
+  onPlayNowPaused(): void
 }
 
-export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome }: CatchUpProps) {
+export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome, onPlayNowPaused }: CatchUpProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const durationId = useId()
   const remaining = Math.max(0, Math.min(remainingSeconds, totalSeconds))
@@ -170,6 +173,10 @@ export function CatchUpScreen({ totalSeconds, remainingSeconds, onHome }: CatchU
           />
         </div>
         <p id={durationId}>Temps d’absence à simuler <b>{formatAbsence(remaining)}</b></p>
+        <button type="button" className="home-action home-main-action" aria-describedby={`${durationId}-pause`} onClick={onPlayNowPaused}>
+          Jouer maintenant en pause
+        </button>
+        <p id={`${durationId}-pause`}>L’île garde les événements déjà simulés. Le temps d’absence restant sera passé en pause.</p>
         <button type="button" className="home-action home-secondary" onClick={onHome}>
           Retour à l’accueil
         </button>

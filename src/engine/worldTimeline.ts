@@ -31,6 +31,11 @@ export class WorldTimeline {
     return Math.max(0, epochMs(targetWallMs) - this.cursor)
   }
 
+  /** Account for wall time spent waiting or in a capacity-limited visible frame, without creating ticks. */
+  holdUntil(targetWallMs: number): void {
+    this.cursor = Math.max(this.cursor, epochMs(targetWallMs))
+  }
+
   /** Repeated calls drain any absence. The caller yields between slices and owns speed changes. */
   advanceToward(targetWallMs: number, maxSimulatedSeconds = maxSliceSeconds): TimelineProgress {
     const remaining = this.remaining(targetWallMs)

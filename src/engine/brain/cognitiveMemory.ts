@@ -1,6 +1,8 @@
 import type { Human, SpatialMemory, World, WorldEventSink } from '../../types/simulation'
 import { readKnowledge, writeKnowledge, type LearningKind } from './waterKnowledge'
-import { recordIslandEvent } from '../islandJournal'
+import { logHuman } from '../islandJournal'
+import { exchangeWords } from '../language'
+export { logHuman } from '../islandJournal'
 import { traversableFraction } from '../terrainMovement'
 
 const memoryLimit = 12
@@ -69,15 +71,6 @@ export function decayMemories(human: Human, dt: number): void {
     if (memory.strength >= forgettingThreshold) human.spatialMemory[kept++] = memory
   }
   human.spatialMemory.length = kept
-}
-
-/** Supplying the world also records this significant observation in the island's journal. */
-export function logHuman(human: Human, text: string, world?: World): void {
-  if (!text) return
-  if (world) recordIslandEvent(world, 'human', `${human.name} ${text[0].toLocaleLowerCase('fr-FR')}${text.slice(1)}`, human.id)
-  if (human.logs.at(-1) === text) return
-  human.logs.push(text)
-  if (human.logs.length > 10) human.logs.splice(0, human.logs.length - 10)
 }
 
 type Share =
@@ -165,6 +158,7 @@ export function transmitCulture(world: World, random: () => number, emit?: World
       const second = humans[j]
       if (!ready(second) || Math.hypot(first.x - second.x, first.y - second.y) > socialRadius) continue
       if (traversableFraction(world, first, second) !== 1) continue
+      exchangeWords(world, first, second)
       const forward = bestShare(first, second)
       const reverse = bestShare(second, first)
       const fromSecond = reverse !== undefined && (!forward || reverse.gain > forward.gain)

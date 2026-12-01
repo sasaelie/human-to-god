@@ -48,6 +48,28 @@ function changeInDistance(world: World, target: Position): number {
   return distance(human, target) - before
 }
 
+test('réutiliser les distances et préférences conserve les choix et les tirages, même au changement d’époque', () => {
+  const world = encounter('berry_safe', 3)
+  const source = world.resources[0]
+  world.resources.push({ ...source, id: 'resource-other', x: source.x - 6 })
+  const human = world.humans[0]
+  const cached = new LocalLearningBrain()
+  for (const at of [0, 7, 8, 13.9, 14, 14.5, 28, 7]) {
+    world.elapsedSeconds = at
+    const view = perceive(world, human)
+    const withCoordinates = { ...view, nearby: view.nearby.map(({ distance: measured, ...point }) => {
+      assert.equal(measured, distance(view, point))
+      return point
+    }) }
+    for (let seed = 0; seed < 16; seed++) {
+      const draws = new SeededRandom(seed), replay = new SeededRandom(seed)
+      const decision = cached.decide(view, draws.next)
+      assert.deepEqual(decision, new LocalLearningBrain().decide(withCoordinates, replay.next))
+      assert.equal(draws.state, replay.state)
+    }
+  }
+})
+
 function assertAcquiredAvoidance(kind: 'berry_toxic' | 'predator', trained: Human): void {
   assert.ok(trained.knowledge[kind].value < 0)
   assert.ok(trained.knowledge[kind].confidence > 0)

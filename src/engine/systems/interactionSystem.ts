@@ -7,6 +7,7 @@ import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } f
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf } from '../climate'
+import { groundWord } from '../language'
 import { canopyCoverAt } from '../exposure'
 import { traversableFraction } from '../terrainMovement'
 import { hasForestMaterials, useTool } from '../toolSystem'
@@ -14,7 +15,7 @@ import { hideWithinReach } from '../remains'
 import { consumeBerry } from './resourceSystem'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
-const SIGHT_RADIUS = 12
+import { PerceptionIndex, SIGHT_RADIUS } from './perceptionIndex'
 const unknownRest = { value: 0, confidence: 0 } as const
 const diagonal = Math.SQRT1_2
 const directions: readonly Position[] = [
@@ -30,16 +31,16 @@ function drinkSiteId(site: DrinkSite): string {
   return `water:${site.kind}:${Math.floor(site.x)}:${Math.floor(site.y)}`
 }
 
-interface Observation { distance: number; percept: PerceivedEntity }
+interface Observation { distance: number; order: number; percept: PerceivedEntity }
 
-function observe(world: World, human: Human, target: LocalEntity): Observation | undefined {
+function observe(world: World, human: Human, target: LocalEntity, order = 0, index?: PerceptionIndex): Observation | undefined {
   if (target.id === human.id || ('health' in target && target.health <= 0) ||
       ('regrowthRemaining' in target && target.regrowthRemaining > 0)) return
   const dx = target.x - human.x
   const dy = target.y - human.y
   if (Math.abs(dx) > SIGHT_RADIUS || Math.abs(dy) > SIGHT_RADIUS) return
   const distance = Math.hypot(dx, dy)
-  if (distance > SIGHT_RADIUS || traversableFraction(world, human, target) < 1) return
+  if (distance > SIGHT_RADIUS || (!index?.clearBetween(human, target) && traversableFraction(world, human, target) < 1)) return
   let inReach: boolean
   if (target.kind === 'prey' || target.kind === 'predator') {
     // Land animals can only make physical contact across dry land on their island.
@@ -50,7 +51,7 @@ function observe(world: World, human: Human, target: LocalEntity): Observation |
   } else {
     inReach = distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
   }
-  return { distance, percept: { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach } }
+  return { distance, order, percept: { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance } }
 }
 
 function walkable(world: World, human: Human, direction: Position): boolean {
@@ -67,25 +68,32 @@ export function senseContext(world: World, human: Human, temperature = climateOf
 }
 
 /** Only sensory data and the observer's own memories cross the brain boundary. */
-export function perceive(world: World, human: Human, context = senseContext(world, human)): AgentPerception {
+export function perceive(world: World, human: Human, context = senseContext(world, human), index?: PerceptionIndex): AgentPerception {
   const observations: Observation[] = []
-  for (const group of [world.resources, world.animals, world.humans]) {
-    for (const entity of group) {
-      const match = observe(world, human, entity)
-      if (match) observations.push(match)
+  const visit = (entity: LocalEntity, order: number) => {
+    const match = observe(world, human, entity, order, index)
+    if (match) observations.push(match)
+  }
+  if (index) {
+    index.nearby(human, visit)
+    for (let i = 0; i < world.animals.length; i++) visit(world.animals[i], world.resources.length + i)
+  } else {
+    let order = 0
+    for (const group of [world.resources, world.animals, world.humans]) {
+      for (const entity of group) visit(entity, order++)
     }
   }
   for (const site of nearbyDrinkSites(world, human, SIGHT_RADIUS)) {
     const distance = Math.hypot(site.x - human.x, site.y - human.y)
     if (distance > SIGHT_RADIUS) continue
     observations.push({
-      distance,
-      percept: { ...site, id: drinkSiteId(site), inReach: distance <= HYDRATION.drinkRadius },
+      distance, order: Number.MAX_SAFE_INTEGER,
+      percept: { ...site, id: drinkSiteId(site), inReach: distance <= HYDRATION.drinkRadius, distance },
     })
   }
   const waterKnowledge = getWaterKnowledge(human)
   const forestMaterials = hasForestMaterials(world, human)
-  observations.sort((a, b) => a.distance - b.distance)
+  observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     neuralContext: { ...context },
@@ -117,6 +125,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
 function reinforced(
   world: World, human: Human, brain: AgentBrain, previous: Readonly<Knowledge>, experience: Experience, context?: NeuralContext,
 ): Knowledge {
+  groundWord(world, human, experience)
   if (context && brain.observeOutcome) {
     const memory = human.neuralMemory && cloneNeuralMemory(human.neuralMemory)
     const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } })

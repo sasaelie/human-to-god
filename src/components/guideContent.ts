@@ -49,7 +49,7 @@ const biomeTips = {
 const entityTips = {
   Humain: 'Repérez la silhouette à tunique claire. Inspectez-la pour suivre ce qu’elle apprend.',
   Proie: 'Par instinct, lapins et cerfs broutent et fuient les menaces. Une chasse humaine réussie réduit la faim de 60 points.',
-  Prédateur: 'Le loup poursuit instinctivement les proies et les humains. Une morsure fait perdre 25 points de santé.',
+  Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Une morsure peut coûter 25 points de santé. Après un repas suffisant, le loup reprend sa patrouille.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
   Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
@@ -127,6 +127,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'En forêt, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
           { label: 'Protection d’écorce', icon: Shield, text: 'En forêt, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
+          { label: 'Dernière décision', icon: ScanEye, text: 'Ouvrez Savoirs dans la fiche d’un humain pour voir son dernier choix. Retrouvez dans le journal individuel les conséquences vécues et les circonstances dans lesquelles il emploie des mots.' },
           { label: 'Croyance en la présence divine', icon: Sparkles, text: 'Une première révélation donne une conviction de 80 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
           { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
           { label: 'Voir naître un enfant', icon: UsersRound, text: 'En pause, placez deux humains côte à côte sur la même prairie, puis passez à ×1. Les adultes créés par ce pouvoir commencent nourris et reposés. Ouvrez Journal de l’île → Naissances, puis Voir la fiche de l’enfant pour retrouver ses parents. Chez un adulte, l’onglet Famille indique les conditions de reproduction.' },
@@ -138,8 +139,17 @@ export const guideSections: readonly GuideSection[] = [
         ],
       },
       {
+        title: 'Comprendre les paroles',
+        items: [
+          { label: 'Déchiffrer un mot', icon: MessageCircle, text: 'Ouvrez Paroles dans la fiche d’un humain. Lisez ses mots et observez ce qui s’est produit quand il les a employés. Choisissez Proposer un sens puis Vérifier mon hypothèse. Mon lexique conserve les mots compris pour les reconnaître ailleurs dans l’archipel.' },
+          { label: 'Enseigner un mot', icon: BookOpenText, text: 'Dans Paroles, choisissez Enseigner un mot. Donnez un mot français, une forme de votre choix ou les cinq mots français ensemble. Des voisins peuvent reprendre ces mots pour parler d’eau, de nourriture, de douleur, de repos ou d’une personne. Le destinataire direct porte le halo doré.' },
+          { label: 'Répondre à une prière', icon: Sparkles, text: 'Le filtre Prières du journal de l’île permet d’ouvrir les paroles d’un croyant. Sa dernière prière exprime un besoin dans son vocabulaire. Répondez avec un mot qu’il connaît. Pour agir sur son environnement, utilisez vos pouvoirs sur la carte.' },
+        ],
+      },
+      {
         title: 'Observer la faune',
         items: [
+          { label: 'Appétit du loup', icon: PawPrint, text: 'La fiche du loup indique sa faim. À partir de 55 sur 100, il peut chasser ou suivre l’appel d’un congénère. Un lapin capturé retire 35 points, un cerf ou une prise humaine mortelle en retire 75. Une morsure qui blesse sans tuer laisse le loup sur sa faim.' },
           { label: 'Alertes et appels', icon: MessageCircle, text: 'Un lapin ou un cerf qui repère une menace alerte ses congénères proches. Un loup peut appeler les autres loups vers une proie repérée. La fiche de l’animal permet de retrouver ses derniers appels ou alertes.' },
           { label: 'Naissance d’un petit', icon: PawPrint, text: 'Inspectez un adulte. Dans Reproduction, lisez ses réserves, la population de son espèce sur l’île et ce qui retarde une naissance. Deux adultes compatibles doivent se rencontrer au calme, avec assez de nourriture et de place. Laissez le temps avancer et retrouvez le petit dans Journal de l’île → Naissances. Sa fiche mène à chacun de ses parents.' },
         ],
@@ -165,7 +175,8 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Suivre l’île',
         items: [
-          { label: 'Pause, ×1, ×3 et ×10', icon: Pause, text: 'Accélérez pour observer plusieurs générations. En pause, le temps s’arrête et les pouvoirs divins restent disponibles.' },
+          { label: 'Pause, ×1, ×3, ×10 et ×50', icon: Pause, text: 'Choisissez une vitesse pour laisser vivre l’île. À ×50, une seconde réelle représente une année du monde si votre appareil suit ce rythme. Pause suspend le temps et laisse les pouvoirs disponibles. Reprendre rétablit la vitesse précédente.' },
+          { label: 'Calendrier', icon: Compass, text: 'Sous le titre, la date commence à −2 500 000 ans et avance chaque fois que 50 secondes s’écoulent sur l’île. À côté figure l’âge du monde. Dans Statistiques, Année atteinte situe la date avant ou après le présent. Le journal date aussi chaque événement.' },
           { label: 'Saisons et température', icon: CloudSun, text: 'Sous le titre du jeu, lisez la saison et la température de l’air en degrés Celsius. Printemps, été, automne et hiver se succèdent au rythme du temps simulé.' },
           { label: 'Commander la météo', icon: CloudRain, text: 'Touchez le bandeau météo sous le titre pour faire tomber la pluie ou la neige selon la température, arrêter les précipitations ou rétablir la météo naturelle. Le panneau affiche le vent en km/h et l’humidité moyenne du sol en pourcentage. La fiche de chaque humain indique sa propre humidité corporelle.' },
           { label: 'Incendies', icon: Flame, text: 'Un feu peut gagner la végétation voisine et blesser un humain qui reste dans les flammes. La pluie et la neige empêchent sa propagation et l’éteignent progressivement.' },
@@ -179,7 +190,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Quitter et reprendre',
         items: [
           { label: 'Sauvegarder', icon: Save, text: 'La partie est enregistrée sur cet appareil toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date, sauvegarder tout de suite ou réessayer après une erreur.' },
-          { label: 'Retour à l’accueil', icon: House, text: 'Choisissez Continuer pour reprendre. L’île rattrape le temps d’absence à la vitesse choisie. Mettez en pause avant de quitter pour suspendre cette progression.' },
+          { label: 'Continuer après une absence', icon: House, text: 'Continuer rejoue l’absence à la vitesse enregistrée. Pendant ce calcul, Jouer maintenant en pause conserve les événements déjà rejoués, traite en pause le temps restant et vous rend la main. Mettez en pause avant de quitter pour retrouver l’île au même instant.' },
           { label: 'Nouvelle partie', icon: Plus, text: 'Depuis Partie ou l’accueil, choisissez Nouvelle partie. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
           { label: 'Guide de jeu', icon: CircleHelp, text: 'Rouvrez ce guide depuis le point d’interrogation en haut de l’écran ou depuis la légende.' },
         ],

@@ -1,5 +1,5 @@
 import type { World } from '../types/simulation'
-import { PHYSIOLOGY } from './constants'
+import { SIMULATED_SECONDS_PER_YEAR } from './time'
 
 export interface Climate {
   season: 'spring' | 'summer' | 'autumn' | 'winter'
@@ -14,8 +14,7 @@ export interface Climate {
 export type WeatherConditions = Omit<Climate, 'windKph'> & { windKph?: number }
 
 // An island year is one year of human ageing: currently 50 simulated seconds.
-const yearSeconds = 1 / PHYSIOLOGY.yearsPerSecond
-export const SEASON_SECONDS = yearSeconds / 4
+export const SEASON_SECONDS = SIMULATED_SECONDS_PER_YEAR / 4
 const seasons = ['spring', 'summer', 'autumn', 'winter'] as const
 const frontSeconds = SEASON_SECONDS / 2
 
@@ -29,7 +28,7 @@ function frontSample(seed: number, front: number): number {
 
 export function climateAt(seed: number, elapsedSeconds: number): Climate {
   const time = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0
-  const phase = (time % yearSeconds) / yearSeconds
+  const phase = (time % SIMULATED_SECONDS_PER_YEAR) / SIMULATED_SECONDS_PER_YEAR
   const season = seasons[Math.floor(phase * 4)]
   const frontTime = time / frontSeconds
   const front = Math.floor(frontTime)

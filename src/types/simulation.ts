@@ -43,6 +43,23 @@ export interface Knowledge {
   confidence: number
 }
 
+export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person'
+export interface WordAssociation {
+  word: string
+  concept: WordConcept
+  confidence: number
+  source: 'invented' | 'heard' | 'taught'
+  playerWord: boolean
+}
+
+export interface HumanLanguage {
+  words: WordAssociation[]
+  taughtByPlayer?: true
+  lastUse?: { at: number; concept: WordConcept; x: number; y: number }
+  nextSpeechAt?: number
+  prayer?: { at: number; word: string; concept: WordConcept; understood: boolean; reply?: string }
+}
+
 export interface SpatialMemory extends Position {
   kind: 'food' | 'danger' | 'water'
   timestamp: number
@@ -70,6 +87,9 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
   neuralMemory?: NeuralMemory
+  /** Most recent intention, recorded from the decision before its physical outcome. */
+  thought?: { at: number; text: string }
+  language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   spatialMemory: SpatialMemory[]
   logs: string[]
@@ -113,7 +133,7 @@ export type Animal = Entity & {
   logs?: string[]
 } & (
   | { kind: 'prey'; species: 'rabbit' | 'deer' }
-  | { kind: 'predator'; species: 'wolf' }
+  | { kind: 'predator'; species: 'wolf'; hunger?: number }
 )
 
 export interface Remains extends Position {
@@ -158,10 +178,14 @@ export interface WorldEvent {
 
 export type WorldEventSink = (event: WorldEvent) => void
 
-export type SimulationSpeed = 0 | 1 | 3 | 10
+export const simulationSpeeds = [0, 1, 3, 10, 50] as const
+export type SimulationSpeed = typeof simulationSpeeds[number]
+export type RunningSpeed = Exclude<SimulationSpeed, 0>
 
 export interface SimulationClock {
   speed: SimulationSpeed
+  /** Previous running speed in a paused save. Older paused saves resume at ×1. */
+  resumeSpeed?: RunningSpeed
   /** Simulated seconds accumulated towards the next fixed tick. */
   remainder: number
 }
@@ -180,6 +204,7 @@ export interface IslandJournalEntry {
   message: string
   humanId?: string
   newbornId?: string
+  prayer?: boolean
 }
 
 export interface FamilyRecord {
@@ -201,6 +226,7 @@ export interface ForestRecruit extends Position {
 }
 
 export interface World {
+  wordbook?: { word: string; concept: WordConcept }[]
   /** Founding trees are reconstructed from the terrain and seed. */
   forestRecruits?: ForestRecruit[]
   forestPollen?: { fromId: string; toId: string; at: number }[]
@@ -234,6 +260,7 @@ export interface World {
 }
 
 export interface WorldStats {
+  ageYears: number
   population: number
   prey: number
   predators: number

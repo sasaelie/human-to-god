@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { BookOpenText, Leaf, ScanEye, Sparkles, UsersRound } from 'lucide-react'
 import { SEASON_SECONDS } from '../engine/climate'
+import { formatWorldYear, worldAgeYears } from '../engine/time'
 import { journalNewborn } from '../engine/islandJournal'
 import type { Human, IslandJournalEntry } from '../types/simulation'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
@@ -8,11 +9,11 @@ import { CloseObservation, ObservationDialog } from './InspectorSheet'
 interface JournalProps {
   entries: readonly IslandJournalEntry[]
   humans: readonly Human[]
-  onInspect(id: string): void
+  onInspect(id: string, initialTab?: 'Paroles'): void
   onClose(): void
 }
 
-const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['nature', 'Nature'], ['birth', 'Naissances']] as const
+const filters = [['all', 'Tous'], ['human', 'Humains'], ['divine', 'Divin'], ['nature', 'Nature'], ['birth', 'Naissances'], ['prayer', 'Prières']] as const
 const categories = {
   human: { name: 'Humains', icon: UsersRound }, divine: { name: 'Divin', icon: Sparkles }, nature: { name: 'Nature', icon: Leaf },
 } as const
@@ -20,8 +21,8 @@ const seasons = ['printemps', 'été', 'automne', 'hiver']
 const seconds = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 function islandDate(at: number): string {
-  const season = Math.floor(at / SEASON_SECONDS)
-  return `An ${1 + Math.floor(season / 4)} · ${seasons[season % 4]} · ${seconds.format(at)} s`
+  const season = Math.floor((at + 1e-8) / SEASON_SECONDS)
+  return `${formatWorldYear(worldAgeYears(at))} · ${seasons[season % 4]} · ${seconds.format(at)} s`
 }
 
 export function IslandJournalSheet({ entries, humans, onInspect, onClose }: JournalProps) {
@@ -31,7 +32,7 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
   const duplicates = new Map<string, number>()
   const rows = entries.slice(-120).flatMap(entry => {
     const newborn = journalNewborn(entry)
-    if (filter !== 'all' && filter !== entry.category && !(filter === 'birth' && newborn)) return []
+    if (filter !== 'all' && filter !== entry.category && !(filter === 'birth' && newborn) && !(filter === 'prayer' && entry.prayer)) return []
     // Repeated divine actions can share both the same text and the same paused instant.
     const signature = `${entry.at}/${entry.category}/${entry.humanId ?? ''}/${entry.message}`
     const count = duplicates.get(signature) ?? 0
@@ -52,7 +53,7 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
         ))}
       </div>
       <section className="obs-scroll island-journal-content" aria-label="Événements récents" tabIndex={0}>
-        {rows.length === 0 ? <p className="obs-empty">{filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
+        {rows.length === 0 ? <p className="obs-empty">{filter === 'prayer' ? 'Aucune prière dans les événements récents.' : filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
           ? 'Aucun événement dans cette catégorie.' : 'Aucun événement consigné pour le moment.'}</p> :
           <ol className="island-journal-list">
             {rows.map(({ entry, newborn, key }) => {
@@ -69,8 +70,8 @@ export function IslandJournalSheet({ entries, humans, onInspect, onClose }: Jour
                     {newborn ? <button type="button" className="island-journal-person" onClick={() => onInspect(newborn)}>
                       <ScanEye size={14} aria-hidden="true" />{entry.category === 'nature' ? 'Voir la fiche du petit' : 'Voir la fiche de l’enfant'}
                     </button> : human && <button type="button" className="island-journal-person"
-                      aria-label={`Inspecter ${human.name}`} onClick={() => onInspect(human.id)}>
-                      <ScanEye size={14} aria-hidden="true" />Inspecter {human.name}
+                      onClick={() => onInspect(human.id, entry.prayer ? 'Paroles' : undefined)}>
+                      <ScanEye size={14} aria-hidden="true" />{entry.prayer ? 'Ouvrir les paroles de' : 'Inspecter'} {human.name}
                     </button>}
                   </div>
                 </li>

@@ -5,7 +5,7 @@ import type { TreeDetails } from '../engine/forest'
 import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
-import type { AnimalBreedingDetails } from '../engine/animalSociety'
+import { wolfHunger, wolfSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
 
@@ -20,6 +20,12 @@ function AnimalDetails({ animal, breeding }: { animal: Animal; breeding: AnimalB
   const age = animal.age ?? breeding.minimumAge
   const reserve = Math.floor((animal.breedingReserve ?? 1) * 100)
   return <>
+    {animal.kind === 'predator' && <section className="natural-details"><h3>Alimentation</h3>
+      <dl><div><dt>Faim</dt><dd>{Math.floor(wolfHunger(animal))} / 100</dd></div></dl>
+      <p>{age < breeding.minimumAge ? 'Ce louveteau suit encore ses parents.' : wolfSeeksFood(animal) ?
+        'Ce loup a assez faim pour chasser si une cible entre dans son champ de vision.' :
+        'Ce loup est rassasié. Il patrouille pendant que son appétit revient.'}</p>
+    </section>}
     <section className="natural-details"><h3>Reproduction</h3>
       {breeding.reasons.length > 0 ? <>
         <p>Ce qui retarde une naissance</p>

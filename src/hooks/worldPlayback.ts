@@ -23,9 +23,12 @@ export class WorldPlayback {
   readonly timeline: WorldTimeline
   private active = false
   private frameId?: number
-  private absence?: { start: number; population: number }
+  private replayTasks?: MessageChannel
+  private taskPending = false
+  private lastAnimationFrameAt = 0
+  private absence?: { start: number; target: number; population: number; reported: boolean }
   private lastReportAt = 0
-  private sliceSeconds = 0.2
+  private sliceSeconds = 0.05
   private lastClockSample?: { epoch: number; monotonic: number }
 
   constructor(
@@ -51,70 +54,112 @@ export class WorldPlayback {
   }
 
   start() {
+    const wasActive = this.active
     this.active = true
+    const now = this.now()
     if (this.engine.speed === 0) {
-      this.timeline.advanceToward(this.now())
+      this.timeline.holdUntil(now)
     } else {
-      if (this.absence) this.report(this.now())
-      else this.detectAbsence(this.now())
+      if (!wasActive && this.absence) {
+        this.absence.target = Math.max(this.absence.target, now)
+        if (this.absence.reported || this.timeline.remaining(now) >= 1_000) this.report()
+      } else if (!wasActive && this.timeline.remaining(now) > 0) {
+        this.absence = { start: this.timeline.simulatedThrough, target: now,
+          population: this.engine.world.humans.length, reported: false }
+        this.lastReportAt = performance.now()
+        if (this.timeline.remaining(now) >= 1_000) this.report()
+      }
       this.schedule()
     }
+  }
+
+  /** While the progress screen is open its calculation time is paused, including at a checkpoint. */
+  get checkpointThrough(): number {
+    if (!this.absence || !this.active) return this.timeline.simulatedThrough
+    return this.timeline.simulatedThrough + Math.max(0, this.now() - this.absence.target)
   }
 
   stop() {
+    if (this.absence && this.active) {
+      const checkpoint = this.checkpointThrough
+      const waiting = checkpoint - this.timeline.simulatedThrough
+      this.timeline.holdUntil(checkpoint)
+      this.absence.start += waiting
+      this.absence.target += waiting
+    }
     this.active = false
     this.lastClockSample = undefined
-    if (this.frameId !== undefined) window.cancelAnimationFrame(this.frameId)
-    this.frameId = undefined
+    this.cancelWork()
   }
 
-  /** Commands must apply at the present time, after all ticks at the old speed. */
+  /** Keep completed ticks and explicitly pause the rest of the absence at the player's request. */
+  playNowPaused(): boolean {
+    if (!this.active || !this.absence) return false
+    this.cancelWork()
+    this.engine.setSpeed(0)
+    this.timeline.advanceToward(this.now())
+    this.absence = undefined
+    return true
+  }
+
+  private cancelWork() {
+    if (this.frameId !== undefined) window.cancelAnimationFrame(this.frameId)
+    this.frameId = undefined
+    this.replayTasks?.port1.close()
+    this.replayTasks?.port2.close()
+    this.replayTasks = undefined
+    this.taskPending = false
+  }
+
+  /** Finish an exact short absence or settle this visible frame before applying a command. */
   settleForInput(): boolean {
-    if (!this.active || this.absence) return false
-    const now = this.now()
-    if (this.detectAbsence(now)) {
-      this.schedule()
-      return false
+    if (!this.active || this.absence?.reported) return false
+    if (this.absence) {
+      this.process(this.absence.target)
+      if (this.absence) return false
     }
-    this.process(now)
+    this.process(this.now())
     this.schedule()
     return !this.absence
   }
 
-  private schedule() {
-    if (this.active && this.engine.speed !== 0 && this.frameId === undefined) {
-      this.frameId = window.requestAnimationFrame(this.animate)
-    }
+  private schedule(replaying = false) {
+    if (!this.active || this.engine.speed === 0 || this.frameId !== undefined || this.taskPending) return
+    if (replaying && this.absence && performance.now() - this.lastAnimationFrameAt < 32) {
+      // The map is hidden. Yield between short tasks so input and paint can run,
+      // without waiting for another refresh interval for every batch of ticks.
+      if (!this.replayTasks) {
+        const channel = new MessageChannel()
+        this.replayTasks = channel
+        channel.port1.onmessage = () => {
+          if (this.replayTasks !== channel) return
+          this.taskPending = false
+          this.runTurn()
+        }
+      }
+      this.taskPending = true
+      this.replayTasks.port2.postMessage(null)
+    } else this.frameId = window.requestAnimationFrame(this.animate)
   }
 
   private readonly animate = () => {
     this.frameId = undefined
+    this.lastAnimationFrameAt = performance.now()
+    this.runTurn()
+  }
+
+  private runTurn() {
     if (!this.active) return
-    const now = this.now()
-    // Give the progress screen a paint before processing a long absence.
-    if (!this.detectAbsence(now)) this.process(now)
-    this.schedule()
+    this.process(this.absence?.target ?? this.now())
+    this.schedule(true)
   }
 
-  private detectAbsence(now: number): boolean {
-    if (this.absence || this.engine.speed === 0 || this.timeline.remaining(now) < 1000) return false
-    this.beginAbsence(now)
-    return true
-  }
-
-  private beginAbsence(now: number) {
-    this.absence = {
-      start: this.timeline.simulatedThrough,
-      population: this.engine.world.humans.length,
-    }
-    this.report(now)
-  }
-
-  private report(now: number) {
+  private report() {
     if (!this.absence) return
+    this.absence.reported = true
     this.events.progress({
-      totalSeconds: (now - this.absence.start) / 1000,
-      remainingSeconds: this.timeline.remaining(now) / 1000,
+      totalSeconds: (this.absence.target - this.absence.start) / 1000,
+      remainingSeconds: this.timeline.remaining(this.absence.target) / 1000,
     })
     this.lastReportAt = performance.now()
   }
@@ -125,7 +170,7 @@ export class WorldPlayback {
     let remaining = this.timeline.remaining(now)
     // The frame budget keeps buttons responsive. The slice count also bounds work
     // on platforms that deliberately coarsen performance.now().
-    for (let batch = 0; remaining > 0 && batch < 512; batch++) {
+    for (let batch = 0; remaining > 0 && ticks < 64 && batch < 32; batch++) {
       const started = performance.now()
       const step = this.timeline.advanceToward(now, this.sliceSeconds)
       ticks += step.ticks
@@ -138,20 +183,21 @@ export class WorldPlayback {
       )
       if (finished >= deadline) break
     }
-    if (remaining > 0) {
-      if (!this.absence) this.beginAbsence(now)
-      else if (performance.now() - this.lastReportAt >= 150) this.report(now)
-      return
-    }
     if (this.absence) {
-      const { start, population } = this.absence
+      if (remaining > 0) {
+        if (performance.now() - this.lastReportAt >= 150) this.report()
+        return
+      }
+      const { start, target, population, reported } = this.absence
+      this.cancelWork()
       this.absence = undefined
-      this.events.caughtUp({
-        seconds: Math.max(0, (now - start) / 1000),
+      this.timeline.holdUntil(this.now())
+      if (reported) this.events.caughtUp({
+        seconds: (target - start) / 1000,
         populationBefore: population,
         populationAfter: this.engine.world.humans.length,
       })
-    }
+    } else if (remaining > 0) this.timeline.holdUntil(now)
     if (ticks > 0) this.events.frame()
   }
 }

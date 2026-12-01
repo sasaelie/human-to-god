@@ -5,6 +5,17 @@
 }
 .god-header__identity { display: contents; }
 .god-header .brand { flex: 1; min-width: 0; }
+.god-world-date {
+  margin: 3px 0 0;
+  color: #e4c487;
+  font: 500 .71rem/1.1 var(--mono);
+  white-space: nowrap;
+}
+.god-world-date__age { color: #b7c8c0; }
+.obs-world-calendar { margin: 0 0 14px; color: #c4d2cb; font-size: .79rem; }
+.obs-world-calendar > div, .obs-world-calendar dt { display: flex; align-items: center; gap: 7px; }
+.obs-world-calendar > div { justify-content: space-between; padding-block: 4px; }
+.obs-world-calendar dd { margin: 0; text-align: right; color: #e4c487; font-variant-numeric: tabular-nums; }
 .god-climate {
   display: flex;
   align-items: center;
@@ -298,4 +309,27 @@
 @media (max-width: 359px), (orientation: landscape) and (min-width: 540px) and (max-width: 639px) {
   .god-header .god-clock button { min-width: 35px; }
   .god-header .god-journal-button { min-width: 44px; }
+}
+@media (max-width: 400px) {
+  .god-header__controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; }
+  .god-header .god-clock { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; }
+  .god-header .god-clock button { min-width: 0; padding-inline: 0; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
+  .god-header .wordmark { font-size: 20px; }
+  .god-world-date { margin-top: 1px; font-size: .65rem; }
+  .god-header .god-climate { height: 17px; }
+}
+@media (max-width: 1100px) {
+  .atlas-header.god-header { position: relative; padding-bottom: 19px; }
+  .god-world-date { position: absolute; bottom: 4px; left: max(12px, env(safe-area-inset-left)); }
+}
+@media (min-width: 740px) and (max-width: 1100px) {
+  .atlas-header.god-header { min-height: calc(73px + env(safe-area-inset-top)); }
+}
+@media (orientation: landscape) and (min-width: 540px) and (max-width: 1100px) and (max-height: 540px) {
+  .atlas-header.god-header { height: calc(66px + env(safe-area-inset-top)); min-height: 0; }
+}
+@media (orientation: landscape) and (min-width: 540px) and (max-width: 599px) {
+  .god-header .god-clock button { min-width: 31px; }
 }

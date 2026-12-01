@@ -1,5 +1,6 @@
 import type { Animal, Human, IslandId, Position, World, WorldEventSink } from '../../types/simulation'
-import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze, islandAt, maturityAge } from '../animalSociety'
+import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, crossesLand, graze,
+  islandAt, maturityAge, WOLF_FEEDING, wolfHunger, wolfSeeksFood } from '../animalSociety'
 import { WILDLIFE } from '../constants'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
@@ -10,6 +11,7 @@ export interface WildlifeBite {
   humanId: string
   /** Actual loss after clamping the target's health to zero. */
   damage: number
+  fatal?: true
   intercepted?: true
   hideIntercepted?: true
 }
@@ -57,6 +59,13 @@ function withinReach(world: World, from: Position, to: Position, island: IslandI
     crossesLand(world, from, to, island)
 }
 
+function feedWolf(wolf: Extract<Animal, { kind: 'predator' }>, meal: 'rabbit' | 'deer' | 'human'): void {
+  // Only an actual catch supplies food. Carcasses stay in the world with skin and bones.
+  wolf.hunger = Math.max(0, wolfHunger(wolf) - WOLF_FEEDING.mealRelief[meal])
+  wolf.breedingReserve = Math.min(1, (wolf.breedingReserve ?? 1) + 0.75)
+  delete wolf.signal
+}
+
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
 export function updateWildlife(world: World, dt: number, random: Random, emit?: WorldEventSink): WildlifeBite[] {
   const bites: WildlifeBite[] = []
@@ -85,9 +94,10 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       }
       continue
     }
-    const target = closestVisible(world, wolf, island, quarry, WILDLIFE.wolfSight, captured)
+    const seeking = wolfSeeksFood(wolf)
+    const target = seeking ? closestVisible(world, wolf, island, quarry, WILDLIFE.wolfSight, captured) : undefined
     if (!target) {
-      if (wolf.signal?.kind === 'hunt') {
+      if (seeking && wolf.signal?.kind === 'hunt') {
         const dx = wolf.signal.x - wolf.x, dy = wolf.signal.y - wolf.y
         move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.chaseSpeed))
         continue
@@ -101,6 +111,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     const dy = target.y - wolf.y
     if (!withinReach(world, wolf, target, island)) {
       move(world, wolf, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.chaseSpeed))
+      wolf.hunger = Math.min(100, wolfHunger(wolf) + WOLF_FEEDING.extraChaseHungerPerSecond * dt)
     }
     if (motion.biteCooldown > 0 || !withinReach(world, wolf, target, island)) continue
     motion.biteCooldown = WILDLIFE.biteCooldown
@@ -116,10 +127,15 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       }
       const damage = Math.min(target.health, WILDLIFE.biteDamage)
       target.health -= damage
-      bites.push({ predatorId: wolf.id, humanId: target.id, damage })
-    } else {
+      const bite: WildlifeBite = { predatorId: wolf.id, humanId: target.id, damage }
+      if (target.health === 0) {
+        bite.fatal = true
+        feedWolf(wolf, 'human')
+      }
+      bites.push(bite)
+    } else if (target.kind === 'prey') {
       captured.add(target)
-      wolf.breedingReserve = Math.min(1, (wolf.breedingReserve ?? 1) + 0.75)
+      feedWolf(wolf, target.species)
     }
   }
 

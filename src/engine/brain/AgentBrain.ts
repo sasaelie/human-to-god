@@ -6,6 +6,8 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly id: string
   readonly kind: KnowledgeKind | WaterKind
   readonly inReach: boolean
+  /** Measured at this observation; hand-built perceptions may supply only coordinates. */
+  readonly distance?: number
 }
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */

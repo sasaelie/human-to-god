@@ -1,6 +1,7 @@
-import type { DNA, KnowledgeKind, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
+import type { DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
+import { describeThought } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
@@ -9,13 +10,16 @@ import { climateOf, updateSurfaceMoisture } from './climate'
 import { updateFire } from './fireSystem'
 import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
+import { considerPrayer } from './language'
 import { SeededRandom } from './random'
 import { updateRemains } from './remains'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { practicalKinds, readTeachingKnowledge } from './teaching'
 import { updatePhysiology } from './systems/physiologySystem'
+import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { updateWildlife } from './systems/wildlifeSystem'
+import { worldAgeYears } from './time'
 
 const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability'] as const satisfies readonly (keyof DNA)[]
 const knowledgeKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human'] as const satisfies readonly KnowledgeKind[]
@@ -39,6 +43,7 @@ function recordClimateChange(world: World, previousTime: number): void {
 export class SimulationEngine {
   private remainder = 0
   private multiplier: SimulationSpeed = 1
+  private lastRunningSpeed: RunningSpeed = 1
   private readonly random: SeededRandom
 
   private readonly listeners = new Set<WorldEventSink>()
@@ -70,11 +75,15 @@ export class SimulationEngine {
     this.random = new SeededRandom(world.randomState)
     if (clock) {
       this.multiplier = clock.speed
+      this.lastRunningSpeed = clock.speed || clock.resumeSpeed || 1
       this.remainder = clock.remainder
     }
   }
 
   get clock(): SimulationClock {
+    if (this.multiplier === 0 && this.lastRunningSpeed !== 1) {
+      return { speed: 0, resumeSpeed: this.lastRunningSpeed, remainder: this.remainder }
+    }
     return { speed: this.multiplier, remainder: this.remainder }
   }
 
@@ -82,8 +91,13 @@ export class SimulationEngine {
     return this.multiplier
   }
 
+  get resumeSpeed(): RunningSpeed {
+    return this.lastRunningSpeed
+  }
+
   setSpeed(speed: SimulationSpeed): void {
     this.multiplier = speed
+    if (speed !== 0) this.lastRunningSpeed = speed
   }
 
   /** Advance by real seconds. The caller owns the clock and background-tab policy. */
@@ -104,19 +118,23 @@ export class SimulationEngine {
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
+      let perceptionIndex: PerceptionIndex | undefined
       for (const human of this.world.humans) {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
         learnFromRest(this.world, human, this.brain, emit)
+        considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
-        const view = perceive(this.world, human, context)
+        if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
+        const view = perceive(this.world, human, context, perceptionIndex)
         const decision = this.brain.decide(view, this.random.next)
+        human.thought = { at: this.world.elapsedSeconds, text: describeThought(view, decision) }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
       }
       transmitCulture(this.world, this.random.next, emit)
-      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate)
+      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
       recordClimateChange(this.world, before)
@@ -152,6 +170,7 @@ export class SimulationEngine {
     }
     const prey = animals.filter(animal => animal.kind === 'prey').length
     return {
+      ageYears: worldAgeYears(this.world.elapsedSeconds),
       population,
       prey,
       predators: animals.length - prey,

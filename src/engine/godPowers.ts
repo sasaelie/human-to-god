@@ -7,6 +7,7 @@ import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
 import { leaveRemains } from './remains'
+import { applyLanguageCommand, type LanguageCommand } from './language'
 import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
@@ -15,7 +16,7 @@ type MapCommand = { power: MapPower; point: Position; radius: number; targetId?:
 type TeachCommand = { power: 'teach'; humanId: string } & (
   { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
 )
-export type GodCommand = MapCommand | TeachCommand | { power: 'weather'; mode: WeatherControl }
+export type GodCommand = MapCommand | TeachCommand | LanguageCommand | { power: 'weather'; mode: WeatherControl }
 export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
@@ -120,6 +121,10 @@ function teach(world: World, command: TeachCommand): GodResult {
 
 /** Divine interventions take effect even when the simulation clock is paused. */
 export function applyGodPower(world: World, command: GodCommand, random: () => number): GodResult {
+  if (command.power === 'teach_word' || command.power === 'teach_french' ||
+      command.power === 'interpret_word' || command.power === 'answer_prayer') {
+    return applyLanguageCommand(world, command)
+  }
   if (command.power === 'weather') {
     if (command.mode !== 'natural' && command.mode !== 'wet' && command.mode !== 'dry') {
       return { ok: false, message: 'Cette intervention météorologique est inconnue.' }

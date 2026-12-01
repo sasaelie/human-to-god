@@ -7,10 +7,14 @@ const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
 const distance = (a: Readonly<Position>, b: Readonly<Position>) => Math.hypot(a.x - b.x, a.y - b.y)
 type MoveReason = Extract<AgentDecision, { type: 'move' }>['reason']
 
-// Hold exploratory preferences for a few decisions, without mutable state in the brain.
-function preference(id: string, epoch: number): number {
-  let bits = epoch | 0
+function hashId(id: string, seed: number): number {
+  let bits = seed | 0
   for (let i = 0; i < id.length; i++) bits = Math.imul(bits ^ id.charCodeAt(i), 16777619)
+  return bits
+}
+
+function preference(id: string, seed: number): number {
+  let bits = hashId(id, seed)
   bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b)
   return ((bits ^ (bits >>> 13)) >>> 0) / 4294967296
 }
@@ -46,10 +50,10 @@ function flee(view: AgentPerception): AgentDecision | undefined {
   let threat: Readonly<Position> | undefined
   let threatId: string | undefined
   let highest = 0.06
-  const assess = (position: Readonly<Position>, evidence: number, id?: string) => {
+  const assess = (position: Readonly<Position>, evidence: number, id?: string, range?: number) => {
     if (evidence <= 0) return
     const risk = evidence * sensitivity
-    const pressure = risk * (1 - distance(view, position) / (1.8 + 9 * risk))
+    const pressure = risk * (1 - (range ?? distance(view, position)) / (1.8 + 9 * risk))
     if (pressure > highest) {
       highest = pressure
       threat = position
@@ -60,7 +64,7 @@ function flee(view: AgentPerception): AgentDecision | undefined {
     // A bad drink can be refused without leaving the shore.
     if (isWaterKind(entity.kind)) continue
     const knowledge = view.knowledge[entity.kind]
-    assess(entity, -knowledge.value * knowledge.confidence, entity.id)
+    assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
   }
   // A directly perceived threat gives a more precise escape direction than a remembered place.
   if (!threat) {
@@ -136,7 +140,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     const { value, confidence } = view.knowledge[entity.kind]
     const evidence = value * confidence
     if (evidence < -0.08) continue
-    const proximity = entity.inReach ? 1 : 1 / (1 + distance(view, entity) * 0.14)
+    const proximity = entity.inReach ? 1 : 1 / (1 + (entity.distance ?? distance(view, entity)) * 0.14)
     const opportunity = (1 - appetite) * proximity
     options.push({
       decision: entity.inReach ? { type: 'storeBerry', targetId: entity.id } :
@@ -149,6 +153,11 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
 }
 
 export class LocalLearningBrain implements AgentBrain {
+  // Preferences depend only on two IDs and a seven-second epoch. Forget the table each
+  // epoch; large crowds above these cache bounds still use the identical calculation.
+  private preferenceEpoch = -1
+  private readonly interests = new Map<string, Map<string, boolean>>()
+
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
     // Benefits and costs come from the individual's observed changes.
     const thirstRelief = experience.action === 'drink' ? -experience.deltaThirst / 35 : 0
@@ -172,27 +181,42 @@ export class LocalLearningBrain implements AgentBrain {
     const appetite = clamp01((view.hunger - 8) / 72)
     const thirst = clamp01(((view.thirst ?? 0) - 8) / 72)
     const epoch = Math.floor(view.time / 7)
-    const possibilities: { target: PerceivedEntity; weight: number }[] = []
+    if (this.preferenceEpoch !== epoch) {
+      this.preferenceEpoch = epoch
+      this.interests.clear()
+    }
+    let interests = this.interests.get(view.id)
+    if (!interests && epoch !== 0 && this.interests.size < 128) {
+      interests = new Map()
+      this.interests.set(view.id, interests)
+    }
+    const prefix = hashId('/', hashId(view.id, epoch))
+    const trialWeights: number[] = []
     let curiosityWeight = 0
     let bestScore = 0.085 + 0.035 * caution
     let target: PerceivedEntity | undefined
     let ties = 0
-    for (const entity of view.nearby) {
+    for (let index = 0; index < view.nearby.length; index++) {
+      const entity = view.nearby[index]
       const { kind } = entity
       const water = isWaterKind(kind)
       const { value, confidence } = water ? view.waterKnowledge?.[kind] ?? unknown : view.knowledge[kind]
       const need = water ? thirst : appetite
       const evidence = value * confidence
       if (evidence < (water ? 0 : -0.08 / (0.7 + caution))) continue
-      const proximity = entity.inReach ? 1 : 1 / (1 + distance(view, entity) * 0.10)
+      const proximity = entity.inReach ? 1 : 1 / (1 + (entity.distance ?? distance(view, entity)) * 0.10)
       // Temporarily lose interest in uneventful encounters, leaving time to travel elsewhere.
-      const interested = epoch === 0 || preference(view.id + '/' + entity.id, epoch) > 0.3
+      let interested = epoch === 0 || interests?.get(entity.id)
+      if (interested === undefined) {
+        interested = preference(entity.id, prefix) > 0.3
+        if (interests && interests.size < 128) interests.set(entity.id, interested)
+      }
       const novelty = interested ? (1 - confidence) ** 3 : 0
       // An initially neutral trial can be revisited when the relevant need increases.
       const retry = interested ? 0.05 * need * confidence * (1 - Math.abs(value)) : 0
       const weight = (novelty + retry) * proximity
       if (weight > 0.02) {
-        possibilities.push({ target: entity, weight })
+        trialWeights[index] = weight
         curiosityWeight += weight
       }
       const bonus = novelty * (0.22 + 0.30 * curiosity) * (1 - 0.4 * caution)
@@ -215,9 +239,11 @@ export class LocalLearningBrain implements AgentBrain {
       const restWeight = 0.04 + 0.5 * (1 - view.restKnowledge.confidence) ** 2
       const toolWeight = tools.reduce((total, option) => total + option.trialWeight, 0)
       let draw = random() * (curiosityWeight + restWeight + toolWeight + 0.3)
-      for (const opportunity of possibilities) {
-        draw -= opportunity.weight
-        if (draw < 0) return investigate(view, opportunity.target)
+      for (let index = 0; index < trialWeights.length; index++) {
+        const weight = trialWeights[index]
+        if (weight === undefined) continue
+        draw -= weight
+        if (draw < 0) return investigate(view, view.nearby[index])
       }
       draw -= restWeight
       if (draw < 0) return { type: 'sleep' }
