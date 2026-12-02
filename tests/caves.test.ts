@@ -93,7 +93,7 @@ test('le toit coupe pluie et vent, le corps mouillé sèche et le froid diminue 
   const inside = updateBodyExposure(world, sheltered, snow, 10)
   const exposed = updateBodyExposure(world, outside, snow, 10)
   assert.ok((sheltered.thermalLoad ?? 0) > (outside.thermalLoad ?? 0) + 10)
-  assert.ok(sheltered.wetness < 40 && outside.wetness > 40)
+  assert.ok(sheltered.wetness < 40 && outside.wetness !== undefined && outside.wetness > 40)
   assert.ok(inside.restEfficiency > exposed.restEfficiency)
   assert.equal(sheltered.spatialMemory.length, 0)
   learnFromExposure(world, sheltered, new LocalLearningBrain(), senseContext(world, sheltered, snow.temperature))

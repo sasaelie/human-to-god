@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { ApparitionInspector } from './components/ApparitionInspector'
+import { caveClimateTemperature, shelteredCave } from './engine/caves'
+import { canHarvestMeat } from './engine/cooking'
 import { cellAt } from './engine/disasterTerrain'
 import { CompassRose } from './components/CompassRose'
 import { GodDock, initialChoices } from './components/GodDock'
@@ -171,13 +173,15 @@ function Game({ simulation, restored, game }: GameProps) {
           if (name) contacts[id] = name
         }
         const cell = cellAt(world, human)
+        const inCave = !!shelteredCave(world, human)
+        const outdoors = localAirTemperature(world, cell, next.temperature)
         const predictions = human.illuminatedAtAge === undefined ? undefined : [...new Set(
           materialOpportunities(world, human).flatMap(option => option.revealedChange === undefined ? [] :
             [describeGesture(option) + (option.revealedChange ? ' · modifierait les pièces' : ' · sans effet sur ces pièces')]),
         )]
         setObservation({
           predictions,
-          nearbyClimate: { localDegrees: localAirTemperature(world, cell, next.temperature), snowCm: snowDepthAt(world, cell),
+          nearbyClimate: { inCave, localDegrees: inCave ? caveClimateTemperature(outdoors) : outdoors, snowCm: inCave ? 0 : snowDepthAt(world, cell),
             moisture: soilMoistureAt(world, cell), airHumidity: next.relativeHumidity },
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
           canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at,
@@ -332,11 +336,15 @@ function Game({ simulation, restored, game }: GameProps) {
     if (power === 'move_object') {
       if (!movingId) {
         const object = hit.objectId && world.objects?.find(item => item.id === hit.objectId && item.location.kind === 'ground')
+        const body = hit.remainsId && world.remains?.find(item => item.sourceId === hit.remainsId && canHarvestMeat(item))
         if (object) setMovingId(object.id)
-        setNotice({ text: object ? 'Touchez le sol où déposer cet objet.' : 'Touchez un objet au sol.' })
+        else if (body) setMovingId(body.sourceId)
+        setNotice({ text: object ? 'Touchez le sol où déposer cet objet.' : body ? 'Touchez le sol où déposer la portion de viande.' :
+          'Touchez un objet au sol ou une dépouille animale fraîche.' })
       } else {
         const result = game.onPower({ power: 'move_object', targetId: movingId, point, radius })
-        if (result.ok || !world.objects?.some(item => item.id === movingId && item.location.kind === 'ground')) setMovingId(null)
+        if (result.ok || !(world.objects?.some(item => item.id === movingId && item.location.kind === 'ground') ||
+          world.remains?.some(body => body.sourceId === movingId && canHarvestMeat(body)))) setMovingId(null)
         setNotice({ text: result.message })
         refreshSnapshot()
         canvas.current?.refreshEntities()
