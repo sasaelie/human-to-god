@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { climateOf } from '../src/engine/climate'
+import { climateOf, SEASON_SECONDS } from '../src/engine/climate'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { isBurned, updateFire } from '../src/engine/fireSystem'
 import { applyGodPower } from '../src/engine/godPowers'
@@ -98,7 +98,7 @@ test('viser le sol épargne les silhouettes au moment du coup mais le feu peut b
 })
 
 test('la pluie et la neige étouffent les foyers sans propagation, une source les éteint aussi en pause', () => {
-  for (const [at, weather] of [[17, 'rain'], [44, 'snow']] as const) {
+  for (const [at, weather] of [[1.5 * SEASON_SECONDS, 'rain'], [3.5 * SEASON_SECONDS, 'snow']] as const) {
     const world = clearing()
     world.elapsedSeconds = at
     const engine = new SimulationEngine(world)
