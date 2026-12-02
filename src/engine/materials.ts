@@ -119,6 +119,8 @@ export function initializeFireStones(world: World): void {
 /** Reconstruct one initial stock for each island without consuming an ecological random draw. */
 export function initializeMaterials(world: World): void {
   if (world.objects !== undefined && !world.materialStockPending) return
+  // Rebuilding the initial stock also restores the mineral properties of its stones.
+  delete world.fireStonesSeeded
   world.objects ??= []
   delete world.materialStockPending
   const random = new SeededRandom(world.seed ^ 0x78a2dc35).next

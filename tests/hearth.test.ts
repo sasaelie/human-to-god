@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { updateBodyExposure } from '../src/engine/exposure'
 import { updateFire } from '../src/engine/fireSystem'
 import { nearHearth, torchHeatAt, updateHearths } from '../src/engine/hearth'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
@@ -114,4 +115,20 @@ test('les pierres à feu utilisent le stock de pierres de chaque île et persist
   initializeFireStones(world)
   assert.deepEqual(world, migrated)
   assert.equal(world.objects!.length, numberOfObjects)
+})
+
+test('un même corps se réchauffe à côté du foyer et recommence à refroidir quand le bois est épuisé', () => {
+  const world = clearing(), person = world.humans[0]
+  Object.assign(person, neighbor)
+  const weather = { season: 'winter', weather: 'snow', temperature: -30, windKph: 35 } as const
+  const fire = { cell: Math.floor(spot.y) * world.width + Math.floor(spot.x), fuel: 0.3, intensity: 1, hearth: true } as const
+  const sample = (burning: boolean) => {
+    world.fires = burning ? [{ ...fire }] : []
+    person.thermalLoad = -28
+    person.wetness = 35
+    updateBodyExposure(world, person, weather, 4)
+    return person.thermalLoad
+  }
+  assert.ok(sample(true) > -28)
+  assert.ok(sample(false) < -28)
 })
