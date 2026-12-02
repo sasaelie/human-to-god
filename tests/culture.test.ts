@@ -1,8 +1,9 @@
+import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { decayMemories, logHuman, remember, transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { generateWorld } from '../src/engine/mapGenerator'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import type { SpatialMemory } from '../src/types/simulation'
@@ -122,7 +123,9 @@ test('deux parents savants donnent naissance à un enfant ignorant', () => {
     remember(parent, { kind: 'danger', x: parent.x, y: parent.y, timestamp: 0, strength: 1 })
     logHuman(parent, 'A aperçu un loup.')
   }
+  requestMeeting(world, teacher, learner)
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  resolveHumanBirths(world, () => 0.5, world.elapsedSeconds + TICK_SECONDS)
   const child = world.humans.find(human => human.parentIds?.includes(teacher.id))
   assert.ok(child)
   assert.ok(child.parentIds?.includes(learner.id))

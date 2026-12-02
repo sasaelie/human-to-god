@@ -1,4 +1,4 @@
-import type { Human, Tile, World } from '../../types/simulation'
+import type { Human, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
 import { applyInjury } from '../bodyHealth'
@@ -10,7 +10,8 @@ import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
 import { logHuman, recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
 import { hasReachedAge, remainingSeconds } from '../time'
-import { traversableFraction } from '../terrainMovement'
+import { approachPartner, cancelCourtship, canHaveChildHere } from '../humanCourtship'
+import { settleCaveOccupant } from '../caves'
 import { moveHuman } from './humanMovement'
 import { trackWornExposure } from '../brain/wornExposure'
 import type { WildlifeBite } from './wildlifeSystem'
@@ -68,16 +69,7 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
   }
 }
 
-function canReproduce(human: Human): boolean {
-  return hasReachedAge(biologicalAge(human), PHYSIOLOGY.adultAge) &&
-    human.reproductionCooldown === 0 &&
-    human.health > PHYSIOLOGY.reproductionMinHealth &&
-    human.hunger < PHYSIOLOGY.reproductionMaxHunger &&
-    human.energy > PHYSIOLOGY.reproductionMinEnergy
-}
-
 const CHILD_NAMES = ['Sira', 'Eno', 'Uma', 'Tao', 'Lio', 'Mira', 'Anouk', 'Élia']
-const isLand = (tile: Tile): boolean => tile.island !== null
 
 function newborn(serial: number, first: Human, second: Human, random: () => number): Human {
   const inherit = (a: number, b: number) => {
@@ -103,16 +95,20 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
 export function updatePhysiology(
-  world: World, seconds: number, random: () => number, climate?: WeatherConditions, bites: readonly WildlifeBite[] = [],
+  world: World, seconds: number, _random: () => number, climate?: WeatherConditions, bites: readonly WildlifeBite[] = [],
 ): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
   const weather = climate ?? climateOf(world)
   const endTime = world.elapsedSeconds + seconds
   let survivors = 0
-  const potentialParents: Human[] = []
+  let peers: Map<string, Human> | undefined
   for (const human of world.humans) {
     const wasAlive = human.health > 0
     if (wasAlive) {
+      if (human.courtship) {
+        peers ??= new Map(world.humans.map(peer => [peer.id, peer]))
+        approachPartner(world, human, peers.get(human.courtship.targetId), world.elapsedSeconds)
+      }
       if (human.activity === 'acting' && human.moveDirection) moveHuman(world, human, human.moveDirection, seconds)
       const exposure = updateBodyExposure(world, human, weather, seconds)
       if (human.wornTrial) trackWornExposure(world, human, exposure, weather.weather, seconds)
@@ -135,27 +131,26 @@ export function updatePhysiology(
       continue
     }
     world.humans[survivors++] = human
-    if (canReproduce(human)) potentialParents.push(human)
   }
   world.humans.length = survivors
+}
 
-  const rangeSquared = PHYSIOLOGY.reproductionRadius ** 2
-  for (let i = 0; i < potentialParents.length; i++) {
-    const first = potentialParents[i]
-    if (first.reproductionCooldown > 0) continue
-    for (let j = i + 1; j < potentialParents.length; j++) {
-      const second = potentialParents[j]
-      if (second.reproductionCooldown > 0) continue
-      const distanceSquared = (first.x - second.x) ** 2 + (first.y - second.y) ** 2
-      if (distanceSquared > rangeSquared) continue
-      if (traversableFraction(world, first, second, isLand) !== 1) continue
-      const child = newborn(world.nextHumanId++, first, second, random)
-      world.humans.push(child)
-      recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, { newbornId: child.id }, endTime)
-      world.maxGeneration = Math.max(world.maxGeneration, child.generation)
-      first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
-      second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
-      break
-    }
+/** Resolve mutual contact once damage and deaths for this interval are known. */
+export function resolveHumanBirths(world: World, random: () => number, at = world.elapsedSeconds): void {
+  if (!world.humans.some(human => human.courtship)) return
+  const living = new Map(world.humans.map(human => [human.id, human]))
+  for (const first of living.values()) {
+    if (!first.courtship) continue
+    const second = living.get(first.courtship.targetId)
+    if (!second || !canHaveChildHere(world, first, second, at)) continue
+    const child = newborn(world.nextHumanId++, first, second, random)
+    cancelCourtship(first)
+    cancelCourtship(second)
+    first.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
+    second.reproductionCooldown = PHYSIOLOGY.reproductionCooldown
+    world.humans.push(child)
+    settleCaveOccupant(world, child)
+    recordIslandEvent(world, 'human', `${first.name} et ${second.name} ont eu un enfant, ${child.name} (génération ${child.generation}).`, { newbornId: child.id }, at)
+    world.maxGeneration = Math.max(world.maxGeneration, child.generation)
   }
 }

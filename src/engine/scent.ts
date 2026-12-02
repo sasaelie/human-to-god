@@ -1,5 +1,5 @@
 import type { Animal, Position, World } from '../types/simulation'
-import { crossesLand, feedAnimal, islandAt, logAnimal, predatorSeeksFood, PREDATOR_FEEDING } from './animalSociety'
+import { crossesLand, feedAnimal, islandAt, logAnimal, predatorSeeksGame, PREDATOR_FEEDING } from './animalSociety'
 import type { WeatherConditions } from './climate'
 import { WILDLIFE } from './constants'
 import { canHarvestMeat, foodStage, meatServingKg, takeMeatServing, type MeatSource } from './cooking'
@@ -74,7 +74,7 @@ export function advanceScents(world: World, weather: WeatherConditions, seconds:
   if (marks.length) world.wolfScents = marks
   else delete world.wolfScents
   const carrion: MeatSource[] = []
-  if (world.animals.some(animal => animal.species === 'fox' && predatorSeeksFood(animal))) {
+  if (world.animals.some(animal => animal.kind === 'predator' && predatorSeeksGame(animal))) {
     const bodies = world.remains ?? []
     for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
       const body = bodies[i]
@@ -119,11 +119,14 @@ function note(animal: Animal, observation: string): void {
 
 export interface ScentResponse { heading?: number; step: number }
 
+function retreatHeading(risk: LocalOdor, wind: Position): number {
+  return risk.dx || risk.dy ? Math.atan2(-risk.dy, -risk.dx) : Math.atan2(wind.y, wind.x)
+}
+
 /** Called only after immediate threats and priority actions have been resolved. */
-export function scentResponse(world: World, animal: Animal, field: ScentField): ScentResponse | undefined {
-  const risk = wolfOdorAt(field, animal)
-  const retreat = risk.dx || risk.dy ? Math.atan2(-risk.dy, -risk.dx) : Math.atan2(field.wind.y, field.wind.x)
+export function scentResponse(world: World, animal: Animal, field: ScentField, inReachOnly = false): ScentResponse | undefined {
   if (animal.species === 'deer') {
+    const risk = wolfOdorAt(field, animal)
     if (risk.strength <= odorThreshold) {
       delete animal.scentWatch
       return
@@ -135,9 +138,9 @@ export function scentResponse(world: World, animal: Animal, field: ScentField): 
       animal.scentWatch = { at: world.elapsedSeconds, strength: risk.strength }
     } else if (world.elapsedSeconds - watch.at >= vigilanceSeconds) return
     note(animal, 'A interrompu son broutage en sentant une odeur de loup.')
-    return { heading: retreat, step: 1 }
+    return { heading: retreatHeading(risk, field.wind), step: 1 }
   }
-  if (animal.species !== 'fox' || !predatorSeeksFood(animal)) return
+  if (animal.kind !== 'predator' || !predatorSeeksGame(animal)) return
   const food = { strength: 0, dx: 0, dy: 0 }
   let accessible: MeatSource | undefined
   let nearest = WILDLIFE.contactRange ** 2
@@ -146,22 +149,28 @@ export function scentResponse(world: World, animal: Animal, field: ScentField): 
     const piece = 'parts' in source
     const point = piece ? source.location : source
     if ('kind' in point && point.kind === 'carried') continue
+    const dx = point.x - animal.x, dy = point.y - animal.y
+    const d = dx * dx + dy * dy
+    if (inReachOnly ? d > nearest : Math.abs(dx) > 18 || Math.abs(dy) > 18) continue
     // A previous scavenger may already have taken a loose portion during this tick.
     if (piece && (!world.objects?.includes(source) || !foodStage(source))) continue
     const decay = piece ? source.parts[0].decay ?? 0 : source.decay
     const flesh = piece ? Math.min(1, source.parts[0].mass / meatServingKg) : source.meatTaken ? 0.08 : 1
     sample(food, animal, point, flesh * (1 - 0.35 * decay / FRESH_DECAY_LIMIT), field)
-    const d = (point.x - animal.x) ** 2 + (point.y - animal.y) ** 2
     if (d > nearest || (!piece && !canHarvestMeat(source)) || !island || !crossesLand(world, animal, point, island)) continue
     const cell = cellAt(world, point)
     if (world.fires?.some(fire => fire.cell === cell && fire.intensity > 0)) continue
     nearest = d
     accessible = source
   }
-  if (food.strength <= odorThreshold) return
-  if (risk.strength > 0.3) {
-    note(animal, 'A interrompu sa recherche de charogne en sentant le loup.')
-    return { heading: retreat, step: 1 }
+  if (food.strength <= odorThreshold || (inReachOnly && !accessible)) return
+  if (animal.species === 'fox') {
+    const risk = wolfOdorAt(field, animal)
+    if (risk.strength > 0.3) {
+      if (inReachOnly) return
+      note(animal, 'A interrompu sa recherche de charogne en sentant le loup.')
+      return { heading: retreatHeading(risk, field.wind), step: 1 }
+    }
   }
   if (accessible) {
     const servings = takeMeatServing(world, accessible) / meatServingKg

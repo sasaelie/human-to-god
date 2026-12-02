@@ -1,9 +1,10 @@
+import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { archivedIndividual, familyDetails, familyRecord } from '../src/engine/family'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { formatIndividualAge } from '../src/components/formatIndividualAge'
 
 test('la fiche exprime uniquement les années et mois révolus de l’individu', () => {
@@ -24,7 +25,9 @@ test('la filiation reste navigable dans les deux sens après décès et disparit
   world.humans.length = 2
   Object.assign(second, { x: first.x, y: first.y })
   for (const parent of [first, second]) Object.assign(parent, { age: 24, health: 100, hunger: 0, energy: 90, reproductionCooldown: 0 })
+  requestMeeting(world, first, second)
   updatePhysiology(world, 0.05, () => .5)
+  resolveHumanBirths(world, () => .5, world.elapsedSeconds + 0.05)
   const child = world.humans[2]
   assert.ok(child)
   const childRecord = familyRecord(child)

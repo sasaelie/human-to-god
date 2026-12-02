@@ -19,8 +19,9 @@ import { groundWord } from '../language'
 import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
 import { anticipateExposure, coverAt } from '../exposure'
 import { beginWornExposure, measuredWornRelief } from '../brain/wornExposure'
-import { canSeeAcrossRelief } from '../sight'
+import { beginCourtship, meetingOpportunity } from '../humanCourtship'
 import { applyInjury } from '../bodyHealth'
+import { canSeeAcrossRelief } from '../sight'
 import { traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
 import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
@@ -99,13 +100,16 @@ export function senseContext(world: World, human: Human, temperature = climateOf
 export function perceive(world: World, human: Human, context = senseContext(world, human), index?: PerceptionIndex,
   apparitions: ApparitionMemory | null | undefined = apparitionPerception(world, human)): AgentPerception {
   const observations: Observation[] = []
+  const visiblePeers: Human[] = []
   const localShrubs: Resource[] = []
   const visit = (entity: LocalEntity, order: number) => {
     if ('regrowthRemaining' in entity && Math.abs(human.x - entity.x) <= 2 && Math.abs(human.y - entity.y) <= 2) {
       localShrubs.push(entity)
     }
     const match = observe(world, human, entity, order, index)
-    if (match) observations.push(match)
+    if (!match) return
+    observations.push(match)
+    if (entity.kind === 'human' && !match.percept.directPathBlocked) visiblePeers.push(entity)
   }
   if (index) {
     index.nearby(human, visit)
@@ -134,6 +138,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    courtship: meetingOpportunity(world, human, visiblePeers),
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
@@ -357,12 +362,19 @@ export function applyDecision(
   const wasSleeping = human.activity === 'sleeping'
   human.activity = 'idle'
   delete human.moveDirection
+  if (decision?.type !== 'court') delete human.courtship
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
   if (decision?.type === 'followHint') {
     if (!wasSleeping) followGuide(world, human, decision.sourceId, decision.direction)
     return
   }
   if (!wasSleeping && human.apparitionMemory?.guide?.response === 'noticed') declineGuide(world, human)
+  if (decision?.type === 'court') {
+    if (!wasSleeping && !bites.some(bite => bite.humanId === human.id && (bite.damage > 0 || bite.intercepted))) {
+      beginCourtship(world, human, decision.targetId)
+    } else delete human.courtship
+    return
+  }
   if (decision?.type === 'rally' || decision?.type === 'warnPeer') {
     applyCollectiveDecision(world, human, decision, emit)
     return

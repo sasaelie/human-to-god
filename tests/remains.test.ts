@@ -99,7 +99,7 @@ test('en pause, la foudre dépose immédiatement humains, lapins, cerfs et loups
 test('le feu tue un humain et un cerf sur la même parcelle et conserve chaque dernier emplacement', () => {
   const world = island(), human = world.humans[0], deer = animal('animal-8', 'deer')
   world.tiles[0].biome = 'grass'
-  human.health = 0.1
+  human.health = deer.health = 0.1
   world.animals.push(deer)
   const engine = new SimulationEngine(world, idle)
   assert.ok(engine.usePower({ power: 'smite', point: centre, radius: 0, terrainOnly: true }).ok)
@@ -108,7 +108,9 @@ test('le feu tue un humain et un cerf sur la même parcelle et conserve chaque d
   assert.deepEqual([world.humans.length, world.animals.length], [0, 0])
   bodyOf(world, human)
   bodyOf(world, deer)
-  assert.equal(world.familyArchive?.find(record => record.id === human.id)?.death?.cause, 'aux brûlures de l’incendie')
+  for (const victim of [human, deer]) {
+    assert.equal(world.familyArchive?.find(record => record.id === victim.id)?.death?.cause, 'aux brûlures de l’incendie')
+  }
   assert.equal(world.remains?.length, 2)
 })
 

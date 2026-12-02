@@ -1,3 +1,4 @@
+import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
@@ -7,7 +8,7 @@ import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { journalNewborn, recordIslandEvent } from '../src/engine/islandJournal'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 
 test('le premier franchissement d’une forte chaleur est journalisé une fois pendant l’épisode', () => {
   const world = generateWorld(91)
@@ -88,7 +89,9 @@ test('les naissances et les décès conservent le nom et l’identité de la per
   const [first, second] = world.humans
   second.x = first.x
   second.y = first.y
+  requestMeeting(world, first, second)
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  resolveHumanBirths(world, () => 0.5, world.elapsedSeconds + TICK_SECONDS)
   const child = world.humans[2]
   assert.ok(child)
   const birth = world.journal?.at(-1)

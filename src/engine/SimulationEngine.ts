@@ -28,7 +28,7 @@ import { updateRemains } from './remains'
 import { initializeMaterials, updateMaterialGrowth } from './materials'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { practicalKinds, readTeachingKnowledge } from './teaching'
-import { updatePhysiology } from './systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from './systems/physiologySystem'
 import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { islandResources } from './islandResources'
@@ -178,9 +178,18 @@ export class SimulationEngine {
       transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
       if (fire) finishFireStep(this.world, fire, breedingCandidates)
+      // Only a breeding census coinciding with an active disaster needs this comparison.
+      const healthBeforeDisaster = breedingCandidates && (this.world.fallingAsteroids?.length || this.world.tsunamis?.length)
+        ? new Map(this.world.animals.map(animal => [animal, animal.health ?? 100])) : undefined
       updateDisasters(this.world, TICK_SECONDS, emit)
+      if (breedingCandidates && healthBeforeDisaster) {
+        for (const [animal, beforeImpact] of healthBeforeDisaster) {
+          if ((animal.health ?? 100) < beforeImpact) breedingCandidates.add(animal)
+        }
+      }
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
+      resolveHumanBirths(this.world, this.random.next)
       if (breedingCandidates) breedAnimals(this.world, breedingCandidates, this.world.elapsedSeconds)
       updateApparitions(this.world)
       recordClimateChange(this.world, before)

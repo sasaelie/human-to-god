@@ -1,3 +1,4 @@
+import type { MeetingOpportunity } from '../humanCourtship'
 import type { MealAction, MealPerception } from '../cooking'
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { Cooperation } from '../../types/cooperation'
@@ -30,6 +31,7 @@ export type HideMotive = 'warmth' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly courtship?: Readonly<MeetingOpportunity>
   readonly senses?: import('./sensoryLearning').LocalSenses
   readonly meals?: MealPerception
   readonly shelter?: import('./shelterLearning').ShelterPerception
@@ -89,6 +91,7 @@ export type CollectiveDecision =
   | { type: 'rally'; targetId: string; leaderId?: string }
 
 export type AgentDecision =
+  | { type: 'court'; targetId: string }
   | MealAction
   | { type: 'placeVentilatedWood'; targetId: string }
   | CollectiveDecision

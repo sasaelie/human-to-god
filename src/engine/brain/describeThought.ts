@@ -37,6 +37,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
       'Je me rappelle avoir eu moins froid en portant une peau.'
   switch (decision?.type) {
+    case 'court': return view.courtship?.invited ? 'Je vais répondre à son geste et me rapprocher.' : 'J’ai envie de me rapprocher de cette personne.'
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate':
       if (decision.purpose === 'warmth' || decision.purpose === 'imitation') return `${motive} ${materialThoughts[decision.action.gesture]}`

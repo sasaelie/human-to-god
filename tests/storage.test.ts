@@ -1,3 +1,4 @@
+import { requestMeeting } from './courtshipFixture'
 import 'fake-indexeddb/auto'
 import { strict as assert } from 'node:assert'
 import { test, type TestContext } from 'node:test'
@@ -436,8 +437,9 @@ test('la mémoire apprise et un repos en cours reprennent à l’identique, le n
   applyDecision(world, learner, { type: 'interact', targetId: fruit.id }, brain, () => 0.5)
   assert.equal(learner.hunger, 0)
   assert.ok(learner.neuralMemory && learner.neuralMemory.learned > 0)
-  applyDecision(world, learner, { type: 'sleep' }, brain, () => 0.5)
+  requestMeeting(world, learner, partner)
   live.advance(TICK_SECONDS)
+  applyDecision(world, learner, { type: 'sleep' }, brain, () => 0.5)
   const child = world.humans.find(human => human.parentIds?.includes(learner.id))
   assert.ok(child)
   assert.equal(child.neuralMemory, undefined)
@@ -1536,8 +1538,10 @@ test('la validation distingue une identité archivée de sa dépouille et contr�
   const death = { age: 234, at: 0, cause: 'sous la foudre', logs: ['A succombé sous la foudre.'] }
   assert.ok(isValidWorld({ ...world, familyArchive: [deceased, saved] }, world.tiles))
   assert.ok(isValidWorld({ ...world, familyArchive: [{ ...deceased, death }, saved] }, world.tiles))
+  assert.ok(isValidWorld({ ...valid, familyArchive: [{ ...saved, death: { ...death, age: 2 } }] }, world.tiles))
   for (const changes of [
-    { familyArchive: [{ ...saved, death }] }, { familyArchive: [{ ...deceased, death: { ...death, at: 1 } }] },
+    { familyArchive: [{ ...saved, death: { ...death, age: -1 } }] },
+    { familyArchive: [{ ...deceased, death: { ...death, age: undefined } }] }, { familyArchive: [{ ...deceased, death: { ...death, at: 1 } }] },
     { familyArchive: [{ ...deceased, death: { ...death, cause: '' } }] },
     { familyArchive: [saved, saved] }, { familyArchive: [{ ...saved, id: world.humans[0].id }] },
     { familyArchive: [{ ...saved, generation: 0 }] }, { familyArchive: [{ ...saved, label: '' }] },
@@ -1770,4 +1774,29 @@ test('une reprise conserve les empreintes, les odeurs, les fumées et le souveni
   delete deer.scentWatch
   world.caveSmoke = { main: 2 }
   assert.equal(isValidWorld(world), false)
+})
+
+test('un décès animal garde sa cause, son journal et son unique dépouille après rechargement', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const animal = world.animals[0]
+  delete animal.age // An individual from an older save may never have had its age recorded.
+  animal.logs = ['A entendu un appel.']
+  const engine = new SimulationEngine(world)
+  const strike = engine.usePower({ power: 'smite', point: animal, targetId: animal.id, radius: 1 })
+  assert.ok(strike.ok)
+  await writer.save({ world, clock: engine.clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.equal(resumed.world.animals.some(other => other.id === animal.id), false)
+  assert.equal(resumed.world.remains?.filter(body => body.sourceId === animal.id).length, 1)
+  const deaths = resumed.world.familyArchive?.filter(person => person.id === animal.id)
+  assert.equal(deaths?.length, 1)
+  const death = deaths?.[0].death
+  assert.ok(death)
+  assert.equal(death.at, world.elapsedSeconds)
+  assert.equal(death.cause, 'sous la foudre')
+  assert.equal(death.age, undefined)
+  assert.deepEqual(death.logs, ['A entendu un appel.', 'A succombé sous la foudre.'])
 })

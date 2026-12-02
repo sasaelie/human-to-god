@@ -3,6 +3,7 @@ import { sensoryOptions } from './sensoryLearning'
 import { mealOptions } from '../cooking'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
+import { dangerPressure, minimumDangerPressure } from './perceivedDanger'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
@@ -54,14 +55,11 @@ function steer(view: AgentPerception, desired: Position, reason: MoveReason, tar
 }
 
 function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDecision | undefined {
-  const sensitivity = 0.55 + view.dna.caution + 0.35 * (1 - view.health / 100)
   let threat: Readonly<Position> | undefined
   let threatId: string | undefined
-  let highest = 0.06
+  let highest = minimumDangerPressure
   const assess = (position: Readonly<Position>, evidence: number, id?: string, range?: number) => {
-    if (evidence <= 0) return
-    const risk = evidence * sensitivity
-    const pressure = risk * (1 - (range ?? distance(view, position)) / (1.8 + 9 * risk))
+    const pressure = dangerPressure(evidence, view.dna.caution, view.health, range ?? distance(view, position))
     if (pressure > highest) {
       highest = pressure
       threat = position
@@ -71,7 +69,7 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
   for (const entity of view.nearby) {
     // A harmful ingestion changes willingness to eat or drink. Flight responds to an external threat.
     if (entity.kind !== 'predator' && entity.kind !== 'human') continue
-    if (!considerRememberedSites && entity.directPathBlocked) continue
+    if (entity.directPathBlocked) continue
     const knowledge = view.knowledge[entity.kind]
     assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
   }
@@ -423,6 +421,12 @@ export class LocalLearningBrain implements AgentBrain {
     }
 
     const tools = toolOptions(view, appetite)
+    if (view.courtship) {
+      const { targetId, invited, distance } = view.courtship
+      tools.push({ decision: { type: 'court', targetId },
+        score: (0.4 + 0.3 * view.dna.sociability + (invited ? 0.15 : 0)) / (1 + distance * 0.055),
+        trialWeight: 0.2 * view.dna.sociability })
+    }
     const epsilon = view.illuminated ? 0.035 : 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
     if (random() < epsilon) {
       // Rest is an experiment too. Even an uneventful trial can be retried later.

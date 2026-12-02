@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { advanceAnimalLife, animalHunger, breedAnimals, feedAnimal, graze } from '../src/engine/animalSociety'
 import { availableForage, takeForage } from '../src/engine/forage'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
+import { createFounder } from '../src/engine/mapGenerator'
 import type { Animal, World } from '../src/types/simulation'
 
 const spring = { season: 'spring', weather: 'clear', temperature: 18 } as const
@@ -118,4 +119,25 @@ test('un recensement différé vérifie les adultes encore en vie après les aut
   pasture.animals.pop()
   pending[0]()
   assert.equal(pasture.animals.length, 1)
+})
+
+test('un petit gibier peut financer la reproduction sans déclencher une attaque sur un humain proche', () => {
+  const parent = wolf()
+  parent.hunger = 25
+  parent.breedingReserve = 0
+  const pasture = worldFor(parent)
+  const person = createFounder('human-1', 'Ayo', parent, () => 0.5)
+  pasture.humans.push(person)
+  assert.equal(updateWildlife(pasture, 0.05, () => 0.5, undefined, spring).length, 0)
+  assert.equal(person.health, 100)
+  const rabbit = deer()
+  rabbit.species = 'rabbit'
+  rabbit.x = parent.x
+  rabbit.y = parent.y
+  pasture.animals.push(rabbit)
+  updateWildlife(pasture, 0.05, () => 0.5, undefined, spring)
+  assert.ok(!pasture.animals.includes(rabbit))
+  assert.equal(person.health, 100)
+  assert.equal(parent.hunger, 0)
+  assert.ok(parent.breedingReserve > 0 && parent.breedingReserve < 0.5)
 })

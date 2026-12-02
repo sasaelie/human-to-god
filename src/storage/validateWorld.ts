@@ -134,6 +134,8 @@ function validParents(parents: unknown, childId: unknown): boolean {
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
+  if (!optional(person.courtship, signal => record(signal) && text(signal.targetId) && signal.targetId !== person.id &&
+      between(signal.at, 0, elapsedSeconds) && gauge(signal.healthAtChoice))) return false
   if (!optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
       !validSensoryMemory(person.sensoryMemory, elapsedSeconds, point => inside({ ...point }))) return false
   if (!optional(person.apparitionMemory, memory => record(memory) &&
@@ -245,7 +247,7 @@ function validFamilyArchive(entries: unknown, archived: Map<string, string>, nex
     if (!record(entry) || !text(entry.id) || archived.has(entry.id) || !validHumanSerial(entry.id, nextHumanId) ||
         !text(entry.label) || !text(entry.species) || !familySpecies.has(entry.species) ||
         !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id) ||
-        !optional(entry.death, death => remainsSpecies.has(String(entry.species)) && record(death) && text(death.cause) &&
+        !optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
           between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
           list(death.logs, text, 10))) return false
     archived.set(entry.id, entry.species)

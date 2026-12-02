@@ -1,6 +1,6 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, animalHunger, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, feedAnimal, graze,
-  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, provisionPup } from '../animalSociety'
+  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, predatorSeeksGame, provisionPup } from '../animalSociety'
 import { indexFlames, recordFireResponse, remainingBurnMemory, responseToFlames, type FlameIndex } from '../animalFire'
 import { advanceScents, scentResponse } from '../scent'
 import { clearerCaveAir } from '../caveSmoke'
@@ -191,6 +191,11 @@ export function updateWildlife(
       const heading = parent ? Math.atan2(parent.y - predator.y, parent.x - predator.x) : motion.heading
       if (reactToFire(world, predator, island, motion, flames, heading, dt) ||
           seekClearAir(world, predator, island, motion, dt)) continue
+      const meal = predatorSeeksGame(predator) && scentResponse(world, predator, scents, !!parent)
+      if (meal) {
+        if (meal.heading !== undefined) move(world, predator, island, motion, meal.heading, Math.min(meal.step, dt * WILDLIFE.patrolSpeed))
+        continue
+      }
       if (parent) {
         const distance = Math.hypot(parent.x - predator.x, parent.y - predator.y)
         if (withinReach(world, predator, parent, island)) provisionPup(parent, predator, dt)
@@ -213,22 +218,22 @@ export function updateWildlife(
       }
       continue
     }
-    const seeking = predatorSeeksFood(predator)
-    const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, captured, fox ? undefined : people) : undefined
+    const seeking = predatorSeeksGame(predator)
+    const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, captured, fox || !predatorSeeksFood(predator) ? undefined : people) : undefined
     const intent = target ?? (seeking ? predator.signal : undefined)
     const headingToGoal = intent ? Math.atan2(intent.y - predator.y, intent.x - predator.x) : motion.heading
     if (reactToFire(world, predator, island, motion, flames, headingToGoal, adultSeconds, false, target)) {
       disturbed?.add(predator)
       continue
     }
+    if (seekClearAir(world, predator, island, motion, adultSeconds)) continue
+    const odor = seeking && scentResponse(world, predator, scents, !!target)
+    if (odor) {
+      if (odor.heading !== undefined) move(world, predator, island, motion, odor.heading, Math.min(odor.step, adultSeconds * WILDLIFE.patrolSpeed))
+      disturbed?.add(predator)
+      continue
+    }
     if (!target) {
-      if (seekClearAir(world, predator, island, motion, adultSeconds)) continue
-      const odor = fox && seeking && scentResponse(world, predator, scents)
-      if (odor) {
-        if (odor.heading !== undefined) move(world, predator, island, motion, odor.heading,
-          Math.min(odor.step, adultSeconds * WILDLIFE.patrolSpeed))
-        continue
-      }
       if (seeking && predator.signal?.kind === 'hunt') {
         const dx = predator.signal.x - predator.x, dy = predator.signal.y - predator.y
         move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))

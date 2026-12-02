@@ -1,10 +1,11 @@
+import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { MapEffects } from '../src/renderer/mapEffects'
 import { drawRevelationHalo, humanUnit } from '../src/renderer/entityIllustration'
 import type { WorldEvent } from '../src/types/simulation'
@@ -164,7 +165,9 @@ test('ni le savoir ordinaire ni la parenté ne suffisent à faire apparaître un
     assert.ok(engine.usePower({ power: 'teach', humanId: human.id, kind: 'berry_safe' }).ok)
     Object.assign(human, { health: 100, hunger: 0, energy: 100, reproductionCooldown: 0 })
   }
+  requestMeeting(world, witness, neighbour)
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  resolveHumanBirths(world, () => 0.5, world.elapsedSeconds + TICK_SECONDS)
   const baby = world.humans.find(human => human.parentIds?.includes(witness.id))
   assert.ok(baby)
   assert.equal(baby.belief, undefined)

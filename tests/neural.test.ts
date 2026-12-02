@@ -1,3 +1,4 @@
+import { requestMeeting } from './courtshipFixture'
 import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
@@ -8,7 +9,7 @@ import { TICK_SECONDS } from '../src/engine/constants'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import type { NeuralContext, NeuralMemory } from '../src/types/neural'
 import type { Tile, World } from '../src/types/simulation'
 
@@ -121,9 +122,11 @@ test('le moteur par défaut entraîne uniquement la personne qui subit la consé
   assert.deepEqual(learner.neuralMemory, learned)
   // Both parents meet the same physical reproduction requirements as in regular play.
   for (const parent of [learner, witness]) {
-    Object.assign(parent, { ...spot, age: 24, health: 100, hunger: 5, energy: 90, reproductionCooldown: 0, activity: 'idle' })
+    Object.assign(parent, { ...spot, age: 24, health: 100, hunger: 5, energy: 90, reproductionCooldown: 0, slowRemaining: 0, activity: 'idle' })
   }
+  requestMeeting(world, learner, witness)
   updatePhysiology(world, TICK_SECONDS, choice)
+  resolveHumanBirths(world, choice, world.elapsedSeconds + TICK_SECONDS)
   const child = world.humans.find(h => h.parentIds?.includes(learner.id))
   assert.ok(child)
   assert.equal(child.neuralMemory, undefined)

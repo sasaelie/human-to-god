@@ -31,6 +31,7 @@ export const PREDATOR_FEEDING = {
 } as const
 // Hunger points and seconds are simulation units. Grazing and a kill both debit a finite source.
 const grazingEnergy = 100
+const predatorReserveEnergy = 20
 const grazerHungerPerSecond = 0.5
 const starvationDamagePerSecond = 1.8
 const acuteHunger = 85
@@ -48,11 +49,17 @@ export function feedAnimal(animal: Animal, energy: number): void {
   animal.hunger = hunger - used
   const surplus = energy - used
   if (surplus > 0) {
-    const fullReserve = animal.kind === 'predator' ? 20 : grazingEnergy
+    const fullReserve = animal.kind === 'predator' ? predatorReserveEnergy : grazingEnergy
     animal.breedingReserve = Math.min(1, (animal.breedingReserve ?? 1) + surplus / fullReserve)
   }
 }
 export function predatorSeeksFood(animal: Predator): boolean { return predatorHunger(animal) >= PREDATOR_FEEDING.huntThreshold }
+
+/** A moderately hungry adult with little stored energy can make use of small game before hunger is acute. */
+export function predatorSeeksGame(animal: Predator): boolean {
+  const minimumAppetite = PREDATOR_FEEDING.mealRelief.rabbit - predatorReserveEnergy
+  return predatorSeeksFood(animal) || ((animal.breedingReserve ?? 1) < breedingCost && animalHunger(animal) >= minimumAppetite)
+}
 
 export const wolfHunger = predatorHunger
 export const wolfSeeksFood = predatorSeeksFood
@@ -140,7 +147,7 @@ export function callConspecifics(
   let listeners = 0
   for (const peer of peers) {
     if (peer === caller || peer.species !== caller.species || peer.signal || removed.has(peer)) continue
-    if (peer.kind === 'predator' && !predatorSeeksFood(peer)) continue
+    if (peer.kind === 'predator' && !predatorSeeksGame(peer)) continue
     if (Math.hypot(peer.x - caller.x, peer.y - caller.y) > range || !crossesLand(world, caller, peer, island)) continue
     peer.signal = { kind, fromId: caller.id, x: sighting.x, y: sighting.y, until: world.elapsedSeconds + 4 }
     const sender = individualLabel(caller)
@@ -276,8 +283,8 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
     if (barrier) return barrierText[barrier]
     if ((candidate.species === 'beaver' || candidate.species === 'ibex') && !inAnimalHabitat(world, candidate.species, candidate.x, candidate.y)) return 'se trouve hors de son habitat de reproduction.'
     if (candidate.species === 'fox' && closestVisible(world, candidate, island, world.humans, WILDLIFE.preySight)) return 'évite un humain à proximité.'
-    if (candidate.kind === 'predator' && !predatorSeeksFood(candidate)) return
-    if (closestVisible(world, candidate, island, targets, radius) || (candidate.species !== 'fox' && closestVisible(world, candidate, island, world.humans, radius))) {
+    if (candidate.kind === 'predator' && !predatorSeeksGame(candidate)) return
+    if (closestVisible(world, candidate, island, targets, radius) || (candidate.species !== 'fox' && (candidate.kind !== 'predator' || predatorSeeksFood(candidate)) && closestVisible(world, candidate, island, world.humans, radius))) {
       return candidate.kind === 'predator' ? 'a une cible de chasse en vue.' : 'a une menace en vue.'
     }
   }

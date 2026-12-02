@@ -6,5 +6,5 @@ export function applyInjury(body: Human | Animal, dose: number): number {
   const before = body.health ?? 100
   const loss = Math.min(before, dose)
   body.health = before - loss
-  return loss
+  return before - body.health
 }

@@ -42,6 +42,7 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
       human.nextDecisionAt = at
       if (human.activity === 'sleeping') {
         human.activity = 'idle'
+        delete human.restingHealthGained
         delete human.restStartEnergy
         delete human.restStartContext
       }

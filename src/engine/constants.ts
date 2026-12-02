@@ -20,6 +20,7 @@ export const PHYSIOLOGY = {
   reproductionCooldown: 90,
   reproductionMinHealth: 65,
   reproductionMaxHunger: 40,
+  reproductionMaxThirst: 40,
   reproductionMinEnergy: 50,
   mutationRange: 0.08,
   minTrait: 0.1,

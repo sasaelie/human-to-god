@@ -1,3 +1,4 @@
+import { requestMeeting } from './courtshipFixture'
 import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
@@ -410,6 +411,8 @@ test('les naissances et les créations divines utilisent des identifiants distin
     adult.hunger = adult.reproductionCooldown = 0
     engine.usePower({ power: 'teach', humanId: adult.id, kind: 'berry_toxic' })
   }
+  requestMeeting(world, first, second)
+  first.nextDecisionAt = second.nextDecisionAt = world.elapsedSeconds + 1
   engine.advance(TICK_SECONDS)
   const child = world.humans[2]
   assert.ok(child)

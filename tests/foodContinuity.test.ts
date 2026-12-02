@@ -37,6 +37,27 @@ test('même chair sur le cadavre ou au même point au sol : un seul renard en ti
   assert.equal(run(false), run(true))
 })
 
+test('un loup affamé peut manger la viande, même sur sa propre trace, et épuise la portion commune', () => {
+  for (const detached of [false, true]) {
+    const world = meadow(), carcass = world.remains![0], second = fox('animal-2')
+    const wolf: Animal = { ...fox('animal-1'), species: 'wolf' }
+    world.animals.push(wolf, second)
+    if (detached) placeMeatFromRemains(world, carcass, spot)
+    const field = advanceScents(world, dry, .05)
+    assert.ok(field.marks.length > 0)
+    wolf.x += 1.8
+    assert.equal(scentResponse(world, wolf, field, true), undefined)
+    assert.equal(wolf.logs, undefined)
+    wolf.x = spot.x
+    assert.equal(scentResponse(world, wolf, field, true)?.step, 0)
+    assert.equal(wolf.hunger, 45)
+    scentResponse(world, second, field)
+    assert.equal(second.hunger, 80)
+    assert.equal(canHarvestMeat(carcass), false)
+    assert.equal(world.objects?.some(object => foodStage(object)), false)
+  }
+})
+
 test('portage, dépôt et intention périmée ne laissent jamais deux mangeurs prendre une portion', () => {
   const world = meadow(), scavenger = fox('animal-1')
   world.animals.push(scavenger)

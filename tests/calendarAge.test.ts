@@ -1,3 +1,4 @@
+import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { climateAt, seasonAt } from '../src/engine/climate'
@@ -6,7 +7,7 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../src/engine/humanLife'
 import { applyMaterialAction, depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
 import { completedAgeMonths, completedAgeYears, hasReachedAge, worldAgeYears } from '../src/engine/time'
 
@@ -38,10 +39,15 @@ test('la maturité biologique gouverne la reproduction même après une révéla
   first.age = ILLUMINATION_YEARS
   first.illuminatedAtAge = 0
   Object.assign(second, { x: first.x, y: first.y })
+  requestMeeting(world, first, second)
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  resolveHumanBirths(world, () => 0.5, world.elapsedSeconds + TICK_SECONDS)
   assert.equal(world.humans.length, 2)
   first.age = ILLUMINATION_YEARS + PHYSIOLOGY.adultAge - 0.001
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  world.elapsedSeconds += TICK_SECONDS
+  requestMeeting(world, first, second)
+  resolveHumanBirths(world, () => 0.5)
   const child = world.humans[2]
   assert.equal(child.age, 0)
   assert.equal(child.illuminatedAtAge, undefined)
@@ -70,7 +76,11 @@ test('le même corps gagne puis perd de la force et l’Illumination permet de s
 
 test('une même personne initialement âgée de 25 ans atteint 30 ans après cinq années à chaque vitesse', () => {
   for (const speed of [1, 3, 10, 50] as const) {
-    const engine = new SimulationEngine(generateWorld(42091))
+    const world = generateWorld(42091)
+    // Keep this clock test independent of encounters and learned foraging routes.
+    world.animals = []
+    world.humans = [world.humans[1]]
+    const engine = new SimulationEngine(world, { decide: () => ({ type: 'idle' }), learn: previous => ({ ...previous }) })
     const id = 'human-2'
     assert.equal(engine.world.humans.find(person => person.id === id)?.age, 25)
     engine.setSpeed(speed)
@@ -110,7 +120,8 @@ test('la naissance à la fin de l’hiver porte la même date que le premier ins
   world.humans.length = 2
   const [first, second] = world.humans
   Object.assign(second, { x: first.x, y: first.y })
-  first.age = PHYSIOLOGY.adultAge - TICK_SECONDS * PHYSIOLOGY.yearsPerSecond - 1e-12
+  first.age = PHYSIOLOGY.adultAge
+  requestMeeting(world, first, second)
   first.nextDecisionAt = second.nextDecisionAt = 60
   const engine = new SimulationEngine(world)
   engine.advance(TICK_SECONDS)
@@ -151,7 +162,8 @@ test('naissance et mort de vieillesse animales datent du terme du pas qui fait p
   }))
   world.elapsedSeconds = 49.95
   updateWildlife(world, TICK_SECONDS, () => 0.5)
-  const death = world.journal?.find(entry => entry.message.includes('mort de vieillesse'))
+  const death = world.familyArchive?.find(entry => entry.id === 'animal-3')?.death
+  assert.equal(death?.cause, 'de vieillesse')
   const birth = world.journal?.find(entry => entry.newbornId)
   assert.equal(death?.at, 50)
   assert.equal(birth?.at, 50)
