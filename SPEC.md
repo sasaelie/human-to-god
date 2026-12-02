@@ -181,6 +181,8 @@ Après un enseignement manuel, un éclat doré marque l’intervention pendant 1
 
 Vite, React, TypeScript en mode strict sans `any`, Tailwind CSS, Canvas 2D natif, `lucide-react`, `idb` pour IndexedDB et `vite-plugin-pwa`. La V1 s’exécute entièrement sur le client, avec un coût d’exécution visé de 0 €. La cible de déploiement est une PWA Vercel installable et utilisable hors ligne. L’accueil propose **Nouvelle partie** et **Continuer**. La première visite crée un monde uniquement lorsque le joueur choisit de commencer. Pendant le jeu, la partie est enregistrée dans IndexedDB toutes les 30 secondes de temps réel au premier plan. Une écriture est aussi demandée lorsque la page est masquée. Le menu **Gérer la partie** permet de sauvegarder immédiatement, de revenir à l’accueil en enregistrant la progression ou de confirmer une nouvelle partie. Les sauvegardes manuelles et automatiques actualisent le même emplacement local. La reprise restaure les êtres vivants, leurs savoirs et souvenirs, la carte, les ressources, le hasard et l’horloge, y compris la pause. L’instant déjà simulé est enregistré séparément de la date d’écriture.
 
+Si l’état du monde en mémoire échoue à la validation au moment de l’écriture, le dernier enregistrement réussi reste disponible. **Réessayer** et la prochaine sauvegarde automatique tentent d’enregistrer la partie en cours. Si un autre onglet a enregistré une version plus récente, le joueur doit confirmer avant de la reprendre.
+
 ```text
 SPEC.md
 index.html

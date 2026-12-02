@@ -293,7 +293,7 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
           !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
           occupiedIds.has(part.id) || archived.has(part.id)) return false
       if (!optional(part.species, species => part.kind === 'hide' && isAnimalSpecies(species)) ||
-          !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide' || part.kind === 'branch') &&
+          !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide' || part.kind === 'branch' || part.kind === 'charcoal') &&
             id !== part.id && objectSerial(id) > 0)) return false
       const serial = objectSerial(part.id)
       if (!serial || (typeof nextId === 'number' && serial >= nextId)) return false

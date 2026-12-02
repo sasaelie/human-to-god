@@ -35,6 +35,14 @@ export class InvalidSaveError extends Error {
   }
 }
 
+/** An existing archive must be reloaded or explicitly replaced before it can be written. */
+export class UnreadableSaveError extends InvalidSaveError {
+  constructor(message?: string) {
+    super(message)
+    this.name = 'UnreadableSaveError'
+  }
+}
+
 interface WorldDatabase extends DBSchema {
   world: { key: 'revision' | 'terrain' | 'state' | 'legacyAbsence'; value: unknown }
 }
@@ -88,12 +96,12 @@ async function freezeLegacyAbsence(
     if (current !== revision) throw new SaveConflictError()
     if (record(marker) && marker.revision === revision) {
       if (!validReplayMs(marker.remainingReplayMs, marker.awaitingReplayChoice) ||
-          marker.awaitingReplayChoice !== (marker.remainingReplayMs > 0)) throw new InvalidSaveError()
+          marker.awaitingReplayChoice !== (marker.remainingReplayMs > 0)) throw new UnreadableSaveError()
       await tx.done
       return marker.remainingReplayMs
     }
     const remainingReplayMs = Math.max(0, firstSeen - simulatedThrough)
-    if (!validReplayMs(remainingReplayMs, undefined)) throw new InvalidSaveError()
+    if (!validReplayMs(remainingReplayMs, undefined)) throw new UnreadableSaveError()
     await tx.store.put({ revision, remainingReplayMs, awaitingReplayChoice: remainingReplayMs > 0 }, 'legacyAbsence')
     await tx.done
     return remainingReplayMs
@@ -119,22 +127,22 @@ function restoreRecordedRevelations(world: World): void {
 }
 
 function restore(state: unknown, terrain: unknown): StoredWorld {
-  if (!record(state) || !record(terrain)) throw new InvalidSaveError()
-  if (state.version !== 1) throw new InvalidSaveError('Cette version de sauvegarde est inconnue.')
+  if (!record(state) || !record(terrain)) throw new UnreadableSaveError()
+  if (state.version !== 1) throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
   const simulatedThrough = Object.hasOwn(state, 'simulatedThrough') ? state.simulatedThrough : state.savedAt
   if (!record(state.simulation) || !validClock(state.clock) || !validTimestamp(state.savedAt) ||
       !validTimestamp(simulatedThrough)) {
-    throw new InvalidSaveError()
+    throw new UnreadableSaveError()
   }
   const { seed, width, height, islands, tiles } = terrain
   const world = { ...state.simulation, seed, width, height, islands, tiles,
     ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
   }
-  if (!isValidWorld(world)) throw new InvalidSaveError()
+  if (!isValidWorld(world)) throw new UnreadableSaveError()
   restoreRecordedRevelations(world)
   const restored: StoredWorld = { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
   if (Object.hasOwn(state, 'remainingReplayMs') || Object.hasOwn(state, 'awaitingReplayChoice')) {
-    if (!validReplayMs(state.remainingReplayMs, state.awaitingReplayChoice)) throw new InvalidSaveError()
+    if (!validReplayMs(state.remainingReplayMs, state.awaitingReplayChoice)) throw new UnreadableSaveError()
     restored.remainingReplayMs = state.remainingReplayMs
     restored.awaitingReplayChoice = state.awaitingReplayChoice === true
   }
@@ -200,7 +208,7 @@ export class WorldStorage {
       this.unreadable = false
       if (this.revision === empty && state === undefined && terrain === undefined) return null
       this.unreadable = true
-      if (this.revision === empty || this.revision === damaged) throw new InvalidSaveError()
+      if (this.revision === empty || this.revision === damaged) throw new UnreadableSaveError()
       const snapshot = restore(state, terrain)
       if (snapshot.remainingReplayMs === undefined) {
         snapshot.remainingReplayMs = snapshot.clock.speed === 0 ? 0 :
@@ -247,7 +255,7 @@ export class WorldStorage {
 
     return this.inOrder(async () => {
       if (this.revision === undefined) throw new Error('Chargez la sauvegarde avant de la modifier.')
-      if (this.unreadable && !replace) throw new InvalidSaveError()
+      if (this.unreadable && !replace) throw new UnreadableSaveError()
       if (!replace && this.activeTiles && this.activeTiles !== tiles) throw new SaveConflictError()
 
       const db = await this.database()

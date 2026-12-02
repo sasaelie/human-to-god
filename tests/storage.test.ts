@@ -20,7 +20,8 @@ import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/en
 import { applyMaterialAction, availableBones } from '../src/engine/materials'
 import { updateRemains } from '../src/engine/remains'
 import { availableShrubFiber } from '../src/engine/systems/resourceSystem'
-import { useTool } from '../src/engine/toolSystem'
+import { interceptBite, useTool } from '../src/engine/toolSystem'
+import { igniteFromLightning } from '../src/engine/fireSystem'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
 
@@ -40,6 +41,43 @@ function database(t: TestContext, suffix = '') {
     },
   }
 }
+
+test('un brassard brisé puis carbonisé se sauvegarde avec la masse et la provenance de ses fragments', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  world.weatherControl = 'dry'
+  world.objects = []
+  const human = world.humans[0]
+  const tree = forestTrees(world).find(candidate =>
+    world.tiles[Math.floor(candidate.y) * world.width + Math.floor(candidate.x)]?.biome === 'forest' &&
+    (treeBranchSource(world, candidate.id)?.availableKg ?? 0) >= 0.45)
+  assert.ok(tree)
+  Object.assign(human, { x: tree.x, y: tree.y })
+  assert.ok(applyMaterialAction(world, human, { gesture: 'detach', targetId: tree.id, material: 'branch' })?.success)
+  assert.ok(useTool(world, human, { type: 'makeGuard' }, () => 0))
+  const guard = world.objects.find(item => item.location.tool === 'barkGuard')
+  assert.ok(guard)
+  assert.ok(interceptBite(world, human))
+  const fragments = world.objects.filter(item => item.parts[0].fragmentOf === guard.id)
+  assert.equal(fragments.length, 2)
+  const masses = new Map(fragments.map(fragment => [fragment.id, fragment.parts[0].mass]))
+  const engine = new SimulationEngine(world, { decide: () => ({ type: 'idle' }), learn: previous => ({ ...previous }) })
+  await writer.save({ world, clock: engine.clock })
+  assert.ok(igniteFromLightning(world, tree))
+  engine.advance(12)
+  for (const fragment of fragments) {
+    const part = fragment.parts[0]
+    assert.equal(part.kind, 'charcoal')
+    assert.equal(part.sourceId, tree.id)
+    assert.equal(part.fragmentOf, guard.id)
+    assert.ok(Math.abs(part.mass - 0.18 * masses.get(fragment.id)!) < 1e-12)
+  }
+  await writer.save({ world, clock: engine.clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.objects?.filter(item => masses.has(item.id)), fragments)
+})
 
 test('une personne illuminée de plus de deux siècles retrouve son don après reprise', async t => {
   const db = database(t)

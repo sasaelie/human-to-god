@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { generateWorld } from '../engine/mapGenerator'
 import { SimulationEngine } from '../engine/SimulationEngine'
-import { InvalidSaveError, SaveConflictError, WorldStorage } from '../storage/worldStorage'
+import { InvalidSaveError, SaveConflictError, UnreadableSaveError, WorldStorage } from '../storage/worldStorage'
 
 import type { GodCommand, GodResult } from '../engine/godPowers'
 import type { SimulationSpeed } from '../types/simulation'
@@ -54,8 +54,10 @@ function worldOptions() {
 function storageMessage(error: unknown, operation: 'read' | 'save' | 'reset') {
   if (error instanceof SaveConflictError)
     return 'Un autre onglet a modifié la sauvegarde. Vous pouvez reprendre cette version.'
-  if (error instanceof InvalidSaveError)
+  if (error instanceof UnreadableSaveError)
     return 'La sauvegarde est illisible ou vient d’une autre version. Vous pouvez la remplacer avec Nouvelle partie.'
+  if (error instanceof InvalidSaveError && operation === 'save')
+    return 'L’état actuel de l’île n’a pas pu être enregistré. Votre progression reste en mémoire. Vous pouvez réessayer.'
   if (operation === 'read')
     return 'La sauvegarde locale est inaccessible. Vous pouvez jouer en mémoire et retenter la lecture.'
   if (operation === 'reset')
@@ -156,7 +158,7 @@ export function useWorldSession() {
           current.confirmRestore ||
           operation === 'read' ||
           error instanceof SaveConflictError ||
-          error instanceof InvalidSaveError,
+          error instanceof UnreadableSaveError,
       })
     }
 
@@ -226,8 +228,8 @@ export function useWorldSession() {
         saveRecoveredSession = keepLocal
       } catch (error) {
         if (disposed) return
-        storageUnavailable = !(error instanceof InvalidSaveError)
-        if (error instanceof InvalidSaveError) update({ hasUnreadableSave: true })
+        storageUnavailable = !(error instanceof UnreadableSaveError || error instanceof SaveConflictError)
+        if (error instanceof UnreadableSaveError) update({ hasUnreadableSave: true })
         fail(error, 'read')
       } finally {
         busy = false
@@ -266,7 +268,7 @@ export function useWorldSession() {
       } catch (error) {
         // If the first write is denied or the disk is full, a fresh game remains playable.
         // An existing or conflicting save is kept until an explicit replacement succeeds.
-        if (!replacing && !(error instanceof SaveConflictError || error instanceof InvalidSaveError)) {
+        if (!replacing && !(error instanceof SaveConflictError || error instanceof UnreadableSaveError)) {
           update({ session: session(engine, false, through), screen: 'game', played: true })
           fail(error, 'save')
         } else {
