@@ -201,7 +201,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
 
 function animal(entry: Fields, inside: (point: Fields) => boolean, now: number): boolean {
   if (!optional(entry.smokeLoad, dose => between(dose, 0, 1)) ||
-      !optional(entry.fireInjury, injury => record(injury) && between(injury.at, 0, now) && between(injury.strength, 0, 1)) ||
+      !optional(entry.fireInjury, injury => record(injury) && between(injury.at, 0, now) && between(injury.strength, 0, 1) &&
+        optional(injury.spot, point => record(point) && inside(point))) ||
       !optional(entry.fireEncounter, sight => record(sight) && inside(sight) && between(sight.at, 0, now) && text(sight.cueId) &&
         (sight.source === 'hearth' || sight.source === 'wildfire' || sight.source === 'torch') &&
         (sight.reaction === 'hesitate' || sight.reaction === 'circle' || sight.reaction === 'retreat') &&

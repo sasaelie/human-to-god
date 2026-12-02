@@ -57,6 +57,14 @@ test('la poursuite d’empreintes mène parfois à une proie et une vieille pist
   }
   assert.ok((human.sensoryMemory?.tracks?.hoof?.worn ?? 0) < 0)
   assert.ok((human.sensoryMemory?.tracks?.hoof?.sharp ?? 0) > 0)
+  world.tracks = [{ ...world.tracks[0], x: human.x + .2, at: world.elapsedSeconds - 3 }]
+  const freshObserver = structuredClone(world)
+  const lessons = freshObserver.humans[0].sensoryMemory?.tracks?.hoof
+  if (lessons) delete lessons.worn
+  const anotherTrail = choose(freshObserver)
+  assert.ok(anotherTrail.type === 'move' && anotherTrail.reason === 'followPrint')
+  const afterFailure = choose(world)
+  assert.ok(afterFailure.type !== 'move' || afterFailure.reason !== 'followPrint')
 })
 
 test('après avoir vu un loup hésiter, un humain retrouve ce foyer allumé, puis révise son avis après une morsure', () => {
@@ -70,6 +78,7 @@ test('après avoir vu un loup hésiter, un humain retrouve ce foyer allumé, pui
   observeHearthEncounters(world)
   assert.ok((human.sensoryMemory?.refuge?.trust ?? 0) > 0)
   world.elapsedSeconds += 20
+  control.elapsedSeconds = world.elapsedSeconds
   world.animals[0].x = control.animals[0].x = 2.5
   human.x = control.humans[0].x = 4.5
   const refuge = choose(world)

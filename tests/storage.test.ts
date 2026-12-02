@@ -1743,7 +1743,7 @@ test('une reprise conserve les empreintes, les odeurs, les fumées et le souveni
   const point = { x: animal.x, y: animal.y }
   world.tracks = [{ ...point, species: animal.species, surface: 'mud', heading: 0.4, at: 9, strength: 0.62 }]
   world.wolfScents = [{ ...point, at: 10, strength: 0.5 }]
-  animal.fireInjury = { at: 8, strength: 0.75 }
+  animal.fireInjury = { at: 8, strength: 0.75, spot: point }
   animal.fireEncounter = { at: 11, ...point, cueId: 'torch-9', source: 'torch', reaction: 'retreat' }
   const clock = { speed: 0, remainder: 0 } as const
   await writer.save({ world, clock })

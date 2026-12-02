@@ -108,3 +108,23 @@ test('à portée de morsure un loup affamé et inexpérimenté peut encore attaq
   assert.equal(result.length, 1)
   assert.ok(result[0].damage > 0)
 })
+
+test('à brûlure identique, reconnaître le lieu rend le loup plus prudent que devant un foyer inconnu', () => {
+  function injuredAt(point: { x: number; y: number }) {
+    const world = scene(), wolf = world.animals[0]
+    Object.assign(wolf, point)
+    world.fires = [{ cell: Math.floor(point.y) * world.width + Math.floor(point.x), intensity: 1, fuel: 1, hearth: true }]
+    updateFire(world, 0.5, () => 0.5)
+    assert.deepEqual(wolf.fireInjury?.spot, point)
+    Object.assign(wolf, { x: target.x - 6, y: target.y })
+    ignite(world)
+    return world
+  }
+  const familiar = injuredAt(target), novel = injuredAt({ x: target.x, y: target.y + 3 })
+  assert.equal(familiar.animals[0].fireInjury?.strength, novel.animals[0].fireInjury?.strength)
+  const here = chase(familiar), elsewhere = chase(novel)
+  assert.ok(here.firstHesitation && elsewhere.firstHesitation && here.firstHesitation > elsewhere.firstHesitation + 0.1)
+  assert.ok(familiar.animals[0].logs?.some(line => line.includes('où les flammes l’avaient brûlé')))
+  assert.ok(novel.animals[0].logs?.some(line => line.includes('une brûlure passée')))
+  assert.ok(!novel.animals[0].logs?.some(line => line.includes('où les flammes l’avaient brûlé')))
+})

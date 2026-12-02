@@ -186,7 +186,7 @@ export interface AnimalMotion {
 
 export type Animal = Entity & {
   smokeLoad?: number
-  fireInjury?: { at: number; strength: number }
+  fireInjury?: { at: number; strength: number; spot?: Position }
   fireEncounter?: Position & {
     at: number
     cueId: string

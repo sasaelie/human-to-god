@@ -26,7 +26,14 @@ export function rememberAnimalBurn(world: World, animal: Animal, damage: number)
   if (!animal.fireInjury || world.elapsedSeconds - animal.fireInjury.at > 5) {
     logAnimal(animal, 'A été brûlé au contact des flammes.')
   }
-  animal.fireInjury = { at: world.elapsedSeconds, strength }
+  animal.fireInjury = { at: world.elapsedSeconds, strength, spot: { x: animal.x, y: animal.y } }
+}
+
+/** The flame is visible now. A familiar burn site can sharpen the response to that particular cue. */
+function familiarityOfBurnSite(animal: Animal, flame: Position): number {
+  const spot = animal.fireInjury?.spot
+  if (!spot) return 0
+  return Math.max(0, 1 - ((spot.x - flame.x) ** 2 + (spot.y - flame.y) ** 2) / 1.1 ** 2)
 }
 
 function bin(x: number, y: number, columns: number): number { return y * columns + x }
@@ -78,7 +85,8 @@ export function responseToFlames(world: World, animal: Animal, index: FlameIndex
         const squared = dx * dx + dy * dy
         if (squared > 49) continue
         const light = (cue.source === 'wildfire' ? 1.35 : cue.source === 'torch' ? 0.85 : 1) * Math.sqrt(cue.intensity)
-        const clearance = Math.max(0.75, (caution[animal.species] + 2.8 * learned - urgency - (escaping ? 0.75 : 0)) * light)
+        const recalled = learned * (2.8 + 0.65 * familiarityOfBurnSite(animal, cue))
+        const clearance = Math.max(0.75, (caution[animal.species] + recalled - urgency - (escaping ? 0.75 : 0)) * light)
         const distance = Math.sqrt(squared)
         const margin = clearance - distance
         const bearing = squared > 1e-8 ? Math.atan2(dy, dx) : heading
@@ -112,5 +120,7 @@ export function recordFireResponse(world: World, animal: Animal, answer: FireRes
   const text = reaction === 'hesitate' ? 'A marqué un arrêt en voyant ' + subject :
     reaction === 'circle' ? 'A fait un détour en voyant ' + subject : 'S’est écarté en voyant ' + subject
   const memory = remainingBurnMemory(world, animal)
-  logAnimal(animal, text + (memory >= 0.28 ? ' après une brûlure passée.' : '.'))
+  const reason = memory < 0.28 ? '.' : familiarityOfBurnSite(animal, cue) > 0.5
+    ? ' près de l’endroit où les flammes l’avaient brûlé.' : ' après une brûlure passée.'
+  logAnimal(animal, text + reason)
 }
