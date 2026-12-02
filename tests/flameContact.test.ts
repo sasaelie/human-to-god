@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { requestMeeting } from './courtshipFixture'
 import type { Animal, World } from '../src/types/simulation'
+import { PHYSIOLOGY } from '../src/engine/constants'
 import { beginFireStep, finishFireStep } from '../src/engine/fireSystem'
 import { updateHearths } from '../src/engine/hearth'
 import { depositMaterial } from '../src/engine/materials'
@@ -164,9 +165,11 @@ test('un dormeur blessé ne crédite aucune guérison pendant un contact réel, 
 })
 
 test('la mort de faim précède une flamme rejointe trop tard ; être déjà dans les flammes inverse cet ordre', () => {
+  const timeToStarve = 0.007
+  const health = timeToStarve * PHYSIOLOGY.starvationDamagePerSecond
   function cross(x: number) {
     const world = clearing(x), human = world.humans[0]
-    Object.assign(human, { health: 0.005, hunger: 100, thirst: 0 })
+    Object.assign(human, { health, hunger: 100, thirst: 0 })
     hearth(world)
     const brain = { decide: () => ({ type: 'move', direction: { x: 1, y: 0 }, reason: 'explore' } as const), learn: () => ({ value: 0, confidence: 0 }) }
     new SimulationEngine(world, brain).advance(0.05)
@@ -177,11 +180,11 @@ test('la mort de faim précède une flamme rejointe trop tard ; être déjà dan
   }
   const late = cross(2.95)
   assert.equal(late.death.cause, 'de faim')
-  close(late.death.at, 0.005 / 0.7)
+  close(late.death.at, timeToStarve)
   assert.ok(late.body && late.body.x > 2.95 && late.body.x < 3)
   const immediate = cross(3.5)
   assert.match(immediate.death.cause, /brûlures du feu de camp/u)
-  close(immediate.death.at, 0.005 / 12)
+  close(immediate.death.at, health / 12)
 })
 
 test('un foyer éloigné conserve la démarche des deux partenaires et le même instant de naissance', () => {

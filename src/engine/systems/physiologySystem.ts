@@ -9,7 +9,7 @@ import { speciesLabel } from '../family'
 import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
 import { logHuman, recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
-import { hasReachedAge, remainingSeconds } from '../time'
+import { ageAfter, hasReachedAge, remainingSeconds } from '../time'
 import { approachPartner, cancelCourtship, canHaveChildHere } from '../humanCourtship'
 import { settleCaveOccupant } from '../caves'
 import { moveHuman } from './humanMovement'
@@ -73,7 +73,7 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
   }
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
-  human.age += seconds * PHYSIOLOGY.yearsPerSecond
+  human.age = ageAfter(human.age, seconds)
   if (hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge)) {
     human.age = PHYSIOLOGY.maxAge + (human.illuminatedAtAge === undefined ? 0 : ILLUMINATION_YEARS)
     human.health = 0

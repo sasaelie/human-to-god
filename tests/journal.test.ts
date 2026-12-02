@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { climateAt, HEAT_ALERT_C, SEASON_SECONDS } from '../src/engine/climate'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { journalNewborn, recordIslandEvent } from '../src/engine/islandJournal'
 import { generateWorld } from '../src/engine/mapGenerator'
@@ -12,9 +13,18 @@ import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/phys
 
 test('le premier franchissement d’une forte chaleur est journalisé une fois pendant l’épisode', () => {
   const world = generateWorld(91)
-  world.elapsedSeconds = 13
+  // Find a real upward crossing on the journal's half-second sampling grid, then play only that episode.
+  let previous = climateAt(world.seed, SEASON_SECONDS - 0.5).temperature
+  let crossing: number | undefined
+  for (let at = SEASON_SECONDS; at < 2 * SEASON_SECONDS; at += 0.5) {
+    const temperature = climateAt(world.seed, at).temperature
+    if (previous < HEAT_ALERT_C && temperature >= HEAT_ALERT_C) { crossing = at; break }
+    previous = temperature
+  }
+  assert.ok(crossing !== undefined)
+  world.elapsedSeconds = crossing - 0.5
   const engine = new SimulationEngine(world)
-  engine.advance(4)
+  engine.advance(1.5)
   assert.equal(world.journal?.filter(entry => entry.category === 'nature' && entry.message.startsWith('Forte chaleur')).length, 1)
 })
 

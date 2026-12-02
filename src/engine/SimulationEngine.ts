@@ -33,7 +33,7 @@ import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { islandResources } from './islandResources'
 import { updateWildlife } from './systems/wildlifeSystem'
-import { calendarSeconds, worldAgeYears } from './time'
+import { calendarSeconds, nextWorldTick, worldAgeYears } from './time'
 
 const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability'] as const satisfies readonly (keyof DNA)[]
 const knowledgeKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human'] as const satisfies readonly KnowledgeKind[]
@@ -193,7 +193,7 @@ export class SimulationEngine {
         }
       }
       const before = this.world.elapsedSeconds
-      this.world.elapsedSeconds += TICK_SECONDS
+      this.world.elapsedSeconds = nextWorldTick(before)
       resolveHumanBirths(this.world, this.random.next)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)
       updateApparitions(this.world)

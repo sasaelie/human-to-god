@@ -1906,7 +1906,7 @@ test('la sauvegarde moderne distingue un monde nouveau et un calendrier manquant
     assert.ok(state && typeof state === 'object' && 'simulation' in state && state.simulation && typeof state.simulation === 'object')
     for (const invalid of [undefined, null, { version: 99, legacyUntil: 0 }, { version: 2, legacyUntil: -1 },
       { version: 2, legacyUntil: world.elapsedSeconds + 1 }, { version: 2, legacyUntil: NaN }]) {
-      const bad = { ...state, simulation: { ...state.simulation, calendar: invalid } }
+      const bad: object = { ...state, simulation: { ...state.simulation, calendar: invalid } }
       await raw.put('world', bad, 'state')
       const reader = db.open()
       await assert.rejects(reader.load(), InvalidSaveError)

@@ -47,7 +47,24 @@ export function dayProgress(elapsedSeconds: number, calendar?: World['calendar']
   return (calendarTime(elapsedSeconds, calendar) % SECONDS_PER_DAY) / SECONDS_PER_DAY
 }
 
-// The fixed-step clock accumulates less than a billionth of a year over even an illuminated lifespan.
+// Add durations in fixed ticks so fractional years do not drift over a lifetime.
+// Preserve genuinely partial instants (old saves and injuries) between tick boundaries.
+function addTicks(value: number, seconds: number, ticksPerUnit: number): number {
+  const count = value * ticksPerUnit
+  const whole = Math.round(count)
+  const nearTick = Math.abs(count - whole) <= 4 * Number.EPSILON * Math.max(1, Math.abs(count))
+  return ((nearTick ? whole : count) + seconds / TICK_SECONDS) / ticksPerUnit
+}
+
+export function nextWorldTick(at: number): number {
+  return addTicks(at, TICK_SECONDS, 1 / TICK_SECONDS)
+}
+
+export function ageAfter(age: number, seconds: number): number {
+  return addTicks(age, seconds, SECONDS_PER_YEAR / TICK_SECONDS)
+}
+
+// Ignore only sub-tick rounding when reporting an age near its birthday.
 const ageTolerance = 1e-9
 export function hasReachedAge(age: number, threshold: number): boolean {
   return age >= threshold - ageTolerance

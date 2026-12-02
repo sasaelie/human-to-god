@@ -22,7 +22,7 @@ Toute décision d’un humain passe par l’interface `AgentBrain`. Le cerveau r
 | Un humain choisit-il de rencontrer un partenaire ? | `humanCourtship.ts` vérifie les invitations des deux individus. `SimulationEngine.ts` résout les naissances après les blessures et décès du pas de simulation. |
 | Où retrouver la cause d’un décès ? | `remains.ts` enregistre l’individu, sa cause connue et sa dépouille. Le filtre **Décès** du journal consulte ces archives. |
 
-Les humains et les animaux partagent le calcul des blessures. La soif et la charge thermique corporelle sont actuellement simulées pour les humains. Certaines espèces animales recherchent un abri par grand froid. La faune dispose d’un métabolisme alimentaire, de réactions à la fumée et de blessures au contact du feu.
+La faim, la soif, l’énergie et le stress thermique évoluent chez les humains et les six espèces animales. Le terrain, la météo, la durée de l’exposition et le comportement déterminent les conséquences. Un animal doit atteindre une berge ou une source accessible pour boire. Selon son état, il peut se reposer ou se déplacer vers un abri. Une privation prolongée ou une exposition thermique sévère peuvent entraîner un décès documenté dans son historique.
 
 ## Monde de la V1
 
@@ -190,7 +190,22 @@ Un Illuminé estime l’intérêt d’une baie, d’eau douce ou d’une proie s
 
 La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **Reprendre** rétablit la vitesse qui précédait la pause, y compris après rechargement. Une ancienne partie en pause sans vitesse de reprise enregistrée reprend à ×1. Le joueur peut aussi choisir directement un autre rythme.
 
-Le calendrier démarre **2 500 000 ans avant le présent**. Chaque tranche de 50 secondes simulées fait avancer le monde d’une année, au même rythme que les saisons et le vieillissement. À ×50, une seconde réelle représente une année si l’appareil soutient la cadence. La barre affiche l’année atteinte et l’âge du monde en années écoulées. Les statistiques donnent la date en toutes lettres et chaque entrée du journal conserve la date de son événement. Quand le monde atteint 2 500 000 ans, le calendrier indique **Présent**, puis compte les années après le présent. Les parties existantes calculent leur date à partir du temps qu’elles ont déjà simulé. Les fiches indiquent les années et mois révolus de l’individu, à la même date d’observation que le calendrier. Les fondateurs et les humains créés par pouvoir divin arrivent déjà adultes. Un enfant né sur l’île commence à zéro ; pour les anciennes parties, aucune date de naissance n’est inventée.
+Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
+
+### Temps et subsistance en version 0.11.0
+
+| Durée sur l’île | À ×1 | À ×50 |
+|---|---:|---:|
+| Une heure | 5 secondes | 0,1 seconde |
+| Une journée | 2 minutes | 2,4 secondes |
+| Une saison | 3 h 02 min 30 s | 3 min 39 s |
+| Une année | 12 h 10 min | 14 min 36 s |
+
+Ces durées réelles supposent que l’appareil soutient la cadence choisie. Le moteur réalise les mêmes pas à chaque vitesse. Un adulte en forme dont le trait de vitesse vaut 0,5 parcourt six cases de terrain libre en cinq secondes simulées, soit une heure de l’île. Goûter et boire sont des gestes ponctuels possibles à portée. Le sommeil rend de l’énergie pendant la durée réellement passée à dormir.
+
+En conditions tempérées, seize heures d’activité et huit heures de sommeil utilisent environ 84 points de nourriture et 128 points d’eau chez un adulte. Dans le jeu, cela représente environ deux portions et demie de baies ambre et un peu plus de trois prises d’eau douce. Une jauge au maximum marque le début des dommages de privation. La chaleur accroît les besoins en eau. Le froid augmente la dépense alimentaire. Un sommeil dans de bonnes conditions peut contribuer à la guérison.
+
+Les budgets en points, les limites de confort par espèce et les quatre saisons égales sont des approximations de simulation. Le fonctionnement s’appuie sur les liens observés entre activité, environnement et renouvellement de l’eau chez l’humain, ainsi que sur les effets de la chaleur et du comportement sur les échanges thermiques des mammifères. [Yamada et al., Science, 2022](https://pubmed.ncbi.nlm.nih.gov/36423296/) · [Speakman et Król, Journal of Animal Ecology, 2010](https://pubmed.ncbi.nlm.nih.gov/20443992/)
 
 ### Temps écoulé en l’absence du joueur
 

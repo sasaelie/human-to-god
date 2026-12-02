@@ -73,9 +73,8 @@ export const THERMAL_STRAIN_DAMAGE = 55
 const exchangeRate = 18 / SECONDS_PER_DAY
 const maximumDailyThermalDamage = 120
 
-/** Integrate only the part of an exponential load curve that exceeds the damage threshold. */
-function harmfulLoad(start: number, end: number, target: number, seconds: number): number {
-  const threshold = THERMAL_STRAIN_DAMAGE
+/** Integrate only the part of an exponential body-load curve above the given threshold. */
+function loadAbove(start: number, end: number, target: number, seconds: number, threshold: number): number {
   if (start <= threshold && end <= threshold) return 0
   let duration = seconds, first = start, last = end
   if (start < threshold || end < threshold) {
@@ -198,8 +197,12 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const decay = Math.exp(-exchangeRate * seconds)
   human.thermalLoad = target + (previous - target) * decay
   const mean = target + (previous - target) * (1 - decay) / (exchangeRate * seconds)
-  const heat = Math.max(0, mean) / 100, cold = Math.max(0, -mean) / 100
-  const dose = harmfulLoad(previous, human.thermalLoad, target, seconds) + harmfulLoad(-previous, -human.thermalLoad, -target, seconds)
+  // A traveller warming up still spent part of this interval cold. Both needs can rise.
+  const positiveMean = previous * human.thermalLoad < 0
+    ? loadAbove(previous, human.thermalLoad, target, seconds, 0) / seconds : Math.max(0, mean)
+  const heat = positiveMean / 100, cold = Math.max(0, positiveMean - mean) / 100
+  const dose = loadAbove(previous, human.thermalLoad, target, seconds, THERMAL_STRAIN_DAMAGE) +
+    loadAbove(-previous, -human.thermalLoad, -target, seconds, THERMAL_STRAIN_DAMAGE)
   const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * maximumDailyThermalDamage / SECONDS_PER_DAY
   const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
   return { ambientExchange, retention: decay, restEfficiency, heat, cold, healthLoss }

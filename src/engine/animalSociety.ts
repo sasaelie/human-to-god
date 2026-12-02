@@ -13,7 +13,7 @@ import { fauna, habitatArea, inAnimalHabitat } from './fauna'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
 import { traversableFraction } from './terrainMovement'
-import { hasReachedAge, remainingSeconds } from './time'
+import { ageAfter, hasReachedAge, remainingSeconds } from './time'
 
 const lifeHistory = {
   rabbit: { maturity: 0.5, lifespan: 6, cooldownYears: 1.1, habitatPerAnimal: 14, maxPopulation: 32, signalRange: 7 },
@@ -111,7 +111,7 @@ export function advanceAnimalLife(world: World, seconds: number, weather: Weathe
     const lifespan = lifeHistory[animal.species].lifespan
     const toOldAge = Math.max(0, (lifespan - age) / PHYSIOLOGY.yearsPerSecond)
     const { lived, cause } = advanceAnimalBody(world, animal, animalHunger(animal), Math.min(seconds, toOldAge), weather)
-    animal.age = age + lived * PHYSIOLOGY.yearsPerSecond
+    animal.age = ageAfter(age, lived)
     if (cause || hasReachedAge(animal.age, lifespan)) {
       animal.health = 0
       leaveRemains(world, animal, cause ?? 'de vieillesse', world.elapsedSeconds + lived)

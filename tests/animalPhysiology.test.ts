@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { Animal, World } from '../src/types/simulation'
 import { advanceAnimalLife, feedAnimal } from '../src/engine/animalSociety'
 import { animalEnergy, animalThirst, freshBank } from '../src/engine/animalPhysiology'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
 import { worldCaves } from '../src/engine/caves'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
@@ -117,4 +118,19 @@ test('un animal déjà échauffé se dirige vers un refuge voisin qui améliore 
   }
   assert.equal(body.bodyActivity, 'sheltering')
   assert.ok((body.thermalLoad ?? 100) < 60)
+})
+
+test('la même journée réellement jouée à ×1 et ×50 conserve les actions et l’état corporel', () => {
+  const animal = herbivore()
+  animal.thirst = 74
+  const world = meadow(animal)
+  world.tiles[5 * world.width + 7].freshwater = 'spring'
+  const first = new SimulationEngine(world), fast = new SimulationEngine(structuredClone(world))
+  first.setSpeed(1)
+  fast.setSpeed(50)
+  first.advance(SECONDS_PER_DAY)
+  fast.advance(SECONDS_PER_DAY / 50)
+  assert.deepEqual(fast.world.animals, first.world.animals)
+  assert.deepEqual(fast.world.familyArchive, first.world.familyArchive)
+  assert.ok(first.world.animals[0].logs?.some(line => line.includes('boire de l’eau douce')))
 })

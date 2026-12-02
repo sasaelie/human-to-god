@@ -1,6 +1,9 @@
 import { requestMeeting } from './courtshipFixture'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import type { AgentDecision, AgentPerception } from '../src/engine/brain/AgentBrain'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
+import { worldCaves } from '../src/engine/caves'
 import { climateAt, seasonAt } from '../src/engine/climate'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
@@ -90,10 +93,19 @@ test('une journée complète à ×1 et ×50 produit le même monde, les mêmes �
   // Reprise au début de la dernière journée de sa cinquième année dans l'archipel.
   person.age = 30 - 1 / daysPerYear
   person.hunger = person.thirst = 0
+  // Le témoin passe son anniversaire sur un îlot à l’écart des loups.
+  const cave = worldCaves(snapshot).find(site => site.id === 'northwest')!
+  person.x = cave.x
+  person.y = cave.y
   assert.equal(worldDayOfYear(snapshot.elapsedSeconds, snapshot.calendar), 365)
 
   function day(speed: 1 | 50) {
-    const engine = new SimulationEngine(structuredClone(snapshot))
+    const brain = new class extends NeuralLearningBrain {
+      override decide(view: AgentPerception, random: () => number): AgentDecision {
+        return view.id === person.id ? { type: 'sleep' } : super.decide(view, random)
+      }
+    }()
+    const engine = new SimulationEngine(structuredClone(snapshot), brain)
     const events: WorldEvent[] = []
     engine.subscribeEvents(event => events.push(event))
     engine.setSpeed(speed)

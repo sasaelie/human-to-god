@@ -5,6 +5,8 @@ import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
 import { effectiveSpeed } from '../src/engine/humanLife'
+import { updateBodyExposure } from '../src/engine/exposure'
+import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SeededRandom } from '../src/engine/random'
@@ -355,4 +357,98 @@ test('la récupération réellement éprouvée pendant le sommeil change le choi
   const observed = { ...perceive(world, human), isSleeping: false }
   assert.equal(brain.decide(observed, () => 0.99).type, 'sleep')
   assert.notEqual(brain.decide({ ...observed, health: 100 }, () => 0.99).type, 'sleep')
+})
+
+const temperate = { temperature: 18, season: 'spring', weather: 'clear', windKph: 0, relativeHumidity: 50 } as const
+const closeGauge = (actual: number, expected: number) =>
+  assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} ≠ ${expected}`)
+
+test('deux repas et trois boissons durant une journée modifient les réserves réelles de la même personne', () => {
+  function oneDay(supplied: boolean) {
+    const world = encounter('berry_safe', 0.75)
+    const human = world.humans[0], brain = new LocalLearningBrain()
+    const first = world.resources[0]
+    world.resources.push({ ...first, id: 'seconde-plante' })
+    world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x) - 1].freshwater = 'spring'
+    Object.assign(human, { hunger: 0, thirst: 0, energy: 80, activity: 'acting' })
+    const water = perceive(world, human).nearby.find(entity => entity.kind === 'fresh_water')
+    assert.ok(water?.inReach)
+    // Four intervals of four waking hours, followed by eight hours of sleep.
+    for (let interval = 0; interval < 4; interval++) {
+      human.activity = 'acting'
+      updatePhysiology(world, SECONDS_PER_DAY / 6, controlledDraw, temperate)
+      if (supplied && interval >= 1) applyDecision(world, human, { type: 'interact', targetId: water.id }, brain, controlledDraw)
+      if (supplied && (interval === 1 || interval === 3)) {
+        const shrub = world.resources[interval === 1 ? 0 : 1]
+        applyDecision(world, human, { type: 'interact', targetId: shrub.id }, brain, controlledDraw)
+        assert.ok(shrub.regrowthRemaining > 0)
+      }
+    }
+    const beforeSleep = human.energy
+    human.activity = 'sleeping'
+    updatePhysiology(world, SECONDS_PER_DAY / 3, controlledDraw, temperate)
+    return { human, beforeSleep }
+  }
+  const supplied = oneDay(true), deprived = oneDay(false)
+  closeGauge(deprived.human.hunger, 84)
+  closeGauge(deprived.beforeSleep, 20)
+  closeGauge(deprived.human.energy, 80)
+  assert.equal(deprived.human.thirst, 100)
+  assert.ok(deprived.human.health > 80 && deprived.human.health < 100)
+  assert.equal(supplied.human.health, 100)
+  assert.ok(supplied.human.hunger <= 22 && supplied.human.thirst! <= 35)
+})
+
+test('après la saturation des jauges les dommages dépendent du temps de privation, la soif blesse plus vite que la faim', () => {
+  function deprived(hunger: number, thirst: number, hours: number[]) {
+    const world = encounter('berry_safe', 4), human = world.humans[0]
+    Object.assign(human, { activity: 'idle', hunger, thirst })
+    for (const duration of hours) updatePhysiology(world, duration * SECONDS_PER_DAY / 24, controlledDraw, temperate)
+    return human
+  }
+  closeGauge(deprived(100, 0, [8]).health, 100 - 4 / 3)
+  closeGauge(deprived(0, 100, [8]).health, 85)
+  // 85/100 thirst takes three hours at 120 units per day to reach the damaging threshold.
+  closeGauge(deprived(0, 85, [3]).health, 100)
+  closeGauge(deprived(0, 85, [11]).health, 85)
+  closeGauge(deprived(0, 85, [2, 1, 4, 4]).health, 85)
+})
+
+test('un corps atteint progressivement une charge thermique dangereuse, et seule la durée au-delà du seuil le blesse', () => {
+  const hot = { ...temperate, temperature: 50 }
+  function heatDose(seconds: number[], initial: number) {
+    const world = encounter('berry_safe', 4), human = world.humans[0]
+    human.thermalLoad = initial
+    return seconds.reduce((sum, duration) => sum + updateBodyExposure(world, human, hot, duration).healthLoss, 0)
+  }
+  assert.equal(heatDose([4], 0), 0)
+  assert.ok(heatDose([20], 0) > 0)
+  // Beginning under severe cold also tests the transition through the harmless zone before heat injury.
+  for (const initial of [0, -95]) closeGauge(heatDose([20], initial), heatDose(Array<number>(20).fill(1), initial))
+  const transition = (intervals: number[]) => {
+    const world = encounter('berry_safe', 4), human = world.humans[0]
+    Object.assign(human, { activity: 'idle', wetness: 0, thermalLoad: -95, hunger: 0, thirst: 0, energy: 90 })
+    for (const interval of intervals) updatePhysiology(world, interval, controlledDraw, hot)
+    return human
+  }
+  const whole = transition([20]), parts = transition(Array<number>(20).fill(1))
+  closeGauge(whole.hunger, parts.hunger)
+  closeGauge(whole.thirst!, parts.thirst!)
+  closeGauge(whole.energy, parts.energy)
+  closeGauge(whole.health, parts.health)
+})
+
+test('la portion du sommeil encore nourrie répare une blessure, puis le repos continue à rendre de l’énergie', () => {
+  function nap(intervals: number[]) {
+    const world = encounter('berry_safe', 4), human = world.humans[0]
+    Object.assign(human, { health: 50, hunger: 37.5, thirst: 0, energy: 0, activity: 'sleeping', slowRemaining: 2 })
+    for (const interval of intervals) updatePhysiology(world, interval, controlledDraw, temperate)
+    return human
+  }
+  // Two seconds under the toxin, then three restorative seconds before hunger reaches 40.
+  const continuous = nap([10]), split = nap([2, 3, 5])
+  closeGauge(continuous.health, 50.3)
+  closeGauge(continuous.energy, 15)
+  closeGauge(split.health, continuous.health)
+  closeGauge(split.energy, continuous.energy)
 })
