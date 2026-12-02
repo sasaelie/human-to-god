@@ -109,3 +109,30 @@ test('les marques de toute la population restent bornées et les parties sans tr
   advanceScents(world, dry, 0.25)
   assert.equal(world.wolfScents?.length, MAX_WOLF_SCENTS)
 })
+
+test('un cerf reprend son repas face à la même odeur et réexamine une marque devenue plus forte', () => {
+  const world = meadow()
+  world.elapsedSeconds = 1
+  const deer: Animal = { id: 'animal-2', kind: 'prey', species: 'deer', breedingReserve: 0.2, ...center }
+  world.animals = [deer]
+  world.wolfScents = [{ ...center, strength: 0.55, at: 1 }]
+  updateWildlife(world, 0.25, stable, undefined, dry)
+  assert.ok(deer.scentWatch)
+  assert.equal(deer.breedingReserve, 0.2)
+  world.elapsedSeconds = 3
+  const resumed = structuredClone(world)
+  const naive = structuredClone(world)
+  delete naive.animals[0].scentWatch
+  for (const w of [world, resumed, naive]) updateWildlife(w, 0.25, stable, undefined, dry)
+  assert.ok((deer.breedingReserve ?? 0) > 0.2)
+  assert.equal(naive.animals[0].breedingReserve, 0.2)
+  assert.deepEqual(resumed, world)
+  const fed = deer.breedingReserve
+  world.elapsedSeconds += 0.25
+  // A fresh passing wolf renewed the strength at the same spot.
+  world.wolfScents[0].strength = 1
+  world.wolfScents[0].at = world.elapsedSeconds
+  updateWildlife(world, 0.25, stable, undefined, dry)
+  assert.equal(deer.breedingReserve, fed)
+  assert.equal(deer.scentWatch.at, world.elapsedSeconds)
+})

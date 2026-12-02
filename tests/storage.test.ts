@@ -1734,6 +1734,9 @@ test('une reprise conserve les empreintes, les odeurs, les fumées et le souveni
   await writer.load()
   const world = generateWorld(319)
   const person = world.humans[0], animal = world.animals[0]
+  const deer = world.animals.find(a => a.species === 'deer')
+  assert.ok(deer)
+  deer.scentWatch = { at: 9, strength: 0.62 }
   const cave = worldCaves(world)[0]
   assert.ok(cave)
   Object.assign(person, { x: cave.x, y: cave.y, smokeLoad: 0.3 })
@@ -1756,11 +1759,15 @@ test('une reprise conserve les empreintes, les odeurs, les fumées et le souveni
   assert.deepEqual(resumed.world.humans[0].sensoryMemory, person.sensoryMemory)
   assert.deepEqual(resumed.world.animals[0].fireEncounter, animal.fireEncounter)
   assert.deepEqual(resumed.world.animals[0].fireInjury, animal.fireInjury)
+  assert.deepEqual(resumed.world.animals.find(a => a.id === deer.id)?.scentWatch, deer.scentWatch)
   assert.equal(new SimulationEngine(resumed.world, undefined, resumed.clock).advance(50), 0)
   for (const candidate of [world, resumed.world]) new SimulationEngine(candidate).advance(1)
   assert.deepEqual(resumed.world.tracks, world.tracks)
   assert.deepEqual(resumed.world.wolfScents, world.wolfScents)
   assert.deepEqual(resumed.world.caveSmoke, world.caveSmoke)
+  deer.scentWatch = { at: world.elapsedSeconds + 1, strength: 0.62 }
+  assert.equal(isValidWorld(world), false)
+  delete deer.scentWatch
   world.caveSmoke = { main: 2 }
   assert.equal(isValidWorld(world), false)
 })

@@ -185,6 +185,8 @@ export interface AnimalMotion {
 }
 
 export type Animal = Entity & {
+  /** Last wolf scent that interrupted this deer's grazing. */
+  scentWatch?: { at: number; strength: number }
   smokeLoad?: number
   fireInjury?: { at: number; strength: number; spot?: Position }
   fireEncounter?: Position & {

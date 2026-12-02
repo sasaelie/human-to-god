@@ -11,6 +11,9 @@ export interface WolfScent extends Position { at: number; strength: number }
 export const MAX_WOLF_SCENTS = 64
 const markInterval = 2
 const odorThreshold = 0.13
+const vigilanceSeconds = 1.5
+const reappraiseSeconds = 9
+const noticeableRise = 0.15
 
 /** A packet describes air at the nose. The slope is a local direction, not a remembered source position. */
 interface LocalOdor { strength: number; dx: number; dy: number }
@@ -117,7 +120,16 @@ export function scentResponse(world: World, animal: Animal, field: ScentField): 
   const risk = wolfOdorAt(field, animal)
   const retreat = risk.dx || risk.dy ? Math.atan2(-risk.dy, -risk.dx) : Math.atan2(field.wind.y, field.wind.x)
   if (animal.species === 'deer') {
-    if (risk.strength <= odorThreshold) return
+    if (risk.strength <= odorThreshold) {
+      delete animal.scentWatch
+      return
+    }
+    const watch = animal.scentWatch
+    // A passing scent interrupts a meal briefly. A stronger whiff renews vigilance;
+    // a lingering trace with no visible predator leaves intervals for feeding.
+    if (!watch || risk.strength > watch.strength + noticeableRise || world.elapsedSeconds - watch.at >= reappraiseSeconds) {
+      animal.scentWatch = { at: world.elapsedSeconds, strength: risk.strength }
+    } else if (world.elapsedSeconds - watch.at >= vigilanceSeconds) return
     note(animal, 'A interrompu son broutage en sentant une odeur de loup.')
     return { heading: retreat, step: 1 }
   }
