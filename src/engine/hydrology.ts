@@ -1,5 +1,6 @@
+import { worldCaves } from './caves'
 import { isFlooded } from './disasterTerrain'
-import type { Position, Tile, WaterKind, World } from '../types/simulation'
+import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
 
 const offsets = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const
@@ -74,7 +75,7 @@ function growLake(world: World, courses: number[][], canonical: (index: number) 
 export function initializeHydrology(world: World): void {
   if (world.hydrologyVersion !== undefined) return
   world.hydrologyVersion = 1
-  const { width, height, tiles, seed } = world
+  const { tiles } = world
   const land: number[] = []
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i].freshwater) return
@@ -82,6 +83,34 @@ export function initializeHydrology(world: World): void {
   }
   if (land.length < 64) return
 
+  carveCourses(world, land, 2, 9, true)
+}
+
+/** Called only when generating new terrain. A small islet needs a continuous streambed
+ * with at least four downhill steps to a coastal cell to support an inland source. */
+export function initializeIsletStreams(world: World): void {
+  const { tiles, width } = world
+  const caves = worldCaves(world)
+  const islands = new Map<IslandId, number[]>()
+  const wet = new Set<IslandId>()
+  for (let cell = 0; cell < tiles.length; cell++) {
+    const tile = tiles[cell], island = tile.island
+    if (!island || island === 'main' || ocean(tile)) continue
+    if (tile.freshwater) wet.add(island)
+    const x = cell % width + 0.5, y = Math.floor(cell / width) + 0.5
+    if (caves.some(cave => cave.id === island && (x - cave.x) ** 2 + (y - cave.y) ** 2 <= cave.radius ** 2)) continue
+    const land = islands.get(island)
+    if (land) land.push(cell)
+    else islands.set(island, [cell])
+  }
+  for (const [island, land] of islands) {
+    if (!wet.has(island)) carveCourses(world, land, 1, 5, false)
+  }
+  indexes.delete(world)
+}
+
+function carveCourses(world: World, land: number[], count: number, minRun: number, lake: boolean): void {
+  const { width, height, tiles, seed } = world
   // Canonical axes give a portrait world the identical transposed watershed.
   const portrait = width < height
   const canonical = (cell: number) => portrait ? (cell % width) * height + Math.floor(cell / width) : cell
@@ -110,11 +139,11 @@ export function initializeHydrology(world: World): void {
   }
 
   const courses: number[][] = []
-  for (let n = 0; n < 2; n++) {
+  for (let n = 0; n < count; n++) {
     let spring = -1, best = -Infinity
     const first = courses[0]?.[0]
     for (const cell of land) {
-      if (run[cell] < 9 || tiles[cell].freshwater) continue
+      if (run[cell] < minRun || tiles[cell].freshwater) continue
       const separation = first === undefined ? 0
         : Math.hypot(cell % width - first % width, Math.floor(cell / width) - Math.floor(first / width))
       if (first !== undefined && separation < 12) continue
@@ -130,7 +159,7 @@ export function initializeHydrology(world: World): void {
     }
     courses.push(course)
   }
-  growLake(world, courses, canonical)
+  if (lake) growLake(world, courses, canonical)
 }
 
 export function addSpring(world: World, point: Position): boolean {

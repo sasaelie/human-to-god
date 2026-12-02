@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { CalendarDays, ChartNoAxesCombined, Dna, GitBranch, Hourglass, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
-import type { WorldStats } from '../types/simulation'
+import type { IslandResourceStats, WorldStats } from '../types/simulation'
 import { practicalKinds } from '../engine/teaching'
 import { formatAgeYears, formatWorldYear } from '../engine/time'
 import { CloseObservation, describeTopic, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
@@ -8,6 +8,40 @@ import { CloseObservation, describeTopic, knowledgeTopics, ObservationDialog, to
 interface StatsProps {
   stats: WorldStats
   onClose(): void
+}
+
+function IslandResources({ rows }: { rows: IslandResourceStats[] }) {
+  const [selectedId, setSelectedId] = useState('main')
+  const selected = rows.find(row => row.id === selectedId) ?? rows[0]
+  if (!selected) return null
+  return (
+    <section className="obs-island-resources">
+      <div className="obs-resource-heading">
+        <h3>Ressources par île</h3>
+        <select aria-label="Île observée" value={selected.id} onChange={event => setSelectedId(event.currentTarget.value)}>
+          {rows.map(island => <option key={island.id} value={island.id}>{island.name}</option>)}
+        </select>
+      </div>
+      <dl className="obs-resource-water"><dt>Sources d’eau douce</dt><dd className="obs-number">{selected.springs}</dd></dl>
+      <div className="obs-resource-groups">
+        <div>
+          <h4>Baies mûres · portions</h4>
+          <dl className="obs-holders">
+            <div><dt>Ambrées, comestibles</dt><dd className="obs-number">{selected.safeBerries}</dd></div>
+            <div><dt>Pourpres, toxiques</dt><dd className="obs-number">{selected.toxicBerries}</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h4>Objets libres au sol</h4>
+          <dl className="obs-holders">
+            <div><dt>Branches entières, éteintes</dt><dd className="obs-number">{selected.branches}</dd></div>
+            <div><dt>Fibres</dt><dd className="obs-number">{selected.fibres}</dd></div>
+            <div><dt>Pierres à feu</dt><dd className="obs-number">{selected.fireStones}</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 export function IslandStatsModal({ stats, onClose }: StatsProps) {
@@ -27,11 +61,11 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
       <header className="obs-head">
         <span className="obs-seal"><ChartNoAxesCombined aria-hidden="true" /></span>
         <div className="obs-head-copy"><p className="obs-eyebrow">Observatoire</p>
-          <h2 id={title}>Statistiques de l’île</h2>
+          <h2 id={title}>Statistiques de l’archipel</h2>
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <div className="obs-scroll obs-stats-body" tabIndex={0} aria-label="Données de l’île">
+      <div className="obs-scroll obs-stats-body" tabIndex={0} aria-label="Données de l’archipel">
         <dl className="obs-census">
           <div><dt><UsersRound size={16} aria-hidden="true" />Population humaine</dt><dd>{stats.population}</dd></div>
           <div><dt><GitBranch size={16} aria-hidden="true" />Génération maximale</dt><dd>{stats.maxGeneration}</dd></div>
@@ -45,6 +79,7 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
             <div key={name}><dt><Icon size={15} aria-hidden="true" />{name}</dt><dd>{count}</dd></div>
           ))}
         </dl>
+        <IslandResources rows={stats.islandResources} />
         <div className="obs-stats-columns">
           <section>
             <h3><Dna size={17} aria-hidden="true" />ADN moyen</h3>

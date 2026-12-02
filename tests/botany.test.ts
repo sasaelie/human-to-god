@@ -1,6 +1,11 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { harvestBerry, plantGrowth, plantStage, SHRUB_STRESS_SECONDS, updateResources } from '../src/engine/systems/resourceSystem'
+import { canHarvestBerry, harvestBerry, plantGrowth, plantStage, SHRUB_STRESS_SECONDS, updateResources } from '../src/engine/systems/resourceSystem'
+import { perceive, applyDecision } from '../src/engine/systems/interactionSystem'
+import { PerceptionIndex } from '../src/engine/systems/perceptionIndex'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { addSpring } from '../src/engine/hydrology'
+import { markBurned } from '../src/engine/burnScars'
 import { createFounder } from '../src/engine/mapGenerator'
 import type { BerryKind, Resource, Tile, World } from '../src/types/simulation'
 
@@ -141,4 +146,43 @@ test('un habitat saturé reçoit encore du pollen sans accueillir de nouvelles g
   assert.equal(world.resources.length, 2)
   assert.equal(world.resources[0].pollination?.partnerId, world.resources[1].id)
   assert.ok(world.journal?.some(entry => entry.message.includes('reçoit le pollen')))
+})
+
+test('percevoir et cueillir exigent la même portion mûre, émergée et intacte', () => {
+  for (const [kind, biome] of [['berry_safe', 'sand'], ['berry_toxic', 'rock']] as const) {
+    const world = patch()
+    const bush = shrub(world, kind, 6, 8)
+    const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
+    world.tiles[cell].biome = biome
+    const human = createFounder('human-1', 'Ayla', { x: bush.x - 1, y: bush.y }, () => 0.5)
+    world.humans.push(human)
+    const index = new PerceptionIndex(world)
+    const offered = () => perceive(world, human, undefined, index).nearby.some(entity => entity.id === bush.id)
+    assert.ok(canHarvestBerry(world, bush) && offered())
+
+    // The intent was formed on dry land. Its resolution must recheck the current front.
+    world.tsunamis = [{ x: bush.x, y: bush.y, charge: 1, startedAt: 0, step: 1, front: [cell], visited: [cell] }]
+    assert.equal(canHarvestBerry(world, bush), false)
+    assert.equal(offered(), false)
+    const brain = new LocalLearningBrain()
+    applyDecision(world, human, { type: 'interact', targetId: bush.id }, brain, () => 0.5)
+    assert.equal(human.knowledge[kind].confidence, 0)
+    assert.equal(harvestBerry(world, human, bush.id), undefined)
+    assert.equal(bush.regrowthRemaining, 0)
+
+    world.tsunamis = []
+    assert.ok(canHarvestBerry(world, bush) && offered())
+    assert.equal(harvestBerry(world, human, bush.id), kind)
+    assert.equal(offered(), false)
+    assert.equal(harvestBerry(world, human, bush.id), undefined)
+
+    bush.regrowthRemaining = 0
+    assert.ok(addSpring(world, bush))
+    assert.equal(offered(), false)
+    assert.equal(harvestBerry(world, human, bush.id), undefined)
+  }
+  const world = patch()
+  const bush = shrub(world, 'berry_safe', 4, 4)
+  markBurned(world, 4 * world.width + 4)
+  assert.equal(canHarvestBerry(world, bush), false)
 })

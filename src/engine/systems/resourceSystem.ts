@@ -1,6 +1,7 @@
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth, type Climate } from '../climate'
 import { RESOURCES } from '../constants'
+import { isFlooded } from '../disasterTerrain'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
 import { isBurned } from '../burnScars'
@@ -26,6 +27,13 @@ export function plantStage(plant: Resource, elapsed: number): 'seed' | 'sapling'
   if (plant.germinatesAt !== undefined && elapsed + 1e-8 < plant.germinatesAt) return 'seed'
   if (plantGrowth(plant, elapsed + 1e-8) < 1) return 'sapling'
   return plant.regrowthRemaining === 0 ? 'ripe' : 'regrowing'
+}
+
+/** A ripe portion is accessible only while its shrub stands on dry, unburned land. */
+export function canHarvestBerry(world: World, bush: Resource): boolean {
+  if (plantStage(bush, world.elapsedSeconds) !== 'ripe') return false
+  const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
+  return isDryIslandTile(world.tiles[cell]) && !isBurned(world, cell) && !isFlooded(world, cell)
 }
 
 const seedOffsets = [[3, 0], [3, 2], [1, 3], [-2, 3], [-3, 1], [-3, -2], [0, -3], [2, -3]] as const
@@ -213,7 +221,7 @@ function signalHarvest(world: World, harvested: Resource): void {
 /** Remove one ripe portion, whether it will be eaten here or carried away. */
 export function harvestBerry(world: World, human: Human, resourceId: string): BerryKind | undefined {
   const plant = world.resources.find(candidate => candidate.id === resourceId)
-  if (human.health <= 0 || !plant || plantStage(plant, world.elapsedSeconds) !== 'ripe') return
+  if (human.health <= 0 || !plant || !canHarvestBerry(world, plant)) return
   if (Math.hypot(human.x - plant.x, human.y - plant.y) > RESOURCES.eatRadius ||
       traversableFraction(world, human, plant) < 1) return
   plant.regrowthRemaining = RESOURCES.regrowthSeconds

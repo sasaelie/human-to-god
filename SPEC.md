@@ -59,9 +59,17 @@ Dans une grotte, un feu ou une branche allumée alimente la fumée. À ventilati
 
 Les déplacements des animaux impriment la neige et la boue. Un passage ultérieur peut recouvrir un pas. Les précipitations, les inondations et la fonte peuvent effacer les traces. Un habitant qui suit la direction d’une empreinte peut ensuite voir une proie ou perdre sa piste. Il retient les résultats selon la forme et l’état de la marque. La position actuelle de l’animal reste à découvrir.
 
+## Ressources des îles
+
+À la création du monde, un îlot qui offre assez de terre herbeuse ou boisée peut porter deux buissons de la même espèce, à portée de pollen. La variété peut être comestible ou toxique. La graine du monde détermine les premiers individus. Ensuite, les habitants doivent découvrir leurs propriétés et la pollinisation produit les générations suivantes. Reprendre une partie conserve les stocks présents, y compris les pénuries.
+
+Une branche tombée retire du bois à son arbre d’origine. Au passage de la saison, le vent peut en faire tomber une autre. Les fibres peuvent apparaître sur un sol assez humide et chaud. Le moteur évalue les emplacements et les stocks sur chaque île. Un tas de branches sur l’île principale laisse les arbres des îlots suivre leur propre cycle.
+
+Dans l’Observatoire, le choix d’une île montre ses sources d’eau douce disponibles, ses portions de baies mûres par variété, ses branches, ses fibres et ses pierres à feu au sol. Un objet porté sort du stock au sol. Ces chiffres sont accessibles au joueur en Mode Dieu. Les habitants découvrent les ressources à l’endroit où ils se trouvent.
+
 ## Eaux intérieures et saisons
 
-À la création de l’archipel, le relief de l’île principale détermine les eaux intérieures. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Les anciennes parties reçoivent ces eaux à la reprise et conservent leurs habitants et leurs acquis.
+Dans une nouvelle partie, le relief détermine l’emplacement des eaux intérieures sur l’île principale et des petits cours d’eau sur les îlots qui possèdent une pente continue jusqu’à la mer. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Une partie existante conserve le terrain et les cours d’eau qu’elle avait déjà enregistrés.
 
 Le printemps, l’été, l’automne et l’hiver suivent l’horloge de l’île. Température et humidité déterminent le temps clair, la pluie ou la neige. Une année correspond à une année de vieillissement humain. La pause fige le climat. L’accélération suit le même calendrier ; aucune année ne passe lorsque l’application est fermée ou masquée.
 
@@ -262,7 +270,7 @@ L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture a
 | Domaine | Ce qui se passe dans le jeu | Limites observables |
 | --- | --- | --- |
 | Terres et pouvoirs | Les placements terrestres fonctionnent sur les trois îles. Foudre, astéroïdes et tsunamis agissent sur leur lieu et leur environnement. Les apparitions peuvent indiquer un lieu ou inspirer de la peur. | Un départ de feu demande du combustible. Les catastrophes et réactions sont simplifiées ; elles ne donnent pas automatiquement une croyance aux habitants. |
-| Eau et déplacements | Le relief de l’île principale détermine les eaux douces initiales. L’eau douce et l’eau salée ont des effets différents sur la soif. Une rivière ou un haut-fond se traverse à pied. | La source ajoutée par le joueur occupe une case. La pluie et les sources ajoutées en cours de partie ne creusent pas de rivière ni de lac. Le lac et l’océan profond bloquent les déplacements. La nage, la noyade, la pirogue et la pêche restent absentes. |
+| Eau et déplacements | Le relief des trois îles détermine leurs eaux douces initiales. L’eau douce et l’eau salée ont des effets différents sur la soif. Une rivière ou un haut-fond se traverse à pied. | La source ajoutée par le joueur occupe une case. La pluie et les sources ajoutées en cours de partie ne creusent pas de rivière ni de lac. Le lac et l’océan profond bloquent les déplacements. La nage, la noyade, la pirogue et la pêche restent absentes. |
 | Climat | L’accumulation et la fonte de neige, le séchage du sol et le couvert influencent les ressources et le ressenti individuel. Les habitants peuvent revenir aux lieux où leur inconfort s’est atténué. | Les variations régionales de neige et d’humidité utilisent six groupes de terrain. Le ruissellement naturel entre versants et les crues de rivière demandent un autre modèle hydrologique. |
 | Faune et filiation | Humains, lapins, cerfs, loups, bouquetins, castors et renards ont des petits. Les deux espèces de buissons et les trois espèces d’arbres produisent des graines ou des pousses. Les fiches relient parents et descendants identifiés. | Une naissance animale dépend des deux parents, du calme, de l’espace et de la nourriture. Le journal garde 120 événements. Une ancienne partie peut ne pas avoir enregistré certains ancêtres. |
 | Mort et décomposition | Les humains et animaux morts restent au sol. Le froid ralentit la décomposition. Les animaux fournissent jusqu’à une peau, puis laissent un squelette durable. | Les os humains finissent par disparaître. Une peau prélevée ne repousse pas. |

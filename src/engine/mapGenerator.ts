@@ -14,7 +14,7 @@ import { initializeNativePines } from './forest'
 import { initializeMaterials } from './materials'
 import { emptyKnowledge } from './systems/physiologySystem'
 import { HYDRATION, PHYSIOLOGY } from './constants'
-import { initializeHydrology } from './hydrology'
+import { initializeHydrology, initializeIsletStreams } from './hydrology'
 import { emptyWaterKnowledge } from './brain/waterKnowledge'
 import { inAnimalHabitat } from './fauna'
 import { isPredatorSpecies } from '../types/simulation'
@@ -229,6 +229,7 @@ export function generateWorld(
     nextResourceId: resources.length + 1, randomState: generator.state,
   }
   initializeHydrology(world)
+  initializeIsletStreams(world)
   // Extend the historical founder groups after generating terrain, water and resources. A
   // separate stream keeps old map coordinates and the simulation's initial RNG unchanged.
   const herds = new SeededRandom(worldSeed ^ 0x7d348ec1)
@@ -280,7 +281,7 @@ export function generateWorld(
   }
   world.nextAnimalId = animals.length + 1
   initializeNativePines(world)
-  initializeMaterials(world)
+  initializeMaterials(world, true)
   initializeChemistry(world)
   initializeIslandPlants(world, layout)
   return world

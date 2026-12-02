@@ -26,7 +26,7 @@ import { observeMaterialTrial, samePractice, storePractice } from '../brain/mate
 import { hideWithinReach, visibleHide } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
 import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire } from '../cooking'
-import { consumeBerry } from './resourceSystem'
+import { canHarvestBerry, consumeBerry } from './resourceSystem'
 import { animalNames } from '../family'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
@@ -49,13 +49,13 @@ function drinkSiteId(site: DrinkSite): string {
 interface Observation { distance: number; order: number; percept: PerceivedEntity }
 
 function observe(world: World, human: Human, target: LocalEntity, order = 0, index?: PerceptionIndex): Observation | undefined {
-  if (target.id === human.id || ('health' in target && (target.health ?? 100) <= 0) ||
-      ('regrowthRemaining' in target && target.regrowthRemaining > 0)) return
+  if (target.id === human.id || ('health' in target && (target.health ?? 100) <= 0)) return
   const dx = target.x - human.x
   const dy = target.y - human.y
   if (Math.abs(dx) > SIGHT_RADIUS || Math.abs(dy) > SIGHT_RADIUS) return
   const distance = Math.hypot(dx, dy)
-  if (distance > SIGHT_RADIUS || (!index?.clearBetween(human, target) && traversableFraction(world, human, target) < 1)) return
+  if (distance > SIGHT_RADIUS || ('regrowthRemaining' in target && !canHarvestBerry(world, target))) return
+  if (!index?.clearBetween(human, target) && traversableFraction(world, human, target) < 1) return
   let inReach: boolean
   if (target.kind === 'prey' || target.kind === 'predator') {
     // Land animals can only make physical contact across dry land on their island.

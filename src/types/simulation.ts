@@ -425,7 +425,19 @@ export interface World {
   elapsedSeconds: number
 }
 
+export interface IslandResourceStats {
+  id: IslandId
+  name: string
+  springs: number
+  safeBerries: number
+  toxicBerries: number
+  branches: number
+  fibres: number
+  fireStones: number
+}
+
 export interface WorldStats {
+  islandResources: IslandResourceStats[]
   ageYears: number
   population: number
   prey: number

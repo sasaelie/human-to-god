@@ -30,6 +30,7 @@ import { practicalKinds, readTeachingKnowledge } from './teaching'
 import { updatePhysiology } from './systems/physiologySystem'
 import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
+import { islandResources } from './islandResources'
 import { updateWildlife } from './systems/wildlifeSystem'
 import { calendarSeconds, worldAgeYears } from './time'
 
@@ -184,7 +185,8 @@ export class SimulationEngine {
 
   /** Summarize the living population on request; this keeps aggregation out of the tick. */
   getStats(): WorldStats {
-    const { humans, animals, resources, maxGeneration } = this.world
+    const { humans, animals, maxGeneration } = this.world
+    const stocks = islandResources(this.world)
     const totals: DNA = { speed: 0, curiosity: 0, caution: 0, strength: 0, sociability: 0 }
     const knowledgeHolders = { berry_safe: 0, berry_toxic: 0, prey: 0, predator: 0, human: 0 }
     const waterHolders = { fresh_water: 0, salt_water: 0 }
@@ -210,10 +212,11 @@ export class SimulationEngine {
     const prey = animals.filter(animal => animal.kind === 'prey').length
     return {
       ageYears: worldAgeYears(this.world.elapsedSeconds),
+      islandResources: stocks,
       population,
       prey,
       predators: animals.length - prey,
-      ripePlants: resources.filter(plant => plant.regrowthRemaining <= 0).length,
+      ripePlants: stocks.reduce((total, island) => total + island.safeBerries + island.toxicBerries, 0),
       maxGeneration,
       meanDNA: population ? totals : null,
       knowledgeHolders,

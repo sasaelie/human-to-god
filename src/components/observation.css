@@ -225,6 +225,14 @@
 .obs-ecology > div { display: flex; align-items: center; gap: 7px; }
 .obs-ecology dt svg { color: #a9bcb3; }
 .obs-ecology dd { font: .79rem/1.4 var(--mono); }
+.obs-island-resources { border-top: 1px solid var(--obs-edge); padding: 14px 0; }
+.obs-resource-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.obs-resource-heading h3 { margin: 0; font: 600 1.38rem/1.15 var(--display); color: #f5edda; }
+.obs-resource-heading select { max-width: 100%; min-height: 44px; padding: 0 8px; color-scheme: dark; background: #192c34; color: #f5edda; border: 1px solid var(--obs-edge); border-radius: 6px; font: inherit; }
+.obs-resource-water { margin: 8px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .82rem; }
+.obs-resource-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px 25px; }
+.obs-resource-groups h4 { margin: 4px 0; color: var(--obs-muted); font: 600 .77rem/1.4 Inter, sans-serif; }
+.obs-resource-groups .obs-holders > div { min-height: 27px; }
 .obs-stats-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
 .obs-stats-columns section { min-width: 0; }
 .obs-stats-columns h3 { margin: 0 0 6px; padding-top: 14px; border-top: 1px solid var(--obs-edge); display: flex; align-items: center; gap: 8px; }

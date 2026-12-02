@@ -119,7 +119,7 @@ export function initializeFireStones(world: World): void {
 }
 
 /** Reconstruct one initial stock for each island without consuming an ecological random draw. */
-export function initializeMaterials(world: World): void {
+export function initializeMaterials(world: World, surveyIsletStreams = false): void {
   if (world.objects !== undefined && !world.materialStockPending) return
   // Rebuilding the initial stock also restores the mineral properties of its stones.
   delete world.fireStonesSeeded
@@ -140,13 +140,22 @@ export function initializeMaterials(world: World): void {
   }
   for (let i = 0; i < world.tiles.length; i++) {
     const tile = world.tiles[i]
-    if (!tile.island || tile.freshwater || isBurned(world, i)) continue
+    if (!tile.island || isBurned(world, i)) continue
+    if (tile.freshwater) {
+      // Count this survey site to keep the seeded stock on the main island stable.
+      if (surveyIsletStreams && tile.island !== 'main') random()
+      continue
+    }
     const point = { x: i % world.width + 0.5, y: Math.floor(i / world.width) + 0.5 }
     if (tile.biome === 'rock' || tile.biome === 'sand') sample(tile.island, 'stone', point, `terrain-${i}`)
     if (tile.biome === 'grass' || tile.biome === 'forest') sample(tile.island, 'fiber', point, `terrain-${i}`)
   }
   for (const tree of forestTrees(world)) {
-    if (!hasMatureCrown(world, tree)) continue
+    if (!hasMatureCrown(world, tree)) {
+      const root = world.tiles[Math.floor(tree.y) * world.width + Math.floor(tree.x)]
+      if (surveyIsletStreams && root?.island && root.island !== 'main' && root.freshwater && tree.origin === 'wild') random()
+      continue
+    }
     const island = world.tiles[Math.floor(tree.y) * world.width + Math.floor(tree.x)].island
     if (island) sample(island, 'branch', tree, tree.id)
   }
