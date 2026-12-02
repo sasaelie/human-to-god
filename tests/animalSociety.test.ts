@@ -159,17 +159,20 @@ test('les groupes fondateurs restent sur leur île dans les deux orientations et
   // Use the same local brain across four ordinary islands; hunting and habitat vary with the seed.
   const outcomes = [38, 46, 54, 62].map(seed => generationsAfter450Seconds(seed, new LocalLearningBrain()))
   assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les quatre mondes')
-  assert.ok(outcomes.some(generations => generations.every(n => n >= 3)), 'les trois espèces ont des petits-enfants dans le même monde')
 })
 
-test('des loups, cerfs et lapins ont des petits-enfants dans un monde habité par des humains neuronaux', () => {
-  // Hunting decisions change the path of a whole ecosystem. Sample ordinary worlds
-  // without intervening; the three species must thrive together in the same one.
-  for (let seed = 1; seed <= 16; seed++) {
-    if (generationsAfter450Seconds(seed).every(n => n >= 3)) return
-  }
-  assert.fail('aucun des seize mondes n’a vu les trois lignées atteindre la troisième génération')
-})
+for (const brain of ['local', 'neuronal'] as const) {
+  test(`les trois espèces ont des petits-enfants dans le même monde procédural avec un cerveau humain ${brain}`, () => {
+    // The four historical founder worlds test reproduction and orientation. Hunting, dispersal
+    // and survival can put grandchildren of different species on different islands. Require actual
+    // simultaneous success on an independently numbered sample for each human decision model.
+    for (let seed = 1; seed <= 16; seed++) {
+      const generations = generationsAfter450Seconds(seed, brain === 'local' ? new LocalLearningBrain() : undefined)
+      if (generations.every(n => n >= 3)) return
+    }
+    assert.fail(`aucun des seize mondes n’a vu les trois lignées atteindre la troisième génération (cerveau ${brain})`)
+  })
+}
 
 for (const species of ['rabbit', 'deer'] as const) {
   test(`un ${speciesNames[species]} averti fuit une menace hors de sa vue sans alerter une autre espèce`, () => {

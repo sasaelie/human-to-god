@@ -2,7 +2,7 @@ import type { Human, Position, World } from '../types/simulation'
 import { dangerPressure, minimumDangerPressure } from './brain/perceivedDanger'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
 import { frightLevel } from './apparitionExperience'
-import { canEnterCave, caveAt, caveOccupancy, shelteredCave } from './caves'
+import { canEnterCave, caveAt, hasRoomForNewborn, shelteredCave } from './caves'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from './constants'
 import { cellAt, isFlooded } from './disasterTerrain'
 import { biologicalAge } from './humanLife'
@@ -130,6 +130,5 @@ export function canHaveChildHere(world: World, first: Human, second: Human, at: 
   if (distance > PHYSIOLOGY.reproductionRadius || !possibleApproach(world, first, second, distance) ||
       !canSeeAcrossRelief(world, first, second) || !canSeeAcrossRelief(world, second, first) ||
       !safeLocation(world, first) || !safeLocation(world, second) || noticesDanger(world, first, at) || noticesDanger(world, second, at)) return false
-  const nursery = caveAt(world, first.x, first.y)
-  return !nursery || caveOccupancy(world, nursery) < nursery.capacity
+  return hasRoomForNewborn(world, first)
 }

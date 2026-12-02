@@ -161,7 +161,9 @@ test('naissance et mort de vieillesse animales datent du terme du pas qui fait p
     ...initial, id, age: i === 2 ? 6 - 0.001 : 1, x: initial.x, y: initial.y, breedingReserve: 1, reproductionCooldown: 0,
   }))
   world.elapsedSeconds = 49.95
+  const elder = world.animals[2]
   updateWildlife(world, TICK_SECONDS, () => 0.5)
+  assert.equal(elder.health, 0)
   const death = world.familyArchive?.find(entry => entry.id === 'animal-3')?.death
   assert.equal(death?.cause, 'de vieillesse')
   const birth = world.journal?.find(entry => entry.newbornId)

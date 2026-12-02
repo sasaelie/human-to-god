@@ -108,6 +108,8 @@ test('le même indice peut être suivi ou ignoré par le cerveau et la confiance
     transmitCulture(world, () => 0)
     assert.equal(witness.apparitionMemory, undefined, 'un témoignage ne fabrique pas une expérience personnelle')
     assert.equal(witness.belief, undefined)
+    // Iris has left before the second sign. The observer now weighs the guide without a competing invitation.
+    world.humans = [human]
     const other = { ...sign, id: 'apparition-2', x: human.x, y: human.y, destination: { x: human.x + 3, y: human.y } }
     world.apparitions = [other]
     apparitionPerception(world, human, true)

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
-import { generateWorld } from '../src/engine/mapGenerator'
+import { createFounder, generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { TICK_SECONDS, RESOURCES } from '../src/engine/constants'
 import { consumeBerry } from '../src/engine/systems/resourceSystem'
@@ -50,4 +50,11 @@ test('dix secondes simulées donnent le même monde à ×1 et ×10, même après
     frames.advance(1 / 60)
   }
   assert.deepEqual(frames.world, once.world)
+})
+
+test('utiliser un animal comme position de départ conserve l’identité propre du nouvel humain', () => {
+  const spot = { id: 'animal-8', kind: 'prey', species: 'deer', x: 4.5, y: 1.5 }
+  const human = createFounder('human-2', 'Naïa', spot, () => 0.5)
+  assert.deepEqual([human.id, human.kind, human.x, human.y], ['human-2', 'human', 4.5, 1.5])
+  assert.equal('species' in human, false)
 })

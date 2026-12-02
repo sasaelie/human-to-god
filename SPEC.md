@@ -12,6 +12,18 @@ Toute décision d’un humain passe par l’interface `AgentBrain`. Le cerveau r
 
 **Principe de conception durable.** Si une évolution dicte une solution de survie, en signaler l’impact et proposer une loi ou une expérience dont l’humain peut tirer ses propres conclusions. Par exemple, le feuillage atténue le vent et la pluie. Un humain qui s’y repose peut apprendre de l’énergie effectivement récupérée et garder la possibilité d’essayer un autre lieu.
 
+### Chemins de vérification du moteur
+
+| Question | Où vérifier la condition et son effet |
+|---|---|
+| Un corps traverse des flammes ignorées. Perd-il de la vie ? | `fireSystem.ts` détermine quelles flammes brûlent encore. `flameContact.ts` mesure la partie du trajet exposée et `bodyHealth.ts` renvoie les points effectivement perdus. |
+| Un animal mange. Quelle réserve diminue ? | `forage.ts` débite le pâturage et `cooking.ts` débite la portion de viande. `animalSociety.ts` répartit l’énergie reçue entre la faim et les réserves. `organicDecay.ts` fait vieillir la chair. |
+| Un humain voit une ressource ou un danger. Que sait-il faire ? | `sight.ts` évalue la visibilité. `interactionSystem.ts` vérifie la portée et l’accès au moment du geste. `LocalLearningBrain.ts` tient compte des effets qu’il connaît et des besoins qu’il ressent. |
+| Un humain choisit-il de rencontrer un partenaire ? | `humanCourtship.ts` vérifie les invitations des deux individus. `SimulationEngine.ts` résout les naissances après les blessures et décès du pas de simulation. |
+| Où retrouver la cause d’un décès ? | `remains.ts` enregistre l’individu, sa cause connue et sa dépouille. Le filtre **Décès** du journal consulte ces archives. |
+
+Les humains et les animaux partagent le calcul des blessures. La soif et la charge thermique corporelle sont actuellement simulées pour les humains. Certaines espèces animales recherchent un abri par grand froid. La faune dispose d’un métabolisme alimentaire, de réactions à la fumée et de blessures au contact du feu.
+
 ## Monde de la V1
 
 La carte procédurale comporte une île principale centrale et deux îlots proches. Les six terrains sont l’eau profonde, l’eau peu profonde, le sable, l’herbe de plaine, la forêt et les rochers. L’eau profonde est infranchissable en V1 et sépare les îlots de l’île principale.
@@ -91,9 +103,9 @@ Les vitesses de fonte et de séchage ainsi que l’indice thermique sont réglé
 
 La faune réagit à son environnement par espèce. Lapins, cerfs, bouquetins et castors broutent et fuient les menaces proches. Le bouquetin privilégie les pentes et le castor les berges d’eau douce ; le castor ne nage pas et ne construit pas encore de barrage. Lorsqu’un individu repère un humain ou un loup, il peut alerter ses congénères à portée qui fuient le lieu signalé. Les loups patrouillent, poursuivent une cible et mordent à portée. Un loup peut appeler les loups proches vers la dernière position d’une cible qu’il a vue. Ces signaux temporaires circulent au sein d’une espèce, sur une même terre accessible. L’apprentissage individuel et la transmission culturelle concernent les humains.
 
-La faim du loup va de 0 à 100. À partir de 55, il peut poursuivre une cible et répondre à l’appel d’un congénère. Un lapin capturé retire 35 points, un cerf ou une prise humaine mortelle en retire 75. Une morsure qui blesse sans tuer laisse le loup sur sa faim. Une fois rassasié, il reprend sa patrouille. La rubrique **Alimentation** de sa fiche indique sa faim et précise s’il cherche une proie.
+La faim du loup va de 0 à 100. À partir de 55, il peut poursuivre une cible et répondre à l’appel d’un congénère. Un lapin capturé retire 35 points, un cerf ou une prise humaine mortelle en retire 75. Une morsure qui blesse sans tuer laisse le loup sur sa faim. Une fois rassasié, il reprend sa patrouille. Une réserve de reproduction insuffisante peut aussi motiver la recherche de gibier avec un appétit plus faible. La fiche de l’animal affiche séparément sa faim et sa réserve.
 
-Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils sont proches et au calme, avec assez de réserves et d’habitat sur leur île. Pendant un déplacement calme, un adulte disponible peut se diriger vers un partenaire compatible à portée de ses signaux sur la même terre. Les herbivores reconstituent leurs réserves en broutant et les loups en capturant des proies. La reproduction tient compte du lien de parenté, du délai depuis la dernière naissance et, pour les loups, du nombre de proies. Les jeunes loups suivent leurs parents avant de chasser.
+Deux adultes de la même espèce peuvent avoir un petit lorsqu’ils sont proches et au calme, avec assez de réserves et d’habitat sur leur île. Pendant un déplacement calme, un adulte disponible peut se diriger vers un partenaire compatible à portée de ses signaux sur la même terre. Les herbivores reconstituent leurs réserves en broutant et les loups en capturant des proies. La reproduction tient compte du lien de parenté, du délai depuis la dernière naissance et, pour les loups, du nombre de proies. Un jeune carnivore peut suivre son parent et être nourri à son contact. La quantité reçue par le jeune est débitée du parent. Les loups et renards peuvent aussi consommer une portion de chair accessible.
 
 Le **Journal de l’île → Naissances** signale les petits. **Voir la fiche du petit** permet de vérifier ses deux parents. La rubrique **Reproduction** d’un animal vivant indique ses réserves, la capacité de son île et les obstacles à une nouvelle naissance au moment de l’inspection.
 
@@ -105,7 +117,7 @@ La foudre peut enflammer les arbres et les herbes. Le feu consomme le combustibl
 
 ### Références et approximations écologiques
 
-Le choix des habitats s’appuie notamment sur les descriptions du [Parc national de la Vanoise pour le bouquetin](https://vanoise-parcnational.fr/explorer-comprendre/la-faune/les-mammiferes/bouquetin-des-alpes), de la [Forestry Commission pour le castor](https://forestrycommission.blog.gov.uk/2022/06/07/how-beavers-and-trees-can-support-our-waterways/) et du [Woodland Trust pour l’aulne](https://www.woodlandtrust.org.uk/trees-woods-and-wildlife/british-trees/a-z-of-british-trees/alder/). Le fourrage local utilise une réserve relative, pas une masse de plante mesurée. La croissance des arbres, leur stock accessible, les besoins animaux et les périodes de reproduction restent des modèles de jeu simplifiés. Le castor ne nage pas et ne coupe pas d’arbre ; le renard chasse seulement les lapins dans le jeu, bien que son alimentation réelle soit plus variée.
+Le choix des habitats s’appuie notamment sur les descriptions du [Parc national de la Vanoise pour le bouquetin](https://vanoise-parcnational.fr/explorer-comprendre/la-faune/les-mammiferes/bouquetin-des-alpes), de la [Forestry Commission pour le castor](https://forestrycommission.blog.gov.uk/2022/06/07/how-beavers-and-trees-can-support-our-waterways/) et du [Woodland Trust pour l’aulne](https://www.woodlandtrust.org.uk/trees-woods-and-wildlife/british-trees/a-z-of-british-trees/alder/). Le fourrage local utilise une réserve relative, pas une masse de plante mesurée. La croissance des arbres, leur stock accessible, les besoins animaux et les périodes de reproduction restent des modèles de jeu simplifiés. Le castor ne nage pas et ne coupe pas d’arbre ; le renard chasse le lapin et peut manger de la chair déjà disponible dans le jeu, bien que son alimentation réelle soit plus variée.
 
 ### Interventions divines et conséquences
 
@@ -135,7 +147,7 @@ Les jauges de faim, de soif, d’énergie et de santé vont de 0 à 100. La faim
 | `strength` | Efficacité de la chasse et survie aux attaques. |
 | `sociability` | Probabilité de partager ses connaissances lors d’une rencontre. |
 
-Chaque trait est compris entre 0,1 et 1,0 inclus. Deux humains adultes proches peuvent se reproduire si chacun a une santé supérieure à 65, une faim inférieure à 40, une énergie supérieure à 50 et a terminé son délai de récupération. L’enfant reçoit pour chaque trait la moyenne parentale, modifiée d’une mutation aléatoire de −0,08 à +0,08 et bornée dans l’intervalle autorisé. Ses connaissances et sa mémoire spatiale sont vierges.
+Chaque trait est compris entre 0,1 et 1,0 inclus. Deux adultes doivent chacun choisir de se rapprocher de l’autre. Ils doivent pouvoir se rejoindre, rester en état de le faire après les blessures du pas de simulation et disposer d’une place pour le nouveau-né. Enfants et parents, frères et sœurs et demi-frères et demi-sœurs sont incompatibles. Les seuils de chaque adulte sont une santé supérieure à 65, une faim et une soif inférieures à 40, une énergie supérieure à 50 et un délai de récupération terminé. Une invitation apparaît dans la pensée et le journal. Ce modèle condense la reproduction en une rencontre, sans gestation. L’enfant reçoit pour chaque trait la moyenne parentale, modifiée d’une mutation aléatoire de −0,08 à +0,08 et bornée dans l’intervalle autorisé. Ses connaissances et sa mémoire spatiale sont vierges.
 
 ## Apprentissage et transmission
 

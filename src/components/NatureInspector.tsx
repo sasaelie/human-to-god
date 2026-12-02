@@ -7,7 +7,7 @@ import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSyst
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
 import { availableBones } from '../engine/materials'
-import { animalHunger, predatorSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
+import { animalHunger, predatorSeeksFood, predatorSeeksGame, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { mass } from './MaterialInspector'
 import { formatWorldYear, hasReachedAge, worldAgeYears } from '../engine/time'
 import { formatIndividualAge } from './formatIndividualAge'
@@ -40,7 +40,8 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
       <p>{fauna[animal.species].description}</p>
       {grazing && <p>Le stock de la case x {Math.floor(animal.x)}, y {Math.floor(animal.y)} diminue quand un herbivore y broute. La végétation repousse avec le temps.</p>}
       {animal.kind === 'predator' && <p>{!adult ? 'Le jeune suit ses parents.' : predatorSeeksFood(animal) ?
-        'Sa faim suffit à déclencher la chasse si une proie est à portée.' : 'Après son repas, il reprend sa patrouille.'}</p>}
+        'Sa faim peut le pousser à chercher un repas.' : predatorSeeksGame(animal) ?
+        'Il peut chercher de la nourriture pour reconstituer ses réserves.' : 'Il est assez rassasié pour patrouiller.'}</p>}
     </section>
     <section className="natural-details"><h3>Reproduction</h3>
       {breeding.reasons.length > 0 ? <>

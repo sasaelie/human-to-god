@@ -1,5 +1,5 @@
 import { apparitionPerception } from './apparitionExperience'
-import { breedAnimals } from './animalSociety'
+import { breedAnimals, breedingDue } from './animalSociety'
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
@@ -28,7 +28,7 @@ import { updateRemains } from './remains'
 import { initializeMaterials, updateMaterialGrowth } from './materials'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { practicalKinds, readTeachingKnowledge } from './teaching'
-import { resolveHumanBirths, updatePhysiology } from './systems/physiologySystem'
+import { deprivationBefore, moveActingHumans, resolveHumanBirths, updatePhysiology, type CompletedMovement } from './systems/physiologySystem'
 import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { islandResources } from './islandResources'
@@ -134,6 +134,9 @@ export class SimulationEngine {
     this.remainder = Math.max(0, available - ticks * TICK_SECONDS)
     const emit = this.listeners.size > 0 ? this.publish : undefined
     for (let i = 0; i < ticks; i++) {
+      // The census uses losses actually sustained during this interval, whatever their source.
+      const healthAtStart = breedingDue(this.world, TICK_SECONDS)
+        ? new Map(this.world.animals.map(animal => [animal, animal.health ?? 100])) : undefined
       if (!this.world.objects || this.world.materialStockPending) initializeMaterials(this.world)
       const climate = climateOf(this.world)
       updateRemains(this.world, TICK_SECONDS, climate.temperature)
@@ -147,9 +150,9 @@ export class SimulationEngine {
       updateCooking(this.world, TICK_SECONDS)
       updateChemistry(this.world, TICK_SECONDS, climate)
       const fire = beginFireStep(this.world, TICK_SECONDS, this.random.next, tips)
-      let breedingCandidates: Set<Animal> | undefined
+      let disturbedAnimals: Set<Animal> | undefined
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate, disturbed => {
-        breedingCandidates = disturbed
+        disturbedAnimals = disturbed
       })
       refreshCaveResidents(this.world)
       observeHearthEncounters(this.world)
@@ -176,21 +179,23 @@ export class SimulationEngine {
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
-      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
-      if (fire) finishFireStep(this.world, fire, breedingCandidates)
-      // Only a breeding census coinciding with an active disaster needs this comparison.
-      const healthBeforeDisaster = breedingCandidates && (this.world.fallingAsteroids?.length || this.world.tsunamis?.length)
-        ? new Map(this.world.animals.map(animal => [animal, animal.health ?? 100])) : undefined
+      let movement: CompletedMovement | undefined
+      if (fire) {
+        moveActingHumans(this.world, TICK_SECONDS)
+        movement = { burned: finishFireStep(this.world, fire,
+          (human, seconds, from) => deprivationBefore(this.world, human, seconds, from, climate)) }
+      }
+      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites, movement)
       updateDisasters(this.world, TICK_SECONDS, emit)
-      if (breedingCandidates && healthBeforeDisaster) {
-        for (const [animal, beforeImpact] of healthBeforeDisaster) {
-          if ((animal.health ?? 100) < beforeImpact) breedingCandidates.add(animal)
+      if (disturbedAnimals && healthAtStart) {
+        for (const [animal, before] of healthAtStart) {
+          if ((animal.health ?? 100) < before) disturbedAnimals.add(animal)
         }
       }
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
       resolveHumanBirths(this.world, this.random.next)
-      if (breedingCandidates) breedAnimals(this.world, breedingCandidates, this.world.elapsedSeconds)
+      if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)
       updateApparitions(this.world)
       recordClimateChange(this.world, before)
     }

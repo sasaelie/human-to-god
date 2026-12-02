@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { requestMeeting } from './courtshipFixture'
 import type { Animal, World } from '../src/types/simulation'
 import { beginFireStep, finishFireStep } from '../src/engine/fireSystem'
 import { updateHearths } from '../src/engine/hearth'
@@ -141,4 +142,64 @@ test('après une foudre chargée, éteindre la végétation supprime uniquement 
   for (const { engine } of [lit, out]) { engine.setSpeed(1); engine.advance(0.05) }
   close(out.person.health, out.afterStrike)
   assert.ok(lit.person.health < lit.afterStrike)
+})
+
+test('un dormeur blessé ne crédite aucune guérison pendant un contact réel, même si sa torche s’éteint dans le pas', () => {
+  function sleep(lit: boolean) {
+    const world = clearing(3.5), human = world.humans[0]
+    world.elapsedSeconds = 10
+    Object.assign(human, { health: 50, hunger: 10, thirst: 10 })
+    const branch = depositMaterial(world, 'branch', human, 0.012025)
+    assert.ok(branch)
+    if (lit) branch.parts[0].lit = true
+    const engine = new SimulationEngine(world, { decide: () => ({ type: 'sleep' }), learn: prior => ({ ...prior }) })
+    engine.advance(0.05)
+    return { human, branch }
+  }
+  const burn = sleep(true), safe = sleep(false)
+  close(burn.human.health, 50 - 0.01 * 0.6 * 12)
+  assert.equal(burn.branch.parts[0].lit, undefined)
+  assert.equal(burn.human.restingHealthGained ?? 0, 0)
+  assert.ok(safe.human.health > 50 && (safe.human.restingHealthGained ?? 0) > 0)
+})
+
+test('la mort de faim précède une flamme rejointe trop tard ; être déjà dans les flammes inverse cet ordre', () => {
+  function cross(x: number) {
+    const world = clearing(x), human = world.humans[0]
+    Object.assign(human, { health: 0.005, hunger: 100, thirst: 0 })
+    hearth(world)
+    const brain = { decide: () => ({ type: 'move', direction: { x: 1, y: 0 }, reason: 'explore' } as const), learn: () => ({ value: 0, confidence: 0 }) }
+    new SimulationEngine(world, brain).advance(0.05)
+    assert.equal(world.humans.length, 0)
+    const death = world.familyArchive?.find(record => record.id === human.id)?.death
+    assert.ok(death)
+    return { death, body: world.remains?.[0] }
+  }
+  const late = cross(2.95)
+  assert.equal(late.death.cause, 'de faim')
+  close(late.death.at, 0.005 / 0.7)
+  assert.ok(late.body && late.body.x > 2.95 && late.body.x < 3)
+  const immediate = cross(3.5)
+  assert.match(immediate.death.cause, /brûlures du feu de camp/u)
+  close(immediate.death.at, 0.005 / 12)
+})
+
+test('un foyer éloigné conserve la démarche des deux partenaires et le même instant de naissance', () => {
+  function meet(lit: boolean) {
+    const world = clearing(1.5), first = world.humans[0]
+    const second = createFounder('human-2', 'Uma', { x: 5.5, y: 3.5 }, () => 0.5)
+    world.humans.push(second)
+    world.nextHumanId = 3
+    if (lit) world.fires = [{ cell: 7, fuel: 1, intensity: 1, hearth: true }]
+    requestMeeting(world, first, second)
+    first.nextDecisionAt = second.nextDecisionAt = 3
+    const engine = new SimulationEngine(world)
+    engine.advance(0.05)
+    assert.ok(first.x > 1.5 && second.x < 5.5)
+    const firstStep = [first.x, second.x]
+    while (world.humans.length === 2 && world.elapsedSeconds < 2) engine.advance(0.05)
+    assert.deepEqual(world.humans[2]?.parentIds, [first.id, second.id])
+    return { firstStep, birth: world.elapsedSeconds }
+  }
+  assert.deepEqual(meet(true), meet(false))
 })

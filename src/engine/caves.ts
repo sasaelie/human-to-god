@@ -146,6 +146,12 @@ export function caveOccupancy(world: World, cave: Cave): number {
   return current(world).residents[cave.id]?.length ?? 0
 }
 
+/** A newborn adds a living occupant at its actual birth site. Reading a site never reserves a place. */
+export function hasRoomForNewborn(world: World, point: Position): boolean {
+  const cave = caveAt(world, point.x, point.y)
+  return !cave || caveOccupancy(world, cave) < cave.capacity
+}
+
 /** Read-only projection after the census. Evaluating a candidate action never claims its place. */
 export function shelteredCave(world: World, being: Occupant): Cave | undefined {
   const cave = caveAt(world, being.x, being.y)

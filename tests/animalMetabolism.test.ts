@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { advanceAnimalLife, animalHunger, breedAnimals, feedAnimal, graze } from '../src/engine/animalSociety'
+import { CAVE_CAPACITY, caveOccupancy, refreshCaveResidents, worldCaves } from '../src/engine/caves'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { availableForage, takeForage } from '../src/engine/forage'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
 import { createFounder } from '../src/engine/mapGenerator'
@@ -126,7 +128,7 @@ test('un petit gibier peut financer la reproduction sans déclencher une attaque
   parent.hunger = 25
   parent.breedingReserve = 0
   const pasture = worldFor(parent)
-  const person = createFounder('human-1', 'Ayo', parent, () => 0.5)
+  const person = createFounder('human-1', 'Ayo', { x: parent.x, y: parent.y }, () => 0.5)
   pasture.humans.push(person)
   assert.equal(updateWildlife(pasture, 0.05, () => 0.5, undefined, spring).length, 0)
   assert.equal(person.health, 100)
@@ -140,4 +142,44 @@ test('un petit gibier peut financer la reproduction sans déclencher une attaque
   assert.equal(person.health, 100)
   assert.equal(parent.hunger, 0)
   assert.ok(parent.breedingReserve > 0 && parent.breedingReserve < 0.5)
+})
+
+test('une naissance animale utilise une place réellement libre dans une grotte partagée avec les humains', () => {
+  for (const free of [0, 1]) {
+    const adults = Array.from({ length: 4 }, (_, index) => ({ ...deer(), id: `animal-${index + 1}` }))
+    const world = worldFor(...adults)
+    world.tiles[4 * world.width + 4].biome = 'rock'
+    const [cave] = worldCaves(world)
+    assert.ok(cave)
+    world.humans = Array.from({ length: CAVE_CAPACITY - adults.length - free }, (_, i) =>
+      createFounder(`human-${i + 1}`, `Habitant ${i + 1}`, { x: cave.x, y: cave.y }, () => 0.5))
+    refreshCaveResidents(world)
+    assert.equal(caveOccupancy(world, cave), cave.capacity - free)
+    breedAnimals(world, new Set())
+    const children = world.animals.filter(animal => animal.parentIds)
+    assert.equal(children.length, free)
+    assert.equal(caveOccupancy(world, cave), cave.capacity)
+    assert.ok(children.every(child => world.caveResidents?.[cave.id]?.includes(child.id)))
+    assert.equal(world.journal?.filter(entry => entry.newbornId).length ?? 0, free)
+    assert.equal(adults.filter(adult => (adult.breedingReserve ?? 1) < 1).length, free * 2)
+  }
+})
+
+test('seule une vague qui blesse réellement le couple interrompt sa reproduction pendant le pas', () => {
+  for (const exposed of [true, false]) {
+    const first = deer(), second = { ...deer(), id: 'animal-3', x: 5.5 }
+    const world = worldFor(first, second)
+    world.elapsedSeconds = 0.95
+    for (const tile of world.tiles) tile.elevation = 0.1
+    const x = exposed ? 3.5 : 15.5
+    const cell = 4 * world.width + Math.floor(x)
+    world.tiles[cell] = { biome: 'deep_water', island: null, elevation: -1 }
+    world.tsunamis = [{ x, y: 4.5, startedAt: 0.75, charge: 0.25, step: 0, front: [cell], visited: [cell] }]
+    const engine = new SimulationEngine(world)
+    engine.advance(0.05)
+    assert.equal((first.health ?? 100) < 100, exposed)
+    assert.ok((first.health ?? 100) > 35 && (second.health ?? 100) === 100)
+    assert.equal(world.animals.filter(animal => animal.parentIds).length, exposed ? 0 : 1)
+    if (exposed) assert.equal(first.reproductionCooldown ?? 0, 0)
+  }
 })

@@ -5,6 +5,7 @@ import { individualLabel } from './family'
 import { animalSpecies, isPredatorSpecies } from '../types/simulation'
 import { takeForage } from './forage'
 import { applyInjury } from './bodyHealth'
+import { hasRoomForNewborn, settleCaveOccupant } from './caves'
 import { canSeeAcrossRelief } from './sight'
 import { fauna, habitatArea, inAnimalHabitat } from './fauna'
 import { recordIslandEvent } from './islandJournal'
@@ -118,6 +119,7 @@ export function advanceAnimalLife(world: World, seconds: number): void {
     if (starvationDeath) applyInjury(animal, animal.health ?? 100)
     else if (lived > toEmpty) applyInjury(animal, (lived - toEmpty) * starvationDamagePerSecond)
     if (starvationDeath || hasReachedAge(animal.age, lifespan)) {
+      animal.health = 0
       leaveRemains(world, animal, starvationDeath ? 'de faim' : 'de vieillesse', world.elapsedSeconds + lived)
       continue
     }
@@ -301,7 +303,11 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
       let firstObstacle: string | undefined
       for (const peer of close) {
         const barrier = obstacle(peer)
-        if (!barrier) { state.partner = individualLabel(peer); break }
+        if (!barrier) {
+          if (birthSite(world, animal, peer)) { state.partner = individualLabel(peer); break }
+          firstObstacle ??= 'La grotte des deux parents est pleine.'
+          continue
+        }
         firstObstacle ??= `${individualLabel(peer)} ${barrier}`
       }
       if (!state.partner && firstObstacle) state.reasons.push(`Aucun partenaire prêt à proximité. ${firstObstacle}`)
@@ -310,16 +316,22 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
   return state
 }
 
-function giveBirth(world: World, first: Animal, second: Animal, at: number): void {
+function birthSite(world: World, first: Animal, second: Animal): Position | undefined {
+  if (hasRoomForNewborn(world, first)) return first
+  if (hasRoomForNewborn(world, second)) return second
+}
+
+function giveBirth(world: World, first: Animal, second: Animal, site: Position, at: number): void {
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const parents: [string, string] = [first.id, second.id]
   const birth = {
-    id: `animal-${serial}`, x: first.x, y: first.y, age: 0, hunger: 0, parentIds: parents,
+    id: `animal-${serial}`, x: site.x, y: site.y, age: 0, hunger: 0, parentIds: parents,
     generation: 1 + Math.max(first.generation ?? 1, second.generation ?? 1), breedingReserve: 0,
   }
   const child: Animal = isPredatorSpecies(first.species) ? { ...birth, kind: 'predator', species: first.species }
     : { ...birth, kind: 'prey', species: first.species }
   world.animals.push(child)
+  settleCaveOccupant(world, child)
   world.nextAnimalId = serial + 1
   for (const parent of [first, second]) {
     parent.breedingReserve = (parent.breedingReserve ?? 1) - breedingCost
@@ -367,7 +379,9 @@ export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>, at = 
           const second = adults[j]
           if (second.reproductionCooldown || related(first, second) ||
               !withinPairRange(first, second) || !crossesLand(world, first, second, island)) continue
-          giveBirth(world, first, second, at)
+          const site = birthSite(world, first, second)
+          if (!site) continue
+          giveBirth(world, first, second, site, at)
           count[species]++
           break
         }

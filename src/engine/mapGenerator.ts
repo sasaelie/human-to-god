@@ -139,7 +139,7 @@ function terrainAt(x: number, y: number, islands: Landform[], seed: number): Til
 export function createFounder(id: string, name: string, position: Position, random: Random): Human {
   const trait = () => Math.round((PHYSIOLOGY.minTrait + random() * (PHYSIOLOGY.maxTrait - PHYSIOLOGY.minTrait)) * 1000) / 1000
   return {
-    id, name, kind: 'human', ...position,
+    id, name, kind: 'human', x: position.x, y: position.y,
     age: PHYSIOLOGY.adultAge + Math.floor(random() * 12),
     health: 100, energy: 95, hunger: 20, thirst: HYDRATION.initialThirst,
     dna: { speed: trait(), curiosity: trait(), caution: trait(), strength: trait(), sociability: trait() },

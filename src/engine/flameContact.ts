@@ -141,12 +141,16 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
   }
   if (!(dose > 0)) return
   const fraction = at / step.dt
-  return { dose, cause: causes[source], at: world.elapsedSeconds + at,
+  return { dose, startsAfter: edges[0].time, cause: causes[source], at: world.elapsedSeconds + at,
     spot: { x: start.x + (body.x - start.x) * fraction, y: start.y + (body.y - start.y) * fraction } }
 }
 
 /** Resolve contact after actual motion, even for an animal that retreated or a human who stayed still. */
-export function finishFireStep(world: World, step: ContactStep, disturbed?: Set<Animal>): void {
+export function finishFireStep(
+  world: World, step: ContactStep,
+  priorDeath?: (human: Human, before: number, from: Position) => { after: number; cause: string } | undefined,
+): ReadonlySet<Human> | undefined {
+  let burned: Set<Human> | undefined
   const bins = indexTips(world, step)
   for (const group of [world.humans, world.animals]) {
     for (let i = group.length - 1; i >= 0; i--) {
@@ -154,9 +158,24 @@ export function finishFireStep(world: World, step: ContactStep, disturbed?: Set<
       if (!start || (body.health ?? 100) <= 0) continue
       const contact = contactFor(world, step, start, bins)
       if (!contact) continue
+      if (body.kind === 'human' && contact.startsAfter > 0 && priorDeath) {
+        const earlier = priorDeath(body, contact.startsAfter, start)
+        if (earlier) {
+          const fraction = earlier.after / step.dt
+          body.x = start.x + (body.x - start.x) * fraction
+          body.y = start.y + (body.y - start.y) * fraction
+          applyInjury(body, body.health)
+          body.fatalInjury = earlier.cause
+          leaveRemains(world, body, earlier.cause, world.elapsedSeconds + earlier.after)
+          group.splice(i, 1)
+          continue
+        }
+      }
       const { at, spot, cause } = contact
       const damage = applyInjury(body, contact.dose)
       if (body.kind === 'human') {
+        burned ??= new Set()
+        burned.add(body)
         const recent = body.spatialMemory.some(memory => memory.kind === 'danger' && at - memory.timestamp < 5 &&
           Math.hypot(memory.x - spot.x, memory.y - spot.y) < 1)
         const injury = 'Les flammes lui ont brûlé la peau.'
@@ -166,10 +185,7 @@ export function finishFireStep(world: World, step: ContactStep, disturbed?: Set<
           body.nextDecisionAt = at
           recordIslandEvent(world, 'human', `${body.name} a été pris dans les flammes.`, body.id, at)
         }
-      } else {
-        disturbed?.add(body)
-        rememberAnimalBurn(world, body, damage, spot, at)
-      }
+      } else rememberAnimalBurn(world, body, damage, spot, at)
       if (body.health !== 0) continue
       body.x = spot.x
       body.y = spot.y
@@ -178,4 +194,5 @@ export function finishFireStep(world: World, step: ContactStep, disturbed?: Set<
       group.splice(i, 1)
     }
   }
+  return burned
 }
