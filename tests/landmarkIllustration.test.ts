@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { worldCaves } from '../src/engine/caves'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { depositMaterial } from '../src/engine/materials'
-import { pickGroundMaterial, pickIllustration } from '../src/renderer/entityIllustration'
+import { groundDropPoint, pickGroundMaterial, pickIllustration } from '../src/renderer/entityIllustration'
 import { pickCave, pickHearth } from '../src/renderer/landmarkIllustration'
 import { materialSprite, materialSpriteKey } from '../src/renderer/materialIllustration'
 
@@ -44,4 +44,27 @@ test('le cache des silhouettes change avec l’allumage, les pierres à feu et l
   assert.ok(changed.every((key, index) => key !== original[index]))
   meat.parts[0].cooked = 1
   assert.notEqual(keys()[2], changed[2])
+})
+
+test('à faible zoom le dépôt vise le sol sous la silhouette touchée, même quand les objets se chevauchent', () => {
+  const world = generateWorld(37)
+  world.objects = []
+  const stone = depositMaterial(world, 'stone', { x: 10.65, y: 12.75 }, .2)
+  const branch = depositMaterial(world, 'branch', { x: 10.65, y: 12.75 }, .2)
+  assert.ok(stone && branch)
+  const scale = 2
+  // The stone is visible a full tile north of its physical position. The selected branch is drawn on top.
+  const stoneFace = { x: 10.65, y: 11.35 }
+  assert.notEqual(Math.floor(stoneFace.y), 12)
+  assert.deepEqual(groundDropPoint(world, stoneFace, scale, branch.id), { x: 10.65, y: 12.75 })
+  world.objects = [branch]
+  assert.deepEqual(groundDropPoint(world, stoneFace, scale, branch.id), stoneFace)
+  const bareGround = { x: 15.83, y: 8.27 }
+  assert.deepEqual(groundDropPoint(world, bareGround, scale, branch.id), bareGround)
+
+  const cell = 23 + world.width * 20
+  world.fires = [{ cell, intensity: 1, fuel: .7, hearth: true }]
+  const fireFace = { x: 23.5, y: 18.9 }
+  assert.ok(depositMaterial(world, 'stone', { x: 23.5, y: 19.8 }, .2))
+  assert.deepEqual(groundDropPoint(world, fireFace, scale, branch.id), { x: 23.5, y: 20.5 })
 })

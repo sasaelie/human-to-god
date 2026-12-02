@@ -500,6 +500,7 @@ function Game({ simulation, restored, game }: GameProps) {
           selectedId={selectedId}
           inspecting={power === 'inspect'}
           movingObjects={power === 'move_object'}
+          movingSourceId={movingId}
           angelOrigin={angelOrigin}
           chargePower={isChargeablePower(power) ? power : undefined}
           chargeMode={choices.chargeMode}

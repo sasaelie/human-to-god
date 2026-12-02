@@ -7,7 +7,7 @@ import { availableBones, skeletalRevision } from '../engine/materials'
 import { plantGrowth, plantStage } from '../engine/systems/resourceSystem'
 import { dot, ink, strokeInk } from './atlasInk'
 import { paintLooseHide, paintRemainingBones, paintRemains } from './remainsIllustration'
-import type { LandmarkHit } from './landmarkIllustration'
+import { pickHearth, type LandmarkHit } from './landmarkIllustration'
 import type { MaterialObject } from '../types/materials'
 import { materialBox, materialSprite, materialSpriteKey, materialUnit, paintBrinePool, paintMaterial } from './materialIllustration'
 
@@ -180,20 +180,55 @@ export interface MapHit {
   treeId?: string
 }
 
-export function pickGroundMaterial(world: World, point: Position, scale: number,
-  marked: (feet: Position, unit: number, draw: (ctx: Ink) => void) => boolean = () => true): string | undefined {
+type Marked = (feet: Position, unit: number, draw: (ctx: Ink) => void) => boolean
+
+function illustrationMarks(point: Position, requireInk: boolean): Marked {
+  let probe: Ink | null | undefined
+  // Only for overlapping objects, on input. Reuse the artwork to distinguish an actual foreground mark from the touch margin.
+  return (feet, unit, draw) => {
+    if (!requireInk || typeof document === 'undefined') return true
+    if (probe === undefined) {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 1
+      probe = sample.getContext('2d', { willReadFrequently: true })
+    }
+    if (!probe) return true
+    probe.resetTransform()
+    probe.clearRect(0, 0, 1, 1)
+    probe.save()
+    probe.setTransform(3, 0, 0, 3, .5 - 3 * (point.x - feet.x) / unit, .5 - 3 * (point.y - feet.y) / unit)
+    draw(probe)
+    probe.restore()
+    return probe.getImageData(0, 0, 1, 1).data[3] > 90
+  }
+}
+
+function groundMaterialAt(world: World, point: Position, scale: number, marked: Marked, exceptId?: string): MaterialObject | undefined {
   const margin = 2 / scale
   const objects = world.objects ?? []
   const objectUnit = materialUnit(scale)
   for (let i = objects.length - 1; i >= 0; i--) {
     const object = objects[i], pointOnGround = object.location
-    if (pointOnGround.kind !== 'ground') continue
+    if (pointOnGround.kind !== 'ground' || object.id === exceptId) continue
     if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
         point.y >= pointOnGround.y - (object.parts.some(part => part.lit) ? 17 : 10) * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
         marked(pointOnGround, objectUnit, ctx => paintMaterial(ctx, materialSprite(object, pointOnGround)))) {
-      return object.id
+      return object
     }
   }
+}
+
+export function pickGroundMaterial(world: World, point: Position, scale: number, marked: Marked = () => true): string | undefined {
+  return groundMaterialAt(world, point, scale, marked)?.id
+}
+
+/** A flame or an object's raised silhouette can be drawn several tiles above its physical position at overview scale. */
+export function groundDropPoint(world: World, point: Position, scale: number, sourceId: string): Position {
+  const fire = pickHearth(world, point, scale)
+  if (fire?.kind === 'hearth') return { x: fire.cell % world.width + .5, y: Math.floor(fire.cell / world.width) + .5 }
+  const object = groundMaterialAt(world, point, scale, illustrationMarks(point, true), sourceId)
+  const target = object?.location
+  return target?.kind === 'ground' ? { x: target.x, y: target.y } : point
 }
 
 export function pickBody(world: World, point: Position, scale: number, accept: (body: Remains) => boolean = () => true,
@@ -219,24 +254,7 @@ export function pickBody(world: World, point: Position, scale: number, accept: (
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */
 export function pickIllustration(world: World, point: Position, scale: number, requireInk = false): MapHit {
   const margin = 2 / scale
-  let probe: Ink | null | undefined
-  // Only for overlapping objects, on input. Reuse the artwork to distinguish an actual foreground mark from the touch margin.
-  function marked(feet: Position, unit: number, draw: (ctx: Ink) => void): boolean {
-    if (!requireInk) return true
-    if (probe === undefined) {
-      const sample = document.createElement('canvas')
-      sample.width = sample.height = 1
-      probe = sample.getContext('2d', { willReadFrequently: true })
-    }
-    if (!probe) return true
-    probe.resetTransform()
-    probe.clearRect(0, 0, 1, 1)
-    probe.save()
-    probe.setTransform(3, 0, 0, 3, .5 - 3 * (point.x - feet.x) / unit, .5 - 3 * (point.y - feet.y) / unit)
-    draw(probe)
-    probe.restore()
-    return probe.getImageData(0, 0, 1, 1).data[3] > 90
-  }
+  const marked = illustrationMarks(point, requireInk)
   function covers(feet: Position, halfWidth: number, height: number): boolean {
     return Math.abs(point.x - feet.x) <= halfWidth + margin &&
       point.y >= feet.y - height - margin && point.y <= feet.y + margin
