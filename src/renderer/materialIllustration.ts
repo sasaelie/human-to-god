@@ -1,15 +1,19 @@
 import type { MaterialKind, MaterialObject } from '../types/materials'
 import type { Position } from '../types/simulation'
+import { paintTorchFlame } from './landmarkIllustration'
 import { dot, ink, strokeInk } from './atlasInk'
 
 type Ink = CanvasRenderingContext2D
 export const materialUnit = (scale: number) => Math.max(.105, .68 / scale)
-export const materialBox = { left: -12, top: -12, width: 25, height: 18 }
+export const materialBox = { left: -12, top: -18, width: 25, height: 25 }
 
 export interface MaterialSprite extends Position {
   first: MaterialKind
   second?: MaterialKind
   wet: boolean
+  fireStone?: boolean
+  burning?: boolean
+  cooking?: 'raw' | 'heating' | 'cooked'
   fragment?: boolean
   tool?: MaterialObject['location']['tool']
 }
@@ -17,11 +21,14 @@ export interface MaterialSprite extends Position {
 export function materialSprite(object: MaterialObject, point: Position): MaterialSprite {
   const first = object.parts[0].kind
   const second = object.parts.length > 1 ? object.parts.find(part => part.kind !== first)?.kind ?? first : undefined
-  return { x: point.x, y: point.y, first, second, wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf, tool: object.location.tool }
+  const meat = object.parts.find(part => part.kind === 'meat')
+  const cooking = meat && ((meat.cooked ?? 0) >= 1 ? 'cooked' : meat.cooked ? 'heating' : 'raw')
+  return { x: point.x, y: point.y, first, second, cooking, burning: object.parts.some(part => part.lit),
+    fireStone: object.parts.some(part => part.fireStone), wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf, tool: object.location.tool }
 }
 
 export function materialSpriteKey(shape: MaterialSprite): string {
-  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}/${shape.tool ?? ''}`
+  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}/${shape.tool ?? ''}/${!!shape.fireStone}/${!!shape.burning}/${shape.cooking ?? ''}`
 }
 
 function drawPart(ctx: Ink, kind: MaterialKind) {
@@ -57,6 +64,10 @@ function drawPart(ctx: Ink, kind: MaterialKind) {
       ink(ctx, 'M-8 .2 -7 -4.4 -3.1 -5 -1.4 -7.3 5.8 -6.6 8.1 -3 4.8 .8 -.7 2 Z', '#3e413b', '#2f312d')
       strokeInk(ctx, 'M-5.4 -.8 -.9 -3.1 -1.4 -5.2 M.1 .1 4.1 -2.4', '#818276', .9)
       break
+    case 'meat':
+      ink(ctx, 'M-8 -1.6 Q-9 -4.5 -5.3 -5.5 L-.6 -7.9 Q2.2 -9.1 5.2 -6.5 Q9.2 -3.2 7.2 -.5 Q4.7 2.2 .1 1.7 L-4.9 .8Z', '#cb8172', '#744d44', .9)
+      strokeInk(ctx, 'M-5 -3.9 -2.7 -3.1 M-.4 -5.5 2.9 -6 M2.3 -.5 5.2 -2.4', '#eab9a0', .9)
+      break
     case 'stone':
       ink(ctx, 'M-8.2 -.2 -5.8 -5.5 -.2 -7.2 5.4 -5 8 -1.3 5 1.7 -3.6 2.2 Z', '#919596', '#545c5c')
       ink(ctx, 'M-5.8 -5.5 -.2 -7.2 3 -5.3 .8 -3.7 -5.2 -2.9 Z', '#bdc1b6')
@@ -83,7 +94,21 @@ export function paintMaterial(ctx: Ink, shape: MaterialSprite) {
     ink(ctx, 'M-7.8 -4.5 Q-7.7 -7 -3.2 -8.8 L4.6 -6.9 Q8.7 -5.6 7.7 -2 L6.9 1 Q6.5 3.8 2.4 3.4 L-5.8 -.1 Q-8 -.6 -7.8 -4.5Z', '#886344', '#5b4836')
     ink(ctx, 'M1.5 -3.2 Q1.6 -7.2 4.7 -6.5 Q7.2 -6 6.7 -2.6 L6.2 .7 Q5.8 2.2 3.9 1.8 Q.7 .6 1.5 -3.2Z', '#4b4439')
     strokeInk(ctx, 'M-4.3 -7.5 Q-6.1 -3.6 -5.3 -.5 M-1.7 -6.9 Q-3.8 -3 -2.7 .5', '#cab384', .95)
+  } else if (shape.first === 'meat' && (shape.cooking === 'heating' || shape.cooking === 'cooked')) {
+    ink(ctx, 'M-8 -1.6 Q-9 -4.5 -5.3 -5.5 L-.6 -7.9 Q2.2 -9.1 5.2 -6.5 Q9.2 -3.2 7.2 -.5 Q4.7 2.2 .1 1.7 L-4.9 .8Z',
+      shape.cooking === 'cooked' ? '#ae7343' : '#c98562', '#634a39', .9)
+    strokeInk(ctx, 'M-4.7 -3.3 -2.9 -1.5 M-1.6 -5.3 1 -2.2 M2 -6.4 4.7 -3.4', '#74482f', 1.05)
   } else drawPart(ctx, shape.first)
+  if (shape.fireStone) {
+    strokeInk(ctx, 'M-5.3 -1.9 -2.2 -3 -.4 -5.2 M-2.2 -3 .4 -2.1 3.9 -4.2', '#eed49a', 1.1)
+    dot(ctx, 3.5, -4.7, .8, .65, '#fff0bd')
+  }
+  if (shape.burning) {
+    ctx.save()
+    ctx.translate(6.7, -7)
+    paintTorchFlame(ctx)
+    ctx.restore()
+  }
   if (shape.wet) strokeInk(ctx, 'M-3.5 -.9 Q-2.7 -1.8 -1.4 -1.7', '#bedbd7', .9)
   ctx.restore()
 }

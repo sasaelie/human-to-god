@@ -162,6 +162,8 @@ export interface Human extends Entity {
   barkGuard?: boolean
   guardKnowledge?: Knowledge
   /** Learned from the energy change during an actual rest decision. */
+  sawMeatCook?: true
+  mealKnowledge?: Partial<Record<'raw' | 'cooked', Knowledge>>
   restKnowledge?: Knowledge
   restStartEnergy?: number
   restStartContext?: NeuralContext
@@ -201,6 +203,7 @@ export interface Remains extends Position {
   sourceId: string
   species: 'human' | Animal['species']
   name?: string
+  meatTaken?: boolean
   hideTaken?: boolean
   bonesTaken?: number
   /** Progress from death (0) to finished decomposition (1). */
@@ -223,6 +226,7 @@ export interface Resource extends Entity {
 
 export type GodPower =
   | 'inspect'
+  | 'move_object'
   | 'spawn_human'
   | 'spawn_prey'
   | 'spawn_predator'
@@ -264,6 +268,7 @@ export interface SimulationClock {
 export type WeatherControl = 'natural' | 'wet' | 'dry'
 
 export interface FireCell {
+  hearth?: true
   cell: number
   intensity: number
   fuel: number
@@ -346,6 +351,8 @@ export interface WaveGroundCell {
 }
 
 export interface World {
+  caveResidents?: Partial<Record<IslandId, string[]>>
+  fireStonesSeeded?: true
   /** Local departures from background climate after seawater crosses dry land. */
   waveGround?: { cells: WaveGroundCell[]; elapsed: number }
   apparitions?: DivineApparition[]

@@ -46,6 +46,8 @@ export class NeuralLearningBrain extends LocalLearningBrain {
     }
     return super.decide({
       ...view, knowledge, waterKnowledge, gestureEstimates,
+      meals: view.meals && !view.illuminated ? { ...view.meals,
+        raw: interpret('rawMeat', view.meals.raw), cooked: interpret('cookedMeat', view.meals.cooked) } : view.meals,
       thermalPrediction: Math.abs(view.thermalLoad ?? 0) >= 18 ? predict((view.thermalLoad ?? 0) < 0 ? 'coldExposure' : 'heatExposure') : 0,
       restKnowledge: interpret('rest', view.restKnowledge),
       craftKnowledge: view.fibresHere && !view.basket ? interpret('basket', view.craftKnowledge) : view.craftKnowledge,

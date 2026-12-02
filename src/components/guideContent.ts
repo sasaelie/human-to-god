@@ -8,7 +8,7 @@ import { fauna } from '../engine/fauna'
 import { animalSpecies } from '../types/simulation'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities, mapGroundStates, mapMaterials, mapSignals, mapWaters } from './MapLegend'
+import { mapBiomes, mapEntities, mapGroundStates, mapLandmarks, mapMaterials, mapSignals, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -30,7 +30,8 @@ export interface GuideSection {
 }
 
 const powerTips = {
-  inspect: 'Touchez un humain, un animal, un buisson, un arbre ou une dépouille pour ouvrir sa fiche et retrouver sa famille.',
+  inspect: 'Touchez un habitant, un animal, un objet ou un lieu pour ouvrir sa fiche. Touchez la voûte d’une grotte pour voir ses occupants et les provisions déposées.',
+  move_object: 'Dans Terrain, choisissez Déplacer un objet, puis touchez un objet au sol et le lieu où le déposer. Deux pierres à feu et une branche sèche réunies au sol peuvent allumer un foyer.',
   spawn_human: 'Faites apparaître un adulte aux traits tirés au hasard. Il commence sans savoirs ni souvenirs.',
   spawn_prey: 'Choisissez un lapin, un cerf, un bouquetin ou un castor avec Espèce à placer. Touchez ensuite le sol de l’une des îles.',
   spawn_predator: 'Choisissez le loup ou le renard puis touchez la terre ferme. Le renard chasse les lapins et s’éloigne des humains.',
@@ -99,6 +100,10 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Biomes',
         items: mapBiomes.map(([label, color]) => ({ label, color, icon: Hexagon, symbol: 'biome', text: biomeTips[label] })),
+      },
+      {
+        title: 'Grottes et foyers',
+        items: mapLandmarks.map(({ title, color, icon, text }) => ({ label: title, color, icon, text })),
       },
       {
         title: 'État du sol',

@@ -39,6 +39,16 @@ Trois petits bassins côtiers au plus contiennent de l’eau et du sel dissous. 
 
 Un humain peut apprendre à reconnaître une morsure de loup dont il est témoin et avertir un autre humain. Des personnes peuvent proposer ou suivre un geste commun face au loup ; sa réaction dépend notamment du groupe et de la possibilité physique de reculer. Les participants ajustent leur confiance après le résultat et après une éventuelle morsure. Le journal et la fiche permettent d’identifier la personne suivie. Un rôle social apparaît par ces interactions.
 
+## Grottes, foyers et cuisine
+
+Le relief de l’archipel détermine les grottes. Chaque grotte offre vingt places partagées entre humains et animaux. Le toit arrête les précipitations et le vent, et la roche atténue les écarts de température. Un humain qui éprouve un soulagement peut mémoriser le lieu. Le sol de la grotte accepte les objets et la nourriture déposés aux coordonnées réelles. Deux objets stockés peuvent être repris séparément. La limite d’occupation concerne les êtres vivants.
+
+Les pierres à feu sont reconnaissables parmi les pierres de l’archipel. Réunir deux pierres à feu distinctes et une branche suffisamment sèche sur la même case de terre allume un foyer. Ce déclenchement au contact est une simplification de jeu. Le foyer consomme du bois. Il réchauffe les voisins et brûle le corps de celui qui se tient dans les flammes. Une seconde branche posée dans le foyer s’allume et peut l’alimenter. Ramassée à temps, elle transporte de la chaleur avec son porteur. L’eau peut l’éteindre et le bois finit par s’épuiser.
+
+Une dépouille animale fraîche peut fournir une portion de viande. Sur une même portion, la chaleur accumulée au contact du feu détermine la cuisson. Déplacer la portion conserve son état. Un humain peut découvrir ce changement, goûter le résultat, satisfaire sa faim et récupérer de l’énergie. La quantité réellement gagnée dépend de la portion et des jauges avant le repas. Le pouvoir **Déplacer un objet** permet au joueur de réunir des matériaux au foyer ou de les déposer dans une grotte.
+
+La stabilité thermique d’une cavité et l’effet énergétique de la cuisson inspirent ces lois. La température de référence, le nombre de places, les durées et les effets sur les jauges sont des paramètres de jeu. [National Park Service, climat des cavernes](https://www.nps.gov/cave/learn/nature/weather.htm) · [Carmody et al., PNAS, 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3228431/)
+
 ## Eaux intérieures et saisons
 
 À la création de l’archipel, le relief de l’île principale détermine les eaux intérieures. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Les anciennes parties reçoivent ces eaux à la reprise et conservent leurs habitants et leurs acquis.

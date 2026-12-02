@@ -7,6 +7,7 @@ import { availableBones, skeletalRevision } from '../engine/materials'
 import { plantGrowth, plantStage } from '../engine/systems/resourceSystem'
 import { dot, ink, strokeInk } from './atlasInk'
 import { paintLooseHide, paintRemainingBones, paintRemains } from './remainsIllustration'
+import type { LandmarkHit } from './landmarkIllustration'
 import type { MaterialObject } from '../types/materials'
 import { materialBox, materialSprite, materialSpriteKey, materialUnit, paintBrinePool, paintMaterial } from './materialIllustration'
 
@@ -165,6 +166,7 @@ const plantUnit = (scale: number) => Math.max(.105, .54 / scale)
 const remainsUnit = (scale: number) => Math.max(.15, .74 / scale)
 
 export interface MapHit {
+  landmark?: LandmarkHit
   apparitionId?: string
   humanId?: string
   entityId?: string
@@ -176,6 +178,22 @@ export interface MapHit {
   /** Ground contact of the tree whose illustrated crown or trunk was touched. */
   treePoint?: Position & { id: string }
   treeId?: string
+}
+
+export function pickGroundMaterial(world: World, point: Position, scale: number,
+  marked: (feet: Position, unit: number, draw: (ctx: Ink) => void) => boolean = () => true): string | undefined {
+  const margin = 2 / scale
+  const objects = world.objects ?? []
+  const objectUnit = materialUnit(scale)
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const object = objects[i], pointOnGround = object.location
+    if (pointOnGround.kind !== 'ground') continue
+    if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
+        point.y >= pointOnGround.y - (object.parts.some(part => part.lit) ? 17 : 10) * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
+        marked(pointOnGround, objectUnit, ctx => paintMaterial(ctx, materialSprite(object, pointOnGround)))) {
+      return object.id
+    }
+  }
 }
 
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */
@@ -233,17 +251,9 @@ export function pickIllustration(world: World, point: Position, scale: number, r
       else shrub(ctx, stage === 'ripe', plant.kind === 'berry_safe')
     })) return { entityId: plant.id, plantId: plant.id }
   }
-  const objects = world.objects ?? []
+  const objectId = pickGroundMaterial(world, point, scale, marked)
+  if (objectId) return { objectId }
   const objectUnit = materialUnit(scale)
-  for (let i = objects.length - 1; i >= 0; i--) {
-    const object = objects[i], pointOnGround = object.location
-    if (pointOnGround.kind !== 'ground') continue
-    if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
-        point.y >= pointOnGround.y - 10 * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
-        marked(pointOnGround, objectUnit, ctx => paintMaterial(ctx, materialSprite(object, pointOnGround)))) {
-      return { objectId: object.id }
-    }
-  }
   const unit = remainsUnit(scale)
   const bodies = world.remains ?? []
   for (let i = bodies.length - 1; i >= 0; i--) {

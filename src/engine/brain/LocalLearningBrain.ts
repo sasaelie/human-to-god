@@ -1,3 +1,4 @@
+import { mealOptions } from '../cooking'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
 import { collectiveChoice } from './collectiveChoice'
@@ -182,6 +183,10 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   if (shelter) options.push({ decision: { type: 'manipulate', action: shelter.action, purpose: 'shelter' },
     score: shelter.score, trialWeight: 0 })
   const energy = clamp01(view.energy / 100)
+  if (view.meals) options.push(...mealOptions(view.meals, appetite, energy, !!view.illuminated, (fire, cell) => {
+    const movement = steer(view, { x: fire.x - view.x, y: fire.y - view.y }, 'seekCookingFire')
+    return movement.type === 'move' ? { ...movement, fireCell: cell } : movement
+  }))
   const warmth = warmthInterest(view)
   const signs = view.apparitions
   if (signs?.fright) {
@@ -308,7 +313,7 @@ export class LocalLearningBrain implements AgentBrain {
       const fluency = previous.fluency ?? Math.max(0, previous.value)
       learned.fluency = fluency + rate * (experience.capacityGained - fluency)
     }
-    if (experience.action === 'taste' || experience.action === 'tasteStored' || experience.action === 'hunt' ||
+    if (experience.action === 'taste' || experience.action === 'tasteMeat' || experience.action === 'tasteStored' || experience.action === 'hunt' ||
       experience.action === 'drink' || experience.action === 'rest' || experience.action === 'encounter' || experience.action === 'useBasket') {
       updateRelief(learned, experience, rate)
     }

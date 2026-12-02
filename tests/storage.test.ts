@@ -18,11 +18,12 @@ import { placeApparition } from '../src/engine/divinePresence'
 import { graze } from '../src/engine/animalSociety'
 import { availableForage } from '../src/engine/forage'
 import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/engine/forest'
-import { applyMaterialAction, availableBones } from '../src/engine/materials'
+import { applyMaterialAction, availableBones, depositMaterial } from '../src/engine/materials'
 import { leaveRemains, updateRemains } from '../src/engine/remains'
 import { availableShrubFiber } from '../src/engine/systems/resourceSystem'
 import { interceptBite, useTool } from '../src/engine/toolSystem'
 import { igniteFromLightning } from '../src/engine/fireSystem'
+import { worldCaves, refreshCaveResidents } from '../src/engine/caves'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
 
@@ -1690,4 +1691,40 @@ test('une révélation ancienne est restaurée uniquement pour le témoin identi
   }
   assert.deepEqual(replay.world, control.world)
   assert.deepEqual(replay.clock, control.clock)
+})
+
+test('un foyer, une torche portée et la cuisson en cours reprennent à la même grotte', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const cave = worldCaves(world)[0]
+  assert.ok(cave)
+  const human = world.humans[0]
+  Object.assign(human, { x: cave.x, y: cave.y })
+  refreshCaveResidents(world)
+  const torch = depositMaterial(world, 'branch', cave)
+  const stone = depositMaterial(world, 'stone', cave)
+  const supper = depositMaterial(world, 'meat', cave)
+  assert.ok(torch && stone && supper)
+  torch.location = { kind: 'carried', humanId: human.id }
+  torch.parts[0].lit = true
+  stone.parts[0].fireStone = true
+  supper.parts[0].cooked = 0.4
+  world.fireStonesSeeded = true
+  world.fires = [{ cell: Math.floor(cave.y) * world.width + Math.floor(cave.x), intensity: 0.6, fuel: 0.72, hearth: true }]
+  human.mealKnowledge = { cooked: { value: 0.7, confidence: 0.6 } }
+  human.sawMeatCook = true
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(worldCaves(resumed.world), worldCaves(world))
+  assert.deepEqual(resumed.world.caveResidents, world.caveResidents)
+  assert.deepEqual(resumed.world.objects, world.objects)
+  assert.deepEqual(resumed.world.fires, world.fires)
+  assert.deepEqual(resumed.world.humans[0].mealKnowledge, human.mealKnowledge)
+  assert.equal(resumed.world.humans[0].sawMeatCook, true)
+  assert.equal(resumed.clock.speed, 0)
+  torch.parts[0].cooked = 0.4
+  assert.equal(isValidWorld(world), false)
 })

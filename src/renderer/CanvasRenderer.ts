@@ -1,4 +1,5 @@
 import type { Position, World } from '../types/simulation'
+import { drawCaves } from './landmarkIllustration'
 import { forestRevision } from '../engine/forest'
 import type { MapBounds } from './camera'
 import { EntityIllustrations } from './entityIllustration'
@@ -208,6 +209,7 @@ export class CanvasRenderer {
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
     this.groundWeather.draw(ctx)
+    if (layers.relief) drawCaves(ctx, this.world, scale)
     const active = this.world.tsunamis?.length || this.world.fires?.length || this.world.fallingAsteroids?.length
     const bounds = active ? { left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY } : undefined
     if (bounds && this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)

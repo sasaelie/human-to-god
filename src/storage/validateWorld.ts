@@ -14,6 +14,7 @@ import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engi
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
 import { ILLUMINATION_YEARS } from '../engine/humanLife'
 import { validImplementMemory } from '../engine/huntingEquipment'
+import { validCaveResidents } from '../engine/caves'
 import { validShelterMemory } from '../types/shelterMemory'
 import { PHYSIOLOGY } from '../engine/constants'
 import { guideResponses } from '../types/apparitionMemory'
@@ -156,6 +157,9 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
         isAnimalSpecies(trial.hide) && thermalIndex(trial.initialLoad) && thermalIndex(trial.uncoveredLoad) &&
         (trial.weather === 'clear' || trial.weather === 'rain' || trial.weather === 'snow') &&
         optional(trial.ambientExchange, finite) && optional(trial.learned, flag => flag === true))) return false
+  if (!optional(person.sawMeatCook, flag => flag === true) || !optional(person.mealKnowledge, entry =>
+    record(entry) && Object.keys(entry).every(kind => kind === 'raw' || kind === 'cooked') &&
+    optional(entry.raw, knowledge) && optional(entry.cooked, knowledge))) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false
@@ -239,6 +243,7 @@ function validRemains(
         !validHumanSerial(entry.sourceId, nextHumanId) ||
         !text(entry.species) || !remainsSpecies.has(entry.species) || !optional(entry.name, text) ||
         !between(entry.decay, 0, 1) || (entry.species === 'human' && entry.decay === 1) ||
+        !optional(entry.meatTaken, flag => entry.species !== 'human' && typeof flag === 'boolean') ||
         !optional(entry.hideTaken, flag => entry.species !== 'human' && typeof flag === 'boolean')) return false
     const availableBones = bonesBySpecies.get(entry.species) ?? 0
     if (!optional(entry.bonesTaken, count => between(count, 0, availableBones) && Number.isInteger(count))) return false
@@ -297,7 +302,10 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
           !finite(part.mass) || part.mass <= 0 || part.mass > MAX_PART_MASS ||
           !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
           occupiedIds.has(part.id) || archived.has(part.id)) return false
-      if (!optional(part.species, species => part.kind === 'hide' && isAnimalSpecies(species)) ||
+      if (!optional(part.cooked, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
+          !optional(part.fireStone, flag => flag === true && part.kind === 'stone') ||
+          !optional(part.lit, flag => flag === true && part.kind === 'branch') ||
+          !optional(part.species, species => part.kind === 'hide' && isAnimalSpecies(species)) ||
           !optional(part.fragmentOf, id => (part.kind === 'bone' || part.kind === 'hide' || part.kind === 'branch' || part.kind === 'charcoal') &&
             id !== part.id && objectSerial(id) > 0)) return false
       const serial = objectSerial(part.id)
@@ -322,6 +330,7 @@ function validBrine(world: Fields, inside: (point: Fields) => boolean): boolean 
 }
 
 function validIslandHistory(world: Fields, cellCount: number): boolean {
+  if (!validCaveResidents(world.caveResidents) || !optional(world.fireStonesSeeded, flag => flag === true)) return false
   const translations = new Set<string>()
   if (!optional(world.wordbook, book => list(book, entry => {
     if (!record(entry) || !wordForm(entry.word) || !wordConcept(entry.concept)) return false
@@ -357,7 +366,7 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
   const burning = new Set<number>()
   if (!optional(world.fires, fires => list(fires, fire => {
     if (!record(fire) || !finite(fire.cell) || !cellIndex(fire.cell) || burning.has(fire.cell) ||
-        !between(fire.intensity, 0, 1) || !between(fire.fuel, 0, 1)) return false
+        !optional(fire.hearth, flag => flag === true) || !between(fire.intensity, 0, 1) || !between(fire.fuel, 0, 1)) return false
     burning.add(fire.cell)
     return true
   }, cellCount))) return false

@@ -1,4 +1,5 @@
 import type { Human, Position, World } from '../../types/simulation'
+import { canEnterCave, settleCaveOccupant } from '../caves'
 import { PHYSIOLOGY } from '../constants'
 import { effectiveSpeed } from '../humanLife'
 import { traversableFraction } from '../terrainMovement'
@@ -17,6 +18,9 @@ export function moveHuman(world: World, human: Human, direction: Position, dt: n
   const destination = { x: human.x + dx, y: human.y + dy }
   const fraction = traversableFraction(world, human, destination)
   if (fraction === 0) return
-  human.x += dx * fraction
-  human.y += dy * fraction
+  const next = { x: human.x + dx * fraction, y: human.y + dy * fraction }
+  if (!canEnterCave(world, human, next)) return
+  human.x = next.x
+  human.y = next.y
+  settleCaveOccupant(world, human)
 }

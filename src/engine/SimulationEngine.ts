@@ -12,6 +12,9 @@ import { updateDisasters } from './disasters'
 import { updateApparitions } from './divinePresence'
 import { climateOf, COLD_ALERT_C, DRY_AIR_RH, HEAT_ALERT_C, updateSurfaceMoisture } from './climate'
 import { updateChemistry } from './chemistry'
+import { updateHearths } from './hearth'
+import { updateCooking } from './cooking'
+import { refreshCaveResidents } from './caves'
 import { updateFire } from './fireSystem'
 import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
@@ -76,6 +79,7 @@ export class SimulationEngine {
     const result = applyGodPower(this.world, command, this.random.next)
     this.world.randomState = this.random.state
     if (result.ok && command.power !== 'inspect') {
+      refreshCaveResidents(this.world)
       recordIslandEvent(this.world, 'divine', result.message, result.humanId ?? result.event?.humanId)
     }
     if (result.event) this.publish(result.event)
@@ -132,9 +136,12 @@ export class SimulationEngine {
       updateResources(this.world, TICK_SECONDS)
       updateForest(this.world, TICK_SECONDS, emit)
       updateMaterialGrowth(this.world, TICK_SECONDS)
+      updateHearths(this.world, TICK_SECONDS)
+      updateCooking(this.world, TICK_SECONDS)
       updateChemistry(this.world, TICK_SECONDS, climate)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
-      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit)
+      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate)
+      refreshCaveResidents(this.world)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
       if (bites.length) observeWolfBites(this.world, bites, this.brain, emit)
       let displayRequested = false

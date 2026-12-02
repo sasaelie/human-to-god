@@ -1,6 +1,6 @@
 import type { AnimalSpecies, BerryKind, Position } from './simulation'
 
-export const materialKinds = ['stone', 'branch', 'fiber', 'bone', 'salt', 'charcoal', 'clay', 'mineral', 'hide'] as const
+export const materialKinds = ['stone', 'branch', 'fiber', 'bone', 'salt', 'charcoal', 'clay', 'mineral', 'hide', 'meat'] as const
 export type MaterialKind = (typeof materialKinds)[number]
 
 export interface ImplementPractice {
@@ -21,6 +21,10 @@ export interface MaterialPart {
   fragmentOf?: string
   /** Accumulated exposure to a fire, until the wood chars. */
   heatExposure?: number
+  /** A spark-bearing stone, a burning branch, or the cooking progress of a meat portion. */
+  fireStone?: true
+  lit?: true
+  cooked?: number
 }
 
 export interface MaterialObject {

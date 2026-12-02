@@ -1,3 +1,4 @@
+import { paintHearthBed } from './landmarkIllustration'
 import type { World } from '../types/simulation'
 import { rootedTreesAt } from '../engine/forest'
 import type { MapBounds } from './camera'
@@ -73,14 +74,22 @@ export function drawFire(ctx: Ink, world: World, scale: number, reducedMotion: b
   if (!world.fires?.length) return
   const outer = new Path2D(), warm = new Path2D(), core = new Path2D()
   const time = reducedMotion ? 0 : world.elapsedSeconds
-  for (const { cell, intensity } of world.fires) {
+  for (const { cell, intensity, hearth } of world.fires) {
     const x = cell % world.width + 0.5, y = Math.floor(cell / world.width) + 0.6
     if (x < bounds.left - 4 || x > bounds.right + 4 || y < bounds.top - 2 || y > bounds.bottom + 8) continue
     const seed = Math.imul(cell ^ world.seed, 0x9e3779b1) >>> 0
     const phase = ((seed >>> 4) % 628) / 100
     const flicker = Math.sin(time * 4.2 + phase) * 0.08 + Math.sin(time * 2.7 + 2 * phase) * 0.04
     const heat = Math.max(0, Math.min(1, intensity))
-    const size = world.tiles[cell]?.biome === 'forest' ? 3.2 : 1.9
+    if (hearth) {
+      const unit = Math.max(.095, .85 / scale)
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(unit, unit)
+      paintHearthBed(ctx)
+      ctx.restore()
+    }
+    const size = hearth ? 1.15 : world.tiles[cell]?.biome === 'forest' ? 3.2 : 1.9
     const h = Math.max(8 / scale, size) * (0.56 + 0.44 * heat) * (1 + flicker)
     const w = h * 0.34
     const lean = w * (0.16 + 0.28 * Math.sin(time * 3.6 + phase))

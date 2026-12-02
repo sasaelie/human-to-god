@@ -7,7 +7,8 @@ import { climateOf, type Climate } from '../engine/climate'
 import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, chargeAt, type ChargeMode, type ChargePress, type MapBounds, type MapView } from '../renderer/camera'
-import { pickIllustration, type MapHit } from '../renderer/entityIllustration'
+import { pickCave, pickHearth } from '../renderer/landmarkIllustration'
+import { pickGroundMaterial, pickIllustration, type MapHit } from '../renderer/entityIllustration'
 import { drawKeyboardTarget, drawSelection, isDivineEffect, MapEffects } from '../renderer/mapEffects'
 import { drawApparitions, pickApparition } from '../renderer/apparitionIllustration'
 import { drawWeather } from '../renderer/weatherIllustration'
@@ -36,6 +37,7 @@ interface GameCanvasProps {
   chargeMode: ChargeMode
   angelOrigin?: Position | null
   inspecting: boolean
+  movingObjects?: boolean
   onZoomChange?: (percent: number) => void
   onViewChange?: (view: MapView) => void
   onTap?: (point: Position, radius: number, hit: MapHit, charge?: number) => void
@@ -63,7 +65,7 @@ function mapLayout(world: World) {
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { world, layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
+  { world, layers, selectedId, showSignals, inspecting, movingObjects, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const meter = useRef<HTMLDivElement>(null)
@@ -71,12 +73,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
   const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
-  const current = useRef({ layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap })
+  const current = useRef({ layers, selectedId, showSignals, inspecting, movingObjects, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
 
   useLayoutEffect(() => {
-    current.current = { layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }
-  }, [layers, selectedId, showSignals, inspecting, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap])
+    current.current = { layers, selectedId, showSignals, inspecting, movingObjects, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }
+  }, [layers, selectedId, showSignals, inspecting, movingObjects, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap])
 
   useLayoutEffect(() => { invalidate.current?.() }, [layers, selectedId, showSignals, angelOrigin])
   useLayoutEffect(() => { cancelInput.current?.() }, [chargePower, chargeMode])
@@ -262,7 +264,11 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
     const binding = bindCamera(canvas, camera, schedule, (point, radius, scale, charge) => {
-      const { layers, inspecting } = current.current
+      const { layers, inspecting, movingObjects } = current.current
+      if (movingObjects) {
+        current.current.onTap?.(point, radius, { objectId: pickGroundMaterial(world, point, scale) }, charge)
+        return
+      }
       let hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
       const foreground = hit.entityId || hit.remainsId || hit.objectId || hit.poolId
       if ((layers.relief || world.burnScars?.length) && (inspecting || !foreground)) {
@@ -276,6 +282,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       }
       if (layers.entities && inspecting) {
         hit.apparitionId = pickApparition(world, point, scale, !!(foreground || hit.treeId))
+      }
+      if (inspecting && !hit.apparitionId) {
+        hit.landmark = pickHearth(world, point, scale)
+        if (!hit.landmark && layers.relief && !hit.entityId && !hit.objectId && !hit.remainsId && !hit.poolId) {
+          hit.landmark = pickCave(world, point, scale)
+        }
       }
       current.current.onTap?.(point, radius, hit, charge)
     }, { mode: () => current.current.chargePower && current.current.chargeMode, preview })

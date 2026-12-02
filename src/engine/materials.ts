@@ -17,7 +17,7 @@ const boneMassKg = { rabbit: 0.012, deer: 0.28, wolf: 0.11, ibex: 0.20, beaver: 
 export const hideMassKg = { rabbit: 0.18, deer: 1.4, wolf: 0.83, ibex: 1.0, beaver: 0.45, fox: 0.36 } as const
 export const materialNames = {
   stone: 'pierre', branch: 'branche', fiber: 'fibre végétale', bone: 'os',
-  salt: 'sel', charcoal: 'charbon de bois', clay: 'argile', mineral: 'minéral', hide: 'peau',
+  salt: 'sel', charcoal: 'charbon de bois', clay: 'argile', mineral: 'minéral', hide: 'peau', meat: 'viande',
 } as const satisfies Record<MaterialKind, string>
 
 // Relative mechanical properties on a game scale, not Mohs values or anatomical bone counts.
@@ -30,6 +30,7 @@ export const materialProperties = {
   charcoal: { hardness: 0.15, roughness: 0.30, flexibility: 0.02, mass: 0.14 },
   clay:     { hardness: 0.16, roughness: 0.12, flexibility: 0.10, mass: 0.38 },
   mineral:  { hardness: 0.79, roughness: 0.69, flexibility: 0.01, mass: 0.30 },
+  meat:     { hardness: 0.06, roughness: 0.10, flexibility: 0.24, mass: 0.30 },
   hide:     { hardness: 0.22, roughness: 0.22, flexibility: 0.84, mass: 0.65 },
 } as const satisfies Record<MaterialKind, { hardness: number; roughness: number; flexibility: number; mass: number }>
 
@@ -44,7 +45,15 @@ export function mainMaterial(object: Pick<MaterialObject, 'parts'>): MaterialKin
 export function materialLabel(object: MaterialObject): string {
   if (object.location.tool === 'basket') return 'panier en fibres'
   if (object.location.tool === 'barkGuard') return 'brassard d’écorce'
-  return object.parts.map(part => part.fragmentOf ? `fragment de ${materialNames[part.kind]}` : materialNames[part.kind]).join(' + ')
+  return object.parts.map(part => {
+    if (part.fireStone) return 'pierre à feu'
+    if (part.lit) return 'branche enflammée'
+    if (part.kind === 'meat') {
+      if ((part.cooked ?? 0) >= 1) return 'viande cuite'
+      return (part.cooked ?? 0) > 0 ? 'viande partiellement cuite' : 'viande crue'
+    }
+    return part.fragmentOf ? `fragment de ${materialNames[part.kind]}` : materialNames[part.kind]
+  }).join(' + ')
 }
 
 export function carriedObjects(world: World, humanId: string): MaterialObject[] {
@@ -88,6 +97,25 @@ export function depositMaterial(world: World, kind: MaterialKind, point: Positio
   return object
 }
 
+/** Give a finite, pre-existing subset of the native stone stock a distinct property. */
+export function initializeFireStones(world: World): void {
+  if (world.fireStonesSeeded || !world.objects || world.materialStockPending) return
+  const counts = new Map<IslandId, number>()
+  for (const object of world.objects) {
+    for (const part of object.parts) {
+      if (part.kind !== 'stone' || !part.sourceId?.startsWith('terrain-')) continue
+      const cell = Number(part.sourceId.slice(8))
+      const island = world.tiles[cell]?.island
+      if (!island) continue
+      const count = counts.get(island) ?? 0
+      if (count >= (island === 'main' ? 8 : 3)) continue
+      part.fireStone = true
+      counts.set(island, count + 1)
+    }
+  }
+  world.fireStonesSeeded = true
+}
+
 /** Reconstruct one initial stock for each island without consuming an ecological random draw. */
 export function initializeMaterials(world: World): void {
   if (world.objects !== undefined && !world.materialStockPending) return
@@ -128,6 +156,7 @@ export function initializeMaterials(world: World): void {
       }
     }
   }
+  initializeFireStones(world)
   for (const human of world.humans) if (human.hide) equipNewHide(world, human, human.hide)
 }
 
@@ -549,7 +578,7 @@ const shelterShape = {
   stone: { support: 0.9, area: 0.02 }, branch: { support: 1.5, area: 0.07 },
   fiber: { support: 0, area: 0.40 }, bone: { support: 1.0, area: 0.04 }, hide: { support: 0, area: 1.65 },
   salt: { support: 0, area: 0 }, charcoal: { support: 0.12, area: 0.03 },
-  clay: { support: 0.08, area: 0.12 }, mineral: { support: 0.8, area: 0.02 },
+  meat: { support: 0, area: 0 }, clay: { support: 0.08, area: 0.12 }, mineral: { support: 0.8, area: 0.02 },
 } satisfies Record<MaterialKind, { support: number; area: number }>
 
 export function supportedArea(parts: readonly { kind: MaterialKind; mass: number }[]): number {
@@ -567,6 +596,13 @@ interface ShelterIndex {
   byCell: Map<number, MaterialObject[]>
 }
 const shelterIndices = new WeakMap<World, ShelterIndex>()
+
+/** Move the same stored materials and invalidate the shelter footprint if needed. */
+export function moveGroundObject(world: World, object: MaterialObject, point: Position): void {
+  if (object.location.kind !== 'ground') return
+  object.location = { ...object.location, x: point.x, y: point.y }
+  if (object.parts.length > 1) shelterIndices.delete(world)
+}
 
 /** Only bound pieces resting on the ground can suspend a rain-facing surface. */
 export function materialShelterAt(world: World, x: number, y: number, exclude?: MaterialObject): number {

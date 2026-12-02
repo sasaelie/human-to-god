@@ -1,6 +1,8 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, graze,
   islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
+import { canEnterCave, caveOccupancy, settleCaveOccupant, shelteredCave, worldCaves } from '../caves'
+import { climateOf, COLD_ALERT_C, localAirTemperature, type WeatherConditions } from '../climate'
 import { PHYSIOLOGY, WILDLIFE } from '../constants'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { assistedHunt } from '../huntingEquipment'
@@ -51,12 +53,29 @@ function move(
   for (const turn of [0, 0.55, -0.55, 1.15, -1.15, 1.8, -1.8, Math.PI]) {
     const direction = heading + turn
     const next = { x: animal.x + Math.cos(direction) * distance, y: animal.y + Math.sin(direction) * distance }
-    if (!crossesLand(world, animal, next, island)) continue
+    if (!crossesLand(world, animal, next, island) || !canEnterCave(world, animal, next)) continue
     animal.x = next.x
     animal.y = next.y
+    settleCaveOccupant(world, animal)
     motion.heading = direction
     return
   }
+}
+
+/** These den-using species may enter a nearby refuge in harsh weather during calm activity. */
+function seekColdShelter(world: World, weather: WeatherConditions, animal: Animal, island: IslandId, motion: Motion, dt: number): boolean {
+  if (animal.species !== 'rabbit' && animal.species !== 'fox') return false
+  const cell = Math.floor(animal.y) * world.width + Math.floor(animal.x)
+  if (weather.weather !== 'snow' && localAirTemperature(world, cell, weather.temperature) > COLD_ALERT_C) return false
+  if (shelteredCave(world, animal)) return true
+  const cave = worldCaves(world).find(candidate => candidate.id === island)
+  if (!cave) return false
+  const dx = cave.x - animal.x, dy = cave.y - animal.y
+  const distance = Math.hypot(dx, dy)
+  if (distance > WILDLIFE.preySight || caveOccupancy(world, cave) >= cave.capacity ||
+      !crossesLand(world, animal, cave, island)) return false
+  move(world, animal, island, motion, Math.atan2(dy, dx), Math.min(distance, dt * WILDLIFE.patrolSpeed))
+  return true
 }
 
 /** Once per wander interval, look for a reachable patch on this bank or slope. */
@@ -88,8 +107,18 @@ function feedPredator(predator: Extract<Animal, { kind: 'predator' }>, meal: Pre
   delete predator.signal
 }
 
+/** A large kill yields a spare portion after the meal; a small kill only its skin and bones. */
+function leaveEatenPrey(world: World, prey: Animal): void {
+  leaveRemains(world, prey)
+  if (prey.species === 'deer' || prey.species === 'ibex') return
+  const body = world.remains?.at(-1)
+  if (body?.sourceId === prey.id) body.meatTaken = true
+}
+
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
-export function updateWildlife(world: World, dt: number, random: Random, emit?: WorldEventSink): WildlifeBite[] {
+export function updateWildlife(
+  world: World, dt: number, random: Random, emit?: WorldEventSink, weather: WeatherConditions = climateOf(world),
+): WildlifeBite[] {
   const bites: WildlifeBite[] = []
   if (!world.animals.length || !Number.isFinite(dt) || dt <= 0) return bites
   if (world.foragePatches?.length && Math.floor((world.elapsedSeconds + 1e-8) / 60) !== Math.floor((world.elapsedSeconds + dt + 1e-8) / 60)) {
@@ -144,6 +173,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
         move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
         continue
       }
+      if (!seeking && seekColdShelter(world, weather, predator, island, motion, adultSeconds)) continue
       const changingHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)
       if (changingHeading) heading = courtshipHeading(world, predator, island, predators) ?? heading
@@ -203,6 +233,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
       const onRock = animal.species === 'ibex' && world.tiles[Math.floor(animal.y) * world.width + Math.floor(animal.x)].biome === 'rock'
       move(world, animal, island, motion, heading, dt * WILDLIFE.preyFleeSpeed * (onRock ? 1.35 : 1))
     } else {
+      if (seekColdShelter(world, weather, animal, island, motion, dt)) continue
       graze(world, animal, dt)
       const newHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)
@@ -224,7 +255,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
   if (captured.size) {
     world.animals = world.animals.filter(animal => {
       if (!captured.has(animal)) return true
-      leaveRemains(world, animal)
+      leaveEatenPrey(world, animal)
       return false
     })
   }
@@ -244,7 +275,7 @@ export function tryHuntPrey(world: World, hunter: Human, target: Animal, random:
     WILDLIFE.huntSpeedWeight * effectiveSpeed(human)
   if (!assistedHunt(world, human, chance, random)) return false
   const [prey] = world.animals.splice(preyIndex, 1)
-  leaveRemains(world, prey)
+  leaveEatenPrey(world, prey)
   human.hunger = Math.max(0, human.hunger - WILDLIFE.huntFood)
   return true
 }

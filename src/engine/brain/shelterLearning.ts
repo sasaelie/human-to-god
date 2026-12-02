@@ -2,6 +2,7 @@ import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity 
 import type { Human, World } from '../../types/simulation'
 import type { AgentPerception } from './AgentBrain'
 import { climateOf } from '../climate'
+import { shelteredCave } from '../caves'
 import { canopyCoverAt, coverAt, isWadingAt } from '../exposure'
 import { cellAt } from '../disasterTerrain'
 import { logHuman } from '../islandJournal'
@@ -53,10 +54,11 @@ export function assessShelterTrial(world: World, human: Human): void {
   if (object?.location.kind !== 'ground' || Math.hypot(object.location.x - placed.x, object.location.y - placed.y) > 0.1 ||
       missingKinds(trial.materials, kindsOf(object))?.length !== 0) return
 
+  if (shelteredCave(world, human)) return
   const canopy = canopyCoverAt(world, human.x, human.y)
   const otherShelter = materialShelterAt(world, human.x, human.y, object)
   const background = 1 - (1 - canopy) * (1 - otherShelter)
-  const difference = coverAt(world, human.x, human.y) - placed.coverBefore
+  const difference = coverAt(world, human.x, human.y, human) - placed.coverBefore
   // Background changes or an existing roof can mask the effect of this particular object.
   if (Math.abs(background - placed.coverBefore) >= perceptible || (background >= perceptible && difference < perceptible)) return
   const previous = human.shelterLesson

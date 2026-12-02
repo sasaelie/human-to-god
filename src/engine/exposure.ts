@@ -1,3 +1,5 @@
+import { caveAt, caveClimateTemperature, shelteredCave } from './caves'
+import { nearHearth, torchHeatAt } from './hearth'
 import { isFlooded } from './disasterTerrain'
 import type { Human, Position, World } from '../types/simulation'
 import { climateOf, localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
@@ -53,8 +55,14 @@ export function canopyCoverAt(world: World, x: number, y: number): number {
   return cover
 }
 
-/** Independent tree crowns and nearby constructions intercept part of the same rainfall. */
-export function coverAt(world: World, x: number, y: number): number {
+/** Roof protection at a point; living bodies need a place inside a cave. */
+export function coverAt(world: World, x: number, y: number, occupant?: { id: string }): number {
+  const cave = occupant ? shelteredCave(world, { x, y, id: occupant.id }) : caveAt(world, x, y)
+  if (cave) return 1
+  return outdoorCover(world, x, y)
+}
+
+function outdoorCover(world: World, x: number, y: number): number {
   const canopy = canopyCoverAt(world, x, y)
   const shelter = materialShelterAt(world, x, y)
   return 1 - (1 - canopy) * (1 - shelter)
@@ -132,16 +140,18 @@ export function thermalTarget(exchange: number): number {
 
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): BodyExposure {
-  const cover = coverAt(world, human.x, human.y)
+  const cave = shelteredCave(world, human)
+  const cover = cave ? 1 : outdoorCover(world, human.x, human.y)
   const wind = (climate.windKph ?? 0) * (1 - cover)
   const cell = Math.floor(human.y) * world.width + Math.floor(human.x)
-  const air = localAirTemperature(world, cell, climate.temperature)
+  const outdoors = localAirTemperature(world, cell, climate.temperature)
+  const air = cave ? caveClimateTemperature(outdoors) : outdoors
   const humidity = (climate.relativeHumidity ?? (climate.weather === 'clear' ? 50 : 85)) / 100
   const wading = isWadingAt(world, cell)
-  const snow = snowDepthAt(world, cell)
+  const snow = cave ? 0 : snowDepthAt(world, cell)
   let change: number // Percentage points of body wetness per simulated second.
   if (wading) change = 18
-  else if (climate.weather !== 'clear') change = (air <= SNOW_THRESHOLD_C ? 1.4 : 5) * (1 - cover)
+  else if (!cave && climate.weather !== 'clear') change = (air <= SNOW_THRESHOLD_C ? 1.4 : 5) * (1 - cover)
   else change = -(0.8 + 0.12 * Math.max(0, air) + 0.055 * wind) * (1.45 - humidity)
 
   const before = human.wetness ?? 0
@@ -157,8 +167,11 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
   const clothing = human.hide ? 3.5 : 0
   const work = human.moveDirection && human.activity === 'acting' ? 2 : 0
-  const ambientExchange = air + sunlight + work + radiantHeat(world, cell) + 5 * humidity * hotAir
+  const warmth = radiantHeat(world, cell) + 12 * torchHeatAt(world, human)
+  const exchange = air + sunlight + work + warmth + 5 * humidity * hotAir
     - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)
+  // Within reach of a fueled hearth the cold load stops accumulating, even in a winter storm.
+  const ambientExchange = exchange < 12 && nearHearth(world, human) ? 12 : exchange
   const target = thermalTarget(ambientExchange + clothing)
   const previous = human.thermalLoad ?? 0
   const decay = Math.exp(-0.15 * seconds)

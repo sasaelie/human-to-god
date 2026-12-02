@@ -1,3 +1,4 @@
+import { caveAt, shelteredCave, caveClimateTemperature } from './caves'
 import { isFlooded } from './disasterTerrain'
 import type { MaterialKind, MaterialObject } from '../types/materials'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER, type BrinePool } from '../types/chemistry'
@@ -27,6 +28,7 @@ export function describeComposition(object: MaterialObject): CompositionDescript
     charcoal: { label: 'Charbon de bois', note: 'Matière riche en carbone, composition variable.' },
     clay: { label: 'Argile', note: 'Mélange de minéraux argileux et d’impuretés.' },
     mineral: { label: 'Roche ferrugineuse', note: 'Roche contenant des minéraux riches en fer.' },
+    meat: { label: 'Viande', note: 'Tissu animal composé notamment d’eau, de protéines et de lipides.' },
     hide: { label: 'Peau animale', note: 'Matière animale contenant notamment de l’eau et du collagène.' },
   }
   return [...new Set(object.parts.map(part => part.kind))].map(kind => materials[kind])
@@ -154,27 +156,31 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     const x = Math.floor(position.x), y = Math.floor(position.y)
     const cell = y * world.width + x
     const tile = world.tiles[cell]
-    const temperature = localAirTemperature(world, cell, weather.temperature)
+    const location = object.location
+    const cave = location.kind === 'ground' ? caveAt(world, position.x, position.y)
+      : shelteredCave(world, { ...position, id: location.humanId })
+    const outside = localAirTemperature(world, cell, weather.temperature)
+    const temperature = cave ? caveClimateTemperature(outside) : outside
     const inPool = object.location.kind === 'ground' && (world.brinePools ?? []).some(pool =>
       pool.waterKg > 0 && Math.floor(pool.x) === x && Math.floor(pool.y) === y)
     const immersed = inPool || isFlooded(world, cell) || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
       tile.freshwater === 'river' || tile.freshwater === 'lake'))
     let change: number
     if (immersed) change = 0.18
-    else if (weather.weather === 'rain' || weather.weather === 'snow') {
+    else if (!cave && (weather.weather === 'rain' || weather.weather === 'snow')) {
       const canopy = canopyCoverAt(world, position.x, position.y)
       const shelter = materialShelterAt(world, position.x, position.y, object)
       const cover = 1 - (1 - canopy) * (1 - shelter)
       change = (temperature > SNOW_THRESHOLD_C ? 0.05 : 0.014) * (1 - cover)
-    } else if (object.location.kind === 'ground' && temperature > 0 && snowDepthAt(world, cell) > 0) {
+    } else if (!cave && object.location.kind === 'ground' && temperature > 0 && snowDepthAt(world, cell) > 0) {
       change = 0.02 // Liquid meltwater reaches material in contact with the snowpack.
-    } else change = -(0.008 + 0.0012 * Math.max(0, temperature) + 0.00055 * (weather.windKph ?? 0)) * drying
+    } else change = -(0.008 + 0.0012 * Math.max(0, temperature) + 0.00055 * (cave ? 0 : weather.windKph ?? 0)) * drying
     object.wetness = Math.max(0, Math.min(1, object.wetness + change * seconds))
     if (object.location.kind !== 'ground') continue
     const intensity = heat.get(cell) ?? 0
     if (!intensity || object.wetness >= 0.7) continue
     for (const part of object.parts) {
-      if (part.kind !== 'branch') continue
+      if (part.kind !== 'branch' || part.lit) continue
       part.heatExposure = Math.min(HEAT_TO_CHAR, (part.heatExposure ?? 0) + seconds * intensity)
       if (part.heatExposure < HEAT_TO_CHAR) continue
       const originalMass = part.mass

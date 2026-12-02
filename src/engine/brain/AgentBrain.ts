@@ -1,3 +1,4 @@
+import type { MealAction, MealPerception } from '../cooking'
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { Cooperation } from '../../types/cooperation'
 import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
@@ -27,6 +28,7 @@ export type HideMotive = 'warmth' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly meals?: MealPerception
   readonly shelter?: import('./shelterLearning').ShelterPerception
   readonly id: string
   readonly time: number
@@ -82,13 +84,14 @@ export type CollectiveDecision =
   | { type: 'rally'; targetId: string; leaderId?: string }
 
 export type AgentDecision =
+  | MealAction
   | CollectiveDecision
   | ToolDecision
   | { type: 'manipulate'; action: MaterialAction; purpose?: 'shelter' | HideMotive }
   | { type: 'followHint'; sourceId: string; direction?: Position }
-  | { type: 'idle'; reason?: 'thermalRelief' }
+  | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide'; targetId?: string; purpose?: HideMotive }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire'; fireCell?: number; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 
@@ -175,7 +178,16 @@ export interface WornExperience {
   readonly position: Readonly<Position>
 }
 
-export type Experience = WornExperience | ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
+export interface MealExperience {
+  readonly kind: 'rawMeat' | 'cookedMeat'
+  readonly action: 'tasteMeat'
+  readonly position: Readonly<Position>
+  readonly deltaHealth: 0
+  readonly deltaHunger: number
+  readonly deltaEnergy: number
+}
+
+export type Experience = MealExperience | WornExperience | ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

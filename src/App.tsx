@@ -6,6 +6,8 @@ import { cellAt } from './engine/disasterTerrain'
 import { CompassRose } from './components/CompassRose'
 import { GodDock, initialChoices } from './components/GodDock'
 import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
+import { LandmarkInspector, surveyLandmark, type LandmarkView } from './components/LandmarkInspector'
+import type { LandmarkHit } from './renderer/landmarkIllustration'
 import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
 import { NatureInspector, type NatureSubject } from './components/NatureInspector'
 import { IslandJournalSheet } from './components/IslandJournalSheet'
@@ -47,9 +49,10 @@ function entityCounts(world: World) {
 
 type Observation = ({ kind: 'person' } & HumanInspection) |
   { kind: 'apparition'; sign: DivineApparition; at: number } |
+  { kind: 'landmark'; subject: LandmarkView } |
   { kind: 'material'; subject: MaterialSubject } |
   { kind: 'nature'; subject: NatureSubject; family: FamilyDetails } | { kind: 'stats'; stats: WorldStats }
-type ObservationTarget = { kind: 'apparition'; id: string } | { kind: 'person' | 'nature'; id: string; initialTab?: 'Paroles' } |
+type ObservationTarget = { kind: 'landmark'; site: LandmarkHit } | { kind: 'apparition'; id: string } | { kind: 'person' | 'nature'; id: string; initialTab?: 'Paroles' } |
   { kind: 'object' | 'pool'; id: string; partIds?: readonly string[] } | { kind: 'stats' }
 
 interface GameProps {
@@ -75,6 +78,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [view, setView] = useState<MapView>()
   const [layers, setLayers] = useState<MapLayers>({ relief: true, entities: true, labels: true })
   const [power, setPower] = useState<MapPower>('inspect')
+  const [movingId, setMovingId] = useState<string | null>(null)
   const [angelOrigin, setAngelOrigin] = useState<Position | null>(null)
   const [choices, setChoices] = useState(initialChoices)
   const [climate, setClimate] = useState(() => climateOf(world))
@@ -116,6 +120,12 @@ function Game({ simulation, restored, game }: GameProps) {
       previous.relativeHumidity === next.relativeHumidity ? previous : next)
     const watching = target.current
     if (!watching) return
+    if (watching.kind === 'landmark') {
+      const subject = surveyLandmark(world, watching.site)
+      if (subject) setObservation({ kind: 'landmark', subject })
+      else { closeObservation(); setNotice({ text: 'Le foyer s’est éteint.' }) }
+      return
+    }
     if (watching.kind === 'stats') {
       setObservation({ kind: 'stats', stats: simulation.getStats() })
       return
@@ -269,18 +279,23 @@ function Game({ simulation, restored, game }: GameProps) {
   }
 
   useEffect(() => {
-    if (!angelOrigin) return
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelAngel() }
-    const hide = () => { if (document.hidden) cancelAngel() }
+    if (!angelOrigin && !movingId) return
+    const cancel = () => {
+      if (angelOrigin) cancelAngel()
+      else { setMovingId(null); setNotice({ text: 'Déplacement de l’objet annulé.' }) }
+    }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel() }
+    const hide = () => { if (document.hidden) cancel() }
     window.addEventListener('keydown', escape)
     document.addEventListener('visibilitychange', hide)
     return () => {
       window.removeEventListener('keydown', escape)
       document.removeEventListener('visibilitychange', hide)
     }
-  }, [angelOrigin])
+  }, [angelOrigin, movingId])
 
   function selectPower(next: MapPower) {
+    setMovingId(null)
     setAngelOrigin(null)
     if (isChargeablePower(next)) {
       setChoices(previous => previous.phenomenon === next ? previous : { ...previous, phenomenon: next })
@@ -294,7 +309,7 @@ function Game({ simulation, restored, game }: GameProps) {
       setChoices(previous => previous.flora === next ? previous : { ...previous, flora: next })
     }
     if (next === 'spawn_tree') setLayers(previous => previous.relief ? previous : { ...previous, relief: true })
-    if (next === 'spawn_prey' || next === 'spawn_predator' || next === 'spawn_food' ||
+    if (next === 'move_object' || next === 'spawn_prey' || next === 'spawn_predator' || next === 'spawn_food' ||
         next === 'spawn_human' || next === 'illuminate' || next === 'spawn_dread' || next === 'spawn_angel') {
       setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
     }
@@ -314,6 +329,26 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function mapTap(point: Position, radius: number, hit: MapHit, charge?: number) {
     setShowWelcome(false)
+    if (power === 'move_object') {
+      if (!movingId) {
+        const object = hit.objectId && world.objects?.find(item => item.id === hit.objectId && item.location.kind === 'ground')
+        if (object) setMovingId(object.id)
+        setNotice({ text: object ? 'Touchez le sol où déposer cet objet.' : 'Touchez un objet au sol.' })
+      } else {
+        const result = game.onPower({ power: 'move_object', targetId: movingId, point, radius })
+        if (result.ok || !world.objects?.some(item => item.id === movingId && item.location.kind === 'ground')) setMovingId(null)
+        setNotice({ text: result.message })
+        refreshSnapshot()
+        canvas.current?.refreshEntities()
+      }
+      return
+    }
+    if (power === 'inspect' && hit.landmark) {
+      target.current = { kind: 'landmark', site: hit.landmark }
+      setNotice(null)
+      refreshSnapshot()
+      return
+    }
     if (power === 'illuminate') {
       if (hit.entityId && world.humans.some(person => person.id === hit.entityId)) illuminate(hit.entityId)
       else setNotice({ text: 'Touchez un humain vivant pour lui donner l’Illumination.' })
@@ -456,6 +491,7 @@ function Game({ simulation, restored, game }: GameProps) {
           onTap={mapTap}
           selectedId={selectedId}
           inspecting={power === 'inspect'}
+          movingObjects={power === 'move_object'}
           angelOrigin={angelOrigin}
           chargePower={isChargeablePower(power) ? power : undefined}
           chargeMode={choices.chargeMode}
@@ -492,7 +528,7 @@ function Game({ simulation, restored, game }: GameProps) {
         <div className={notice?.teaching ? 'sr-only' : 'map-notice' + (message ? ' visible' : '')} role="status">
           {message}
         </div>
-        <GodDock active={power} choices={choices} placingAngel={!!angelOrigin} onCancelAngel={cancelAngel} onSelect={selectPower} onChange={(next, selected) => {
+        <GodDock movingObject={!!movingId} active={power} choices={choices} placingAngel={!!angelOrigin} onCancelAngel={cancelAngel} onSelect={selectPower} onChange={(next, selected) => {
           setChoices(next)
           selectPower(selected)
         }} />
@@ -524,6 +560,8 @@ function Game({ simulation, restored, game }: GameProps) {
           onInspect={inspectIndividual}
           onClose={() => setIslandPanel(null)} />
       )}
+      {observation?.kind === 'landmark' && <LandmarkInspector subject={observation.subject} onClose={closeObservation}
+        onIndividual={inspectIndividual} onObject={id => inspectMaterial({ kind: 'object', id })} />}
       {observation?.kind === 'apparition' && <ApparitionInspector sign={observation.sign} at={observation.at} onClose={closeObservation} />}
       {observation?.kind === 'person' && (
         <InspectorSheet

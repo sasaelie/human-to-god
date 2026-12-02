@@ -24,6 +24,7 @@ import { applyMaterialAction, craftMaterialSources, materialOpportunities, mater
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { hideWithinReach, visibleHide } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
+import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire } from '../cooking'
 import { consumeBerry } from './resourceSystem'
 import { animalNames } from '../family'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
@@ -35,7 +36,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekCookingFire'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -85,7 +86,7 @@ export function senseContext(world: World, human: Human, temperature = climateOf
     time: world.elapsedSeconds, hunger: human.hunger, energy: human.energy, thirst: human.thirst ?? HYDRATION.initialThirst,
     wetness: human.wetness ?? 0,
     temperature: localAirTemperature(world, Math.floor(human.y) * world.width + Math.floor(human.x), temperature),
-    canopyCover: coverAt(world, human.x, human.y),
+    canopyCover: coverAt(world, human.x, human.y, human),
   }
 }
 
@@ -128,6 +129,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
+    meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
     shelter: perceiveShelter(world, human, context.canopyCover ?? 0, materialOptions, surroundings.held, surroundings.ground),
     materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
@@ -361,6 +363,15 @@ export function applyDecision(
     if (!Number.isFinite(magnitude) || magnitude === 0) return
     const step = { x: direction.x / magnitude, y: direction.y / magnitude }
     if (!walkable(world, human, step)) return
+    if (decision.reason === 'seekCookingFire') {
+      if (decision.fireCell === undefined || !world.objects?.some(piece => piece.location.kind === 'carried' &&
+        piece.location.humanId === human.id && foodStage(piece) === 'raw')) return
+      const fire = visibleCookingFire(world, human, SIGHT_RADIUS, decision.fireCell)
+      if (!fire || fire.inReach || step.x * (fire.x - human.x) + step.y * (fire.y - human.y) <= 0) return
+      human.activity = 'acting'
+      human.moveDirection = step
+      return
+    }
     if (decision.reason === 'seekHide') {
       if (!decision.targetId) return
       const source = visibleHide(world, human, SIGHT_RADIUS, materialsInReach(world, human, SIGHT_RADIUS), decision.targetId)
@@ -382,13 +393,24 @@ export function applyDecision(
     return
   }
 
+  if (decision?.type === 'cutMeat' || decision?.type === 'placeByFire' || decision?.type === 'eatMeat') {
+    const meal = resolveMeal(world, human, decision)
+    if (!meal) return
+    const memories = human.mealKnowledge ??= {}
+    const previous = memories[meal.stage] ?? unknownRest
+    memories[meal.stage] = reinforced(world, human, brain, previous, { action: 'tasteMeat',
+      kind: meal.stage === 'cooked' ? 'cookedMeat' : 'rawMeat', position: { x: human.x, y: human.y },
+      deltaHunger: meal.deltaHunger, deltaEnergy: meal.deltaEnergy, deltaHealth: 0 }, context)
+    if (!previous.confidence) emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+    return
+  }
   if (decision?.type === 'manipulate') {
     if (decision.purpose === 'warmth' || decision.purpose === 'imitation') {
       const source = world.objects?.find(object => object.id === decision.action.targetId)
       if (human.hide || !source || !wearableSpecies(source)) return
     }
     const coverBefore = human.shelterTrial && decision.action.gesture === 'drop'
-      ? context?.canopyCover ?? coverAt(world, human.x, human.y) : 0
+      ? context?.canopyCover ?? coverAt(world, human.x, human.y, human) : 0
     const observed = applyMaterialAction(world, human, decision.action)
     if (!observed) return
     if (observed.success) recordShelterGesture(world, human, decision.action, coverBefore)

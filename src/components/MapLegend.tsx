@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { MaterialKind } from '../types/materials'
+import { paintCave, paintHearthBed, paintTorchFlame } from '../renderer/landmarkIllustration'
 import { paintBrinePool, paintMaterial } from '../renderer/materialIllustration'
 import { paintApparition } from '../renderer/apparitionIllustration'
 import { paintTreeSwatch } from '../renderer/landscapeSymbols'
@@ -8,7 +9,7 @@ import { treeSpeciesNames } from '../engine/forest'
 import { fauna } from '../engine/fauna'
 import { animalSpecies, isAnimalSpecies, treeSpeciesKinds, type AnimalSpecies, type TreeSpecies } from '../types/simulation'
 import {
-  Bone,
+  Bone, Beef,
   BookOpen,
   Circle,
   CircleAlert,
@@ -68,7 +69,16 @@ export const mapWaters = [
   { title: 'Mer salée', color: '#8bb2d0', icon: Waves },
 ] as const
 
+export const mapLandmarks = [
+  { kind: 'cave', title: 'Grotte', icon: Mountain, color: '#b3b9a7', text: 'Repérez la voûte grise et son entrée sombre sur le calque Relief. Touchez la roche pour voir les places occupées par les humains et les animaux, ainsi que les objets et les aliments déposés.' },
+  { kind: 'hearth', title: 'Foyer', icon: Flame, color: '#ffac50', text: 'Une flamme entre deux bûches marque un foyer. Les habitants peuvent s’y réchauffer et y cuire leur viande. Touchez le feu pour voir son combustible et son contenu.' },
+] as const
+
 export const mapMaterials = [
+  { kind: 'fireStone', title: 'Pierre à feu', icon: Gem, color: '#eed49a', text: 'Ce galet strié d’or peut être ramassé. Deux pierres à feu réunies au sol avec une branche sèche permettent d’allumer un foyer.' },
+  { kind: 'torch', title: 'Branche enflammée', icon: Flame, color: '#ffab53', text: 'Une branche déposée sur les flammes peut prendre feu. Un habitant peut la reprendre et se déplacer avec elle tant qu’il reste du bois.' },
+  { kind: 'meat', title: 'Viande crue', icon: Beef, color: '#cb8172', text: 'La portion rosée peut être transportée, déposée et consommée. Sur un foyer, elle commence à cuire.' },
+  { kind: 'roast', title: 'Viande cuite', icon: Beef, color: '#ae7343', text: 'La portion brunie rassasie davantage à quantité égale. Touchez-la pour vérifier la cuisson et l’origine.' },
   { kind: 'stone', title: 'Pierre', icon: Mountain, color: '#b7bab1', text: 'Le galet gris est un objet ramassable, distinct du relief rocheux.' },
   { kind: 'branch', title: 'Branche', icon: GitBranch, color: '#cba17a', text: 'Le bois tombé garde son origine quand la branche provient d’un arbre identifié.' },
   { kind: 'fiber', title: 'Fibre végétale', icon: Wheat, color: '#dfc98b', text: 'Les brins clairs représentent une matière souple que les humains peuvent essayer d’assembler.' },
@@ -81,9 +91,9 @@ export const mapMaterials = [
   { kind: 'clay', title: 'Argile', icon: CircleDot, color: '#ca906d', text: 'Le dépôt ocre contient des minéraux argileux. Touchez-le pour en voir la masse et la composition.' },
   { kind: 'mineral', title: 'Roche ferrugineuse', icon: Mountain, color: '#cf926c', text: 'Une roche sombre veinée d’ocre contient des minéraux riches en fer.' },
   { kind: 'pool', title: 'Bassin côtier', icon: Droplets, color: '#bbd7d0', text: 'Touchez la cuvette pour mesurer son eau et son sel. Une source créée dans le bassin dilue la saumure. Quand le bassin déborde, du sel peut être emporté.' },
-] as const satisfies readonly { kind: MaterialKind | 'pool' | 'basket' | 'barkGuard'; title: string; icon: LucideIcon; color: string; text: string }[]
+] as const satisfies readonly { kind: MaterialKind | 'pool' | 'basket' | 'barkGuard' | 'torch' | 'fireStone' | 'roast'; title: string; icon: LucideIcon; color: string; text: string }[]
 
-function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] }) {
+function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] | typeof mapLandmarks[number]['kind'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
@@ -93,7 +103,17 @@ function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] })
     ctx.setTransform(2, 0, 0, 2, 25, 26)
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
-    if (kind === 'pool') paintBrinePool(ctx, { x: 0, y: 0, waterKg: 1 })
+    if (kind === 'cave') {
+      ctx.setTransform(1.76, 0, 0, 1.76, 26, 29)
+      paintCave(ctx)
+    } else if (kind === 'hearth') {
+      paintHearthBed(ctx)
+      paintTorchFlame(ctx)
+    } else if (kind === 'torch' || kind === 'fireStone' || kind === 'roast') {
+      if (kind === 'torch') ctx.setTransform(1.7, 0, 0, 1.7, 25, 30)
+      paintMaterial(ctx, { x: 0, y: 0, first: kind === 'torch' ? 'branch' : kind === 'roast' ? 'meat' : 'stone',
+        wet: false, burning: kind === 'torch', fireStone: kind === 'fireStone', cooking: kind === 'roast' ? 'cooked' : undefined })
+    } else if (kind === 'pool') paintBrinePool(ctx, { x: 0, y: 0, waterKg: 1 })
     else if (kind === 'basket' || kind === 'barkGuard') paintMaterial(ctx, { x: 0, y: 0, first: kind === 'basket' ? 'fiber' : 'branch', tool: kind, wet: false })
     else paintMaterial(ctx, { x: 0, y: 0, first: kind, wet: false })
   }, [kind])
@@ -209,6 +229,7 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                     <span>{title}</span>
                   </li>
                 ))}
+            {tab === 'terrain' && mapLandmarks.map(({ title, kind }) => <li key={kind}><MaterialSwatch kind={kind} />{title}</li>)}
           </ul>}
           {tab === 'water' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
             Entrer dans une rivière ou un haut-fond mouille le corps. Dans la fiche d’un humain, suivez son humidité après sa sortie de l’eau.

@@ -2,12 +2,12 @@ import type { Animal, BerryKind, GodPower, Human, Position, PredatorSpecies, Pre
 import { logHuman } from './brain/cognitiveMemory'
 import { fallingAsteroid, lightningSurge, summonTsunami } from './disasters'
 import { placeApparition } from './divinePresence'
-import { isFlooded } from './disasterTerrain'
+import { cellAt, isFlooded } from './disasterTerrain'
 import { nextSerial } from './entityIds'
 import { isPredatorSpecies, isPreySpecies } from '../types/simulation'
 import { animalNames, archiveDeath, individualLabel, remainsLabel } from './family'
 import { inspectTree, plantTree, stopTreeGrowth } from './forest'
-import { materialLabel } from './materials'
+import { materialLabel, moveGroundObject } from './materials'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
@@ -174,6 +174,17 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
 
   const { x, y } = command.point
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
+  if (command.power === 'move_object') {
+    const object = world.objects?.find(item => item.id === command.targetId)
+    if (!object || object.location.kind !== 'ground') return { ok: false, message: 'Cet objet n’est plus au sol.' }
+    const cell = cellAt(world, command.point)
+    const inPool = world.brinePools?.some(pool => pool.waterKg > 0 && cellAt(world, pool) === cell)
+    if (!isDryIslandTile(world.tiles[cell]) || isFlooded(world, cell) || inPool) {
+      return { ok: false, message: 'Touchez un sol émergé pour y déposer l’objet.' }
+    }
+    moveGroundObject(world, object, command.point)
+    return { ok: true, objectId: object.id, message: `Objet déposé · ${materialLabel(object)}.` }
+  }
   if (command.power === 'asteroid') return fallingAsteroid(world, command.point, command.charge ?? 0.5)
   if (command.power === 'tsunami') return summonTsunami(world, command.point, command.charge ?? 0.5)
   if (command.power === 'spawn_angel' || command.power === 'spawn_dread') {

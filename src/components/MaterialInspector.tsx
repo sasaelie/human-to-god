@@ -89,6 +89,9 @@ function ObjectDetails({ subject, onOpen }: { subject: ReturnType<typeof materia
         const parent = part.fragmentOf ? subject.fragmentParents[part.fragmentOf] : undefined
         const properties = materialProperties[part.kind]
         return <li key={part.id}><strong>{materialNames[part.kind]} · {mass(part.mass)}</strong>
+          {part.fireStone && <p>Pierre à feu · peut servir à l’allumage.</p>}
+          {part.lit && <p>La branche brûle.</p>}
+          {part.kind === 'meat' && <p>Cuisson · {(part.cooked ?? 0) >= 1 ? 'Cuite' : part.cooked ? `${percentage(part.cooked)} de la cuisson` : 'Crue'}</p>}
           {part.species && <p>Espèce d’origine · {animalNames[part.species]}</p>}
           <p>Origine · {origin?.text ?? 'Non consignée'}</p>
           {originLink && <button className="material-link" onClick={() => onOpen(originLink)}>{originLink.label}</button>}
