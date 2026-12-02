@@ -3,10 +3,70 @@ import { test } from 'node:test'
 import { climateAt, seasonAt } from '../src/engine/climate'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
+import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../src/engine/humanLife'
+import { applyMaterialAction, depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
 import { completedAgeMonths, completedAgeYears, hasReachedAge, worldAgeYears } from '../src/engine/time'
+
+test('l’Illumination suspend le corps dès le don puis le vieillissement reprend au même âge', () => {
+  const world = generateWorld(42091)
+  world.humans.length = 1
+  const human = world.humans[0]
+  human.age = human.illuminatedAtAge = 41.5
+  const end = human.age + ILLUMINATION_YEARS
+  human.age = end - 0.5
+  assert.equal(biologicalAge(human), 41.5)
+  updatePhysiology(world, 25, () => 0.5)
+  assert.equal(human.age, end)
+  assert.equal(biologicalAge(human), 41.5)
+  const resumed = structuredClone(world)
+  updatePhysiology(resumed, 25, () => 0.5)
+  assert.equal(biologicalAge(resumed.humans[0]), 42)
+  human.age = PHYSIOLOGY.maxAge + ILLUMINATION_YEARS - 0.001
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  assert.equal(world.humans.length, 0)
+  assert.equal(human.age, 285)
+  assert.equal(human.health, 0)
+})
+
+test('la maturité biologique gouverne la reproduction même après une révélation à la naissance', () => {
+  const world = generateWorld(42091)
+  world.humans.length = 2
+  const [first, second] = world.humans
+  first.age = ILLUMINATION_YEARS
+  first.illuminatedAtAge = 0
+  Object.assign(second, { x: first.x, y: first.y })
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  assert.equal(world.humans.length, 2)
+  first.age = ILLUMINATION_YEARS + PHYSIOLOGY.adultAge - 0.001
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  const child = world.humans[2]
+  assert.equal(child.age, 0)
+  assert.equal(child.illuminatedAtAge, undefined)
+  assert.equal(child.dna.strength, (first.dna.strength + second.dna.strength) / 2)
+})
+
+test('le même corps gagne puis perd de la force et l’Illumination permet de soulever une charge réelle', () => {
+  const world = generateWorld(42091), human = world.humans[0]
+  human.dna.strength = 0.5
+  const stone = depositMaterial(world, 'stone', human, 3.5)
+  assert.ok(stone)
+  const take = () => applyMaterialAction(world, human, { gesture: 'take', targetId: stone.id })
+  human.age = 5
+  assert.equal(take(), undefined)
+  human.age = 24
+  assert.ok(take()?.success)
+  assert.ok(applyMaterialAction(world, human, { gesture: 'drop', targetId: stone.id })?.success)
+  human.age = 82
+  assert.equal(take(), undefined)
+  const before = effectiveStrength(human)
+  human.illuminatedAtAge = 82
+  assert.ok(take()?.success)
+  assert.ok(effectiveStrength(human) > before)
+  assert.equal(human.dna.strength, 0.5)
+})
 
 test('une même personne initialement âgée de 25 ans atteint 30 ans après cinq années à chaque vitesse', () => {
   for (const speed of [1, 3, 10, 50] as const) {

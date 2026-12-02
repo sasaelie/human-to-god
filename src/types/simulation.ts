@@ -2,7 +2,8 @@ import type { ApparitionMemory } from './apparitionMemory'
 import type { Cooperation } from './cooperation'
 import type { NeuralContext, NeuralMemory } from './neural'
 import type { BrinePool } from './chemistry'
-import type { MaterialObject } from './materials'
+import type { ImplementPractice, MaterialObject } from './materials'
+import type { ShelterLesson, ShelterTrial } from './shelterMemory'
 import type { MaterialPractice } from './materialPractice'
 
 /** Positions use tile units. A tile at column x and row y has its centre at (x + .5, y + .5). */
@@ -107,7 +108,11 @@ export interface Human extends Entity {
   apparitionMemory?: ApparitionMemory
   kind: 'human'
   name: string
+  /** Set by the lethal action, until physiology removes the person at the end of the tick. */
+  fatalInjury?: string
   age: number
+  /** Chronological age at the first Illumination, including zero for an illuminated newborn. */
+  illuminatedAtAge?: number
   health: number
   hunger: number
   thirst?: number
@@ -126,6 +131,9 @@ export interface Human extends Entity {
   /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
   neuralMemory?: NeuralMemory
   materialKnowledge?: MaterialPractice[]
+  implementMemory?: ImplementPractice[]
+  shelterTrial?: ShelterTrial
+  shelterLesson?: ShelterLesson
   /** Most recent intention, recorded from the decision before its physical outcome. */
   thought?: { at: number; text: string }
   cooperation?: Cooperation
@@ -216,6 +224,7 @@ export type GodPower =
   | 'spawn_dread'
   | 'spawn_angel'
   | 'teach'
+  | 'illuminate'
   | 'weather'
 
 /** Snapshot of a physical or cultural event; renderers decide how long to display it. */
@@ -264,6 +273,8 @@ export interface FamilyRecord {
   species: 'human' | Animal['species'] | BerryKind | TreeSpecies
   parentIds: [string, string] | null
   generation: number
+  /** Human death and final individual journal. Older archives only retain the family identity. */
+  death?: { cause: string; at: number; age: number; logs: string[] }
 }
 
 export const treeSpeciesKinds = ['oak', 'alder', 'pine'] as const

@@ -41,6 +41,34 @@ function database(t: TestContext, suffix = '') {
   }
 }
 
+test('une personne illuminée de plus de deux siècles retrouve son don après reprise', async t => {
+  const db = database(t)
+  const writer = db.open()
+  await writer.load()
+  const world = generateWorld(931)
+  const first = world.humans[0], witness = world.humans[1]
+  first.age = 25
+  const engine = new SimulationEngine(world)
+  assert.ok(engine.usePower({ power: 'illuminate', humanId: first.id }).ok)
+  first.age = 230
+  // A direct lesson from an earlier version still carries its own history.
+  witness.belief = { source: 'revelation', confidence: 0.8 }
+  await writer.save({ world, clock: { speed: 0, remainder: 0 } })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.equal(resumed.world.humans[0].age, 230)
+  assert.equal(resumed.world.humans[0].illuminatedAtAge, 25)
+  assert.equal(resumed.world.humans[1].illuminatedAtAge, undefined)
+  assert.deepEqual(resumed.world.humans[0].language, first.language)
+  for (const invalid of [
+    { age: 24 }, { age: 286 }, { illuminatedAtAge: -1 }, { illuminatedAtAge: 100 },
+    { shelterLesson: { materials: new Array<unknown>(2), relief: 0.6, confidence: 1, at: 0 } },
+    { implementMemory: [{ parts: new Array<unknown>(2), value: 1, trials: 1 }] },
+  ]) {
+    assert.equal(isValidWorld({ ...world, humans: [{ ...first, ...invalid }, ...world.humans.slice(1)] }, world.tiles), false)
+  }
+})
+
 test('une ancienne partie traverse un hiver et retrouve à la reprise la neige, les habitants et leurs acquis', async t => {
   const db = database(t)
   const store = db.open()
@@ -1429,7 +1457,13 @@ test('la validation distingue une identité archivée de sa dépouille et contr�
   const body = { sourceId: saved.id, species: saved.species, x, y, decay: 1 }
   const valid = { ...world, familyArchive: register, remains: [body] }
   assert.ok(isValidWorld(valid, world.tiles))
+  const deceased = { ...saved, id: 'ancien-parent', species: 'human' }
+  const death = { age: 234, at: 0, cause: 'sous la foudre', logs: ['A succombé sous la foudre.'] }
+  assert.ok(isValidWorld({ ...world, familyArchive: [deceased, saved] }, world.tiles))
+  assert.ok(isValidWorld({ ...world, familyArchive: [{ ...deceased, death }, saved] }, world.tiles))
   for (const changes of [
+    { familyArchive: [{ ...saved, death }] }, { familyArchive: [{ ...deceased, death: { ...death, at: 1 } }] },
+    { familyArchive: [{ ...deceased, death: { ...death, cause: '' } }] },
     { familyArchive: [saved, saved] }, { familyArchive: [{ ...saved, id: world.humans[0].id }] },
     { familyArchive: [{ ...saved, generation: 0 }] }, { familyArchive: [{ ...saved, label: '' }] },
     { familyArchive: [{ ...saved, parentIds: [saved.id, 'autre'] }] }, { familyArchive: [{ ...saved, parentIds: ['même', 'même'] }] },

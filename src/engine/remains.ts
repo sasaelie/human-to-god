@@ -4,6 +4,8 @@ import { canLiftHide, dropMaterialsAtDeath } from './materials'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
+import { logHuman, recordIslandEvent } from './islandJournal'
+import { completedAgeMonths, completedAgeYears, formatAgeYears } from './time'
 
 export const FRESH_DECAY_LIMIT = 0.32
 export { BONES_DECAY_START } from './constants'
@@ -46,15 +48,22 @@ export function hideWithinReach(world: World, human: Human, sourceId?: string) {
   return best
 }
 
-/** Called when a living entity leaves its collection. Keep only the identity and final position. */
-export function leaveRemains(world: World, entity: Animal | Human): void {
-  archiveDeath(world, entity)
+/** Finalize the individual's history before the body begins to decompose. */
+export function leaveRemains(world: World, entity: Animal | Human, cause?: string, at = world.elapsedSeconds): void {
   const remains = world.remains ??= []
   const atDeath = { sourceId: entity.id, x: entity.x, y: entity.y, decay: 0 }
   if (entity.kind === 'human') {
+    const reason = cause ?? entity.fatalInjury ?? 'pour une cause indéterminée'
+    const years = completedAgeYears(entity.age)
+    const age = years ? formatAgeYears(years) : `${completedAgeMonths(entity.age)} mois`
+    const outcome = `succombé ${reason} à ${age}.`
+    logHuman(entity, `A ${outcome}`)
+    archiveDeath(world, entity, { cause: reason, at, age: entity.age, logs: [...entity.logs] })
+    recordIslandEvent(world, 'human', `${entity.name} a ${outcome}`, entity.id, at)
     dropMaterialsAtDeath(world, entity)
     remains.push({ ...atDeath, species: 'human', name: entity.name })
   } else {
+    archiveDeath(world, entity)
     remains.push({ ...atDeath, species: entity.species })
     world.nextAnimalId = reserveSerial(world.nextAnimalId ?? 1, entity.id, 'animal-')
   }

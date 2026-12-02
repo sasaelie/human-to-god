@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import type { GodResult } from '../engine/godPowers'
-import { frenchWords, normalizeWord, understandsWord, wordConceptLabels, wordConcepts, type LanguageCommand } from '../engine/language'
+import { understandsWord, wordConceptLabels, wordConcepts, type LanguageCommand } from '../engine/language'
 import type { Human, HumanLanguage, WordAssociation, WordConcept, World } from '../types/simulation'
 
 export type Speak = (command: LanguageCommand) => Pick<GodResult, 'ok' | 'message'>
@@ -8,7 +8,6 @@ type Wordbook = World['wordbook']
 type Prayer = NonNullable<HumanLanguage['prayer']>
 const provenance = { invented: 'Inventé', heard: 'Entendu', taught: 'Enseigné' } as const
 const time = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
-const frenchVocabulary = new Intl.ListFormat('fr-FR').format(wordConcepts.map(concept => frenchWords[concept]))
 
 function ConceptSelect({ id, value, onChange, placeholder }: {
   id: string; value: WordConcept | ''; onChange(value: WordConcept): void; placeholder?: string
@@ -103,44 +102,6 @@ function Vocabulary({ human, wordbook, onSpeak, onJournal }: {
   </section>
 }
 
-function TeachWord({ human, onSpeak }: { human: Human; onSpeak: Speak }) {
-  const id = useId()
-  const [concept, setConcept] = useState<WordConcept>('water')
-  const [personal, setPersonal] = useState(false)
-  const [word, setWord] = useState('')
-  const [notice, setNotice] = useState('')
-  function teach(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setNotice(onSpeak({ power: 'teach_word', humanId: human.id, concept, ...(personal ? { word } : {}) }).message)
-  }
-  return <details className="speech-teach">
-    <summary>Enseigner un mot</summary>
-    <form className="speech-form" onSubmit={teach}>
-      <label htmlFor={id}>Sens du mot à enseigner</label>
-      <ConceptSelect id={id} value={concept} onChange={value => { setConcept(value); setNotice('') }} />
-      <fieldset><legend>Forme à transmettre</legend>
-        <label><input type="radio" name={id} checked={!personal} onChange={() => { setPersonal(false); setNotice('') }} />Français</label>
-        <label><input type="radio" name={id} checked={personal} onChange={() => { setPersonal(true); setNotice('') }} />Mot personnel</label>
-      </fieldset>
-      {personal ? <>
-        <label htmlFor={id + '-word'}>Votre mot</label>
-        <input id={id + '-word'} type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} required
-          aria-describedby={id + '-rule'} value={word} onChange={event => { setWord(event.currentTarget.value); setNotice('') }} />
-        <p id={id + '-rule'}>Un seul mot, jusqu’à 20 caractères.</p>
-        {word && !normalizeWord(word) && <p>Utilisez des lettres, avec éventuellement un tiret ou une apostrophe entre elles.</p>}
-      </> : <p>Mot français · <strong>{frenchWords[concept]}</strong></p>}
-      <button type="submit" className="speech-action" disabled={personal && !normalizeWord(word)}>Enseigner ce mot</button>
-    </form>
-    <div className="speech-french">
-      <button type="button" className="speech-action" aria-describedby={id + '-french'} onClick={() => {
-        setNotice(onSpeak({ power: 'teach_french', humanId: human.id }).message)
-      }}>Enseigner les {wordConcepts.length} mots français</button>
-      <p id={id + '-french'}>{frenchVocabulary}</p>
-    </div>
-    <p className="speech-feedback" role="status">{notice}</p>
-  </details>
-}
-
 export function SpeechPanel({ human, wordbook, at, onSpeak, onJournal }: {
   human: Human; wordbook: Wordbook; at: number; onSpeak: Speak; onJournal(): void
 }) {
@@ -151,7 +112,6 @@ export function SpeechPanel({ human, wordbook, at, onSpeak, onJournal }: {
       {prayer ? <PrayerCard key={prayer.at} human={human} prayer={prayer} wordbook={wordbook} at={at} onSpeak={onSpeak} /> :
         <p>Aucune prière exprimée par {human.name}. Un croyant peut prier s’il connaît un mot pour exprimer un besoin pressant.</p>}
     </section>
-    <TeachWord human={human} onSpeak={onSpeak} />
     <Vocabulary human={human} wordbook={wordbook} onSpeak={onSpeak} onJournal={onJournal} />
     <details>
       <summary>Mon lexique · {wordbook?.length ?? 0}</summary>
@@ -159,7 +119,7 @@ export function SpeechPanel({ human, wordbook, at, onSpeak, onJournal }: {
         {wordbook.map(entry => <div key={entry.word + '/' + entry.concept}>
           <dt lang="und">{entry.word}</dt><dd>{wordConceptLabels[entry.concept]}</dd>
         </div>)}
-      </dl> : <p>Les mots que vous enseignez ou déchiffrez sur l’archipel apparaîtront ici.</p>}
+      </dl> : <p>Les mots révélés ou déchiffrés sur l’archipel apparaîtront ici.</p>}
     </details>
   </div>
 }

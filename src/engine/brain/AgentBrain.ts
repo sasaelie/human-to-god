@@ -3,6 +3,7 @@ import type { Cooperation } from '../../types/cooperation'
 import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 import type { NeuralContext, NeuralMemory, ThermalExperienceKind } from '../../types/neural'
 import type { MaterialAction, MaterialOpportunity } from '../../types/materials'
+import type { ImplementPerception } from '../huntingEquipment'
 import type { MaterialPractice } from '../../types/materialPractice'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
@@ -19,8 +20,11 @@ export interface PerceivedEntity extends Readonly<Position> {
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly shelter?: import('./shelterLearning').ShelterPerception
   readonly id: string
   readonly time: number
+  readonly illuminated?: boolean
+  readonly anticipatedRelief?: { direction: Readonly<Position>; score: number }
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
@@ -35,6 +39,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly health: number
   readonly dna: Readonly<DNA>
   readonly fibresHere?: boolean
+  readonly implement?: Readonly<ImplementPerception>
   readonly barkHere?: boolean
   readonly hideSourceHere?: string
   readonly hideKnowledge?: Readonly<Knowledge>
@@ -69,12 +74,13 @@ export type CollectiveDecision =
 export type AgentDecision =
   | CollectiveDecision
   | ToolDecision
-  | { type: 'manipulate'; action: MaterialAction }
+  | { type: 'manipulate'; action: MaterialAction; purpose?: 'shelter' }
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid'; targetId?: string }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure'; targetId?: string }
   | { type: 'interact'; targetId: string }
+  | { type: 'defend'; targetId: string; objectId: string }
 
 export interface EntityExperience {
   readonly kind: KnowledgeKind

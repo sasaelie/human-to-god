@@ -1,6 +1,6 @@
 import { isFlooded } from './disasterTerrain'
-import type { Human, World } from '../types/simulation'
-import { localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
+import type { Human, Position, World } from '../types/simulation'
+import { climateOf, localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
 import { materialShelterAt } from './materials'
 
@@ -69,6 +69,29 @@ export interface BodyExposure {
   healthLoss: number
 }
 
+/** Project the effect of current, visible conditions on a copy of the person's body. */
+export function anticipateExposure(world: World, human: Human, directions: readonly Position[]) {
+  const cellAt = (x: number, y: number) => Math.floor(y) * world.width + Math.floor(x)
+  const activeFire = (cell: number) => world.fires?.some(fire => fire.cell === cell) ?? false
+  if (human.illuminatedAtAge === undefined ||
+      (Math.abs(human.thermalLoad ?? 0) < 18 && !activeFire(cellAt(human.x, human.y)))) return
+  const climate = climateOf(world)
+  const strainAt = (x: number, y: number) => {
+    if (activeFire(cellAt(x, y))) return 200
+    const body = { ...human, x, y }
+    updateBodyExposure(world, body, climate, 5)
+    return Math.abs(body.thermalLoad ?? 0)
+  }
+  const current = strainAt(human.x, human.y)
+  let best = current
+  let direction: Position | undefined
+  for (const step of directions) {
+    const strain = strainAt(human.x + step.x, human.y + step.y)
+    if (strain < best) { best = strain; direction = step }
+  }
+  if (direction && current - best > 1) return { direction, score: (current - best) / 20 }
+}
+
 // Active fires are sparse. Compute their radiant field once per ground cell per tick.
 const radiantFields = new WeakMap<World, { at: number; fires: World['fires']; heat: Map<number, number> }>()
 
@@ -95,16 +118,20 @@ function radiantHeat(world: World, cell: number): number {
   return field.heat.get(cell) ?? 0
 }
 
+export function isWadingAt(world: World, cell: number): boolean {
+  const tile = world.tiles[cell]
+  return isFlooded(world, cell) || tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
+    tile?.freshwater === 'river' || tile?.freshwater === 'lake'
+}
+
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): BodyExposure {
   const cover = coverAt(world, human.x, human.y)
   const wind = (climate.windKph ?? 0) * (1 - cover)
   const cell = Math.floor(human.y) * world.width + Math.floor(human.x)
-  const tile = world.tiles[cell]
   const air = localAirTemperature(world, cell, climate.temperature)
   const humidity = (climate.relativeHumidity ?? (climate.weather === 'clear' ? 50 : 85)) / 100
-  const wading = isFlooded(world, cell) || tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
-    tile?.freshwater === 'river' || tile?.freshwater === 'lake'
+  const wading = isWadingAt(world, cell)
   const snow = snowDepthAt(world, cell)
   let change: number // Percentage points of body wetness per simulated second.
   if (wading) change = 18

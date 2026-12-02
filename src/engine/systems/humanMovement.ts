@@ -1,5 +1,6 @@
 import type { Human, Position, World } from '../../types/simulation'
 import { PHYSIOLOGY } from '../constants'
+import { effectiveSpeed } from '../humanLife'
 import { traversableFraction } from '../terrainMovement'
 
 /** Resolve a supplied direction; physiology owns the slow timer and chooses no destination. */
@@ -10,7 +11,7 @@ export function moveHuman(world: World, human: Human, direction: Position, dt: n
 
   const slowTime = Math.min(dt, Math.max(0, human.slowRemaining))
   const equivalentTime = (dt - slowTime) + slowTime * PHYSIOLOGY.toxicSpeedMultiplier
-  const distance = PHYSIOLOGY.walkSpeed * human.dna.speed * equivalentTime
+  const distance = PHYSIOLOGY.walkSpeed * effectiveSpeed(human) * equivalentTime
   const dx = (direction.x / magnitude) * distance
   const dy = (direction.y / magnitude) * distance
   const destination = { x: human.x + dx, y: human.y + dy }

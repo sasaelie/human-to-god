@@ -139,7 +139,19 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       generation = subject.record?.generation
       eyebrow = 'Individu décédé'
       Icon = Bone
-      details = subject.body && <BodyDetails body={subject.body} />
+      details = <>
+        {(subject.record?.species ?? subject.body?.species) === 'human' && <section className="natural-details">
+          <h3>Journal individuel</h3>
+          {subject.record?.death ? <>
+            <dl>
+              <div><dt>Âge au décès</dt><dd>{formatIndividualAge(subject.record.death.age)}</dd></div>
+              <div><dt>Date du décès</dt><dd>{formatWorldYear(worldAgeYears(subject.record.death.at))}</dd></div>
+            </dl>
+            <ol className="obs-journal">{subject.record.death.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>
+          </> : <p>Cette ancienne archive ne précise pas la cause du décès.</p>}
+        </section>}
+        {subject.body && <BodyDetails body={subject.body} />}
+      </>
       break
   }
   return <ObservationDialog variant="inspector" titleId={title} onClose={onClose}>

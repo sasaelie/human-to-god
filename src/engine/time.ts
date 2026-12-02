@@ -18,7 +18,7 @@ export function worldAgeYears(elapsedSeconds: number): number {
   return Math.floor(calendarSeconds(elapsedSeconds) / SIMULATED_SECONDS_PER_YEAR)
 }
 
-// A lifetime under 85 years accumulates less than a billionth of a year of round-off.
+// The fixed-step clock accumulates less than a billionth of a year over even an illuminated lifespan.
 const ageTolerance = 1e-9
 export function hasReachedAge(age: number, threshold: number): boolean {
   return age >= threshold - ageTolerance

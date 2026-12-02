@@ -12,8 +12,8 @@ import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
 import { leaveRemains } from './remains'
-import { applyLanguageCommand, type LanguageCommand } from './language'
-import { revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
+import { applyLanguageCommand, revealFrench, type LanguageCommand } from './language'
+import { illuminateKnowledge, revealKnowledge, teachingCatalog, type TeachingKind } from './teaching'
 
 export type MapPower = Exclude<GodPower, 'teach' | 'weather'>
 export const chargeablePowers = ['smite', 'asteroid', 'tsunami'] as const satisfies readonly MapPower[]
@@ -26,12 +26,12 @@ export type { TeachingKind } from './teaching'
 type MapCommand = { charge?: number; destination?: Position; point: Position; radius: number; targetId?: string; terrainOnly?: boolean; treeSpecies?: TreeSpecies; treeSize?: TreeSize; berryKind?: BerryKind } & (
   | { power: 'spawn_prey'; species?: PreySpecies }
   | { power: 'spawn_predator'; species?: PredatorSpecies }
-  | { power: MapPower; species?: never }
+  | { power: Exclude<MapPower, 'illuminate'>; species?: never }
 )
 type TeachCommand = { power: 'teach'; humanId: string } & (
   { kind: TeachingKind } | { kinds: readonly TeachingKind[] }
 )
-export type GodCommand = MapCommand | TeachCommand | LanguageCommand | { power: 'weather'; mode: WeatherControl }
+export type GodCommand = MapCommand | TeachCommand | LanguageCommand | { power: 'illuminate'; humanId: string } | { power: 'weather'; mode: WeatherControl }
 export type GodResult = { ok: boolean; message: string; humanId?: string; animalId?: string; plantId?: string; remainsId?: string; objectId?: string; poolId?: string; apparitionId?: string; event?: WorldEvent }
 
 type Entity = Human | Animal | Resource
@@ -81,7 +81,7 @@ function directSmite(world: World, impact: Position, target?: Entity): GodResult
     event.humanId = target.id
     target.health = 0
     world.humans.splice(world.humans.indexOf(target), 1)
-    leaveRemains(world, target)
+    leaveRemains(world, target, 'sous la foudre')
   } else if (target.kind === 'prey' || target.kind === 'predator') {
     message = `La foudre a tué le ${animalNames[target.species].toLocaleLowerCase('fr-FR')}.`
     world.animals.splice(world.animals.indexOf(target), 1)
@@ -146,6 +146,17 @@ function teach(world: World, command: TeachCommand): GodResult {
 
 /** Divine interventions take effect even when the simulation clock is paused. */
 export function applyGodPower(world: World, command: GodCommand, random: () => number): GodResult {
+  if (command.power === 'illuminate') {
+    const human = world.humans.find(candidate => candidate.id === command.humanId && candidate.health > 0)
+    if (!human) return { ok: false, message: 'Cet humain n’est plus sur l’île.' }
+    if (human.illuminatedAtAge !== undefined) return { ok: false, message: `${human.name} a déjà reçu l’Illumination.` }
+    illuminateKnowledge(human)
+    revealFrench(world, human)
+    human.nextDecisionAt = world.elapsedSeconds
+    logHuman(human, 'A reçu l’Illumination et compris les lois de l’île, les usages des matières et les mots du joueur.')
+    return { ok: true, humanId: human.id, message: `${human.name} a reçu l’Illumination. Son vieillissement est suspendu pour 200 ans.`,
+      event: { kind: 'teaching', from: positionOf(human), humanId: human.id } }
+  }
   if (command.power === 'teach_word' || command.power === 'teach_french' ||
       command.power === 'interpret_word' || command.power === 'answer_prayer') {
     return applyLanguageCommand(world, command)

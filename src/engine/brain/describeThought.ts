@@ -27,9 +27,14 @@ const materialThoughts: Record<MaterialAction['gesture'], string> = {
 export function describeThought(view: AgentPerception, decision: AgentDecision): string {
   switch (decision?.type) {
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
-    case 'manipulate': return materialThoughts[decision.action.gesture]
+    case 'manipulate':
+      if (decision.purpose === 'shelter') return view.shelter?.source === 'revelation'
+        ? `Je connais le moyen de m’abriter. ${materialThoughts[decision.action.gesture]}`
+        : `Moins de pluie atteignait ma peau la dernière fois. ${materialThoughts[decision.action.gesture]}`
+      return materialThoughts[decision.action.gesture]
     case 'move': {
       const discomfort = (view.thermalLoad ?? 0) < 0 ? 'froid' : 'chaud'
+      if (decision.reason === 'anticipateExposure') return 'D’après ce que je vois ici, mon corps sera moins exposé dans cette direction.'
       if (decision.reason === 'thermalRecall') return `J’ai ${discomfort}. Je retourne vers un endroit où je me sentais mieux.`
       if (decision.reason === 'thermalAvoid') return `J’ai ${discomfort}. Ici, cette sensation s’est aggravée. Je vais essayer ailleurs.`
       if (decision.reason === 'startled') return 'Cet endroit me fait encore peur. Je vais prendre mes distances.'
@@ -55,6 +60,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
       }
       return attempt
     }
+    case 'defend': return 'Cet animal est tout près. Je vais essayer de me défendre avec l’objet que je tiens.'
     case 'warnPeer': return 'Je vais montrer à cette personne où la morsure a eu lieu.'
     case 'rally': return 'Je vais essayer un geste commun avec les autres.'
     case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'

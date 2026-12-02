@@ -17,7 +17,7 @@ import { NavigationGuide } from './components/NavigationGuide'
 import type { GuideSectionId } from './components/guideContent'
 import { TopBar } from './components/TopBar'
 import { worldAgeYears } from './engine/time'
-import { isChargeablePower, type MapPower, type TeachingKind } from './engine/godPowers'
+import { isChargeablePower, type MapPower } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
 import { useWorldSession } from './hooks/useWorldSession'
@@ -29,7 +29,8 @@ import { availableShrubFiber } from './engine/systems/resourceSystem'
 import { canopyCoverAt } from './engine/exposure'
 import { archivedIndividual, familyDetails, familyRecord, type FamilyDetails } from './engine/family'
 import { inspectTree } from './engine/forest'
-import { carriedObjects, materialShelterAt } from './engine/materials'
+import { carriedObjects, materialOpportunities, materialShelterAt } from './engine/materials'
+import { describeGesture } from './engine/brain/materialLearning'
 import type { LanguageCommand } from './engine/language'
 import type { SimulationEngine } from './engine/SimulationEngine'
 import type { MapLayers } from './renderer/CanvasRenderer'
@@ -160,7 +161,12 @@ function Game({ simulation, restored, game }: GameProps) {
           if (name) contacts[id] = name
         }
         const cell = cellAt(world, human)
+        const predictions = human.illuminatedAtAge === undefined ? undefined : [...new Set(
+          materialOpportunities(world, human).flatMap(option => option.revealedChange === undefined ? [] :
+            [describeGesture(option) + (option.revealedChange ? ' · modifierait les pièces' : ' · sans effet sur ces pièces')]),
+        )]
         setObservation({
+          predictions,
           nearbyClimate: { localDegrees: localAirTemperature(world, cell, next.temperature), snowCm: snowDepthAt(world, cell),
             moisture: soilMoistureAt(world, cell), airHumidity: next.relativeHumidity },
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
@@ -168,12 +174,10 @@ function Game({ simulation, restored, game }: GameProps) {
           wordbook: world.wordbook?.slice(), initialTab: watching.initialTab,
           carried: carriedObjects(world, human.id).map(summarizeObject), contacts,
         })
-      } else {
-        closeObservation()
-        const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
-        setNotice({ text: body?.name ? `${body.name} a succombé. Sa dépouille repose sur place.` : 'Cet humain est mort.' })
+        return
       }
-      return
+      // Keep the open journal on the same person when the living profile becomes an archive.
+      target.current = { kind: 'nature', id: watching.id }
     }
     const animal = world.animals.find(candidate => candidate.id === watching.id)
     if (animal) {
@@ -281,7 +285,7 @@ function Game({ simulation, restored, game }: GameProps) {
     if (isChargeablePower(next)) {
       setChoices(previous => previous.phenomenon === next ? previous : { ...previous, phenomenon: next })
     }
-    if (next === 'spawn_human' || next === 'spawn_angel' || next === 'spawn_dread') {
+    if (next === 'spawn_human' || next === 'illuminate' || next === 'spawn_angel' || next === 'spawn_dread') {
       setChoices(previous => previous.presence === next ? previous : { ...previous, presence: next })
     }
     setPower(next)
@@ -291,7 +295,7 @@ function Game({ simulation, restored, game }: GameProps) {
     }
     if (next === 'spawn_tree') setLayers(previous => previous.relief ? previous : { ...previous, relief: true })
     if (next === 'spawn_prey' || next === 'spawn_predator' || next === 'spawn_food' ||
-        next === 'spawn_human' || next === 'spawn_dread' || next === 'spawn_angel') {
+        next === 'spawn_human' || next === 'illuminate' || next === 'spawn_dread' || next === 'spawn_angel') {
       setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
     }
   }
@@ -310,6 +314,11 @@ function Game({ simulation, restored, game }: GameProps) {
 
   function mapTap(point: Position, radius: number, hit: MapHit, charge?: number) {
     setShowWelcome(false)
+    if (power === 'illuminate') {
+      if (hit.entityId && world.humans.some(person => person.id === hit.entityId)) illuminate(hit.entityId)
+      else setNotice({ text: 'Touchez un humain vivant pour lui donner l’Illumination.' })
+      return
+    }
     if (power === 'inspect' && !layers.entities && !hit.treeId) {
       setNotice({ text: 'Touchez un arbre visible ou activez le calque Habitants et ressources.' })
       return
@@ -355,9 +364,8 @@ function Game({ simulation, restored, game }: GameProps) {
     canvas.current?.refreshEntities()
   }
 
-  function teach(kinds: readonly TeachingKind[]) {
-    if (target.current?.kind !== 'person') return { ok: false, message: 'Aucun humain sélectionné.' }
-    const result = game.onPower({ power: 'teach', humanId: target.current.id, kinds })
+  function illuminate(humanId: string) {
+    const result = game.onPower({ power: 'illuminate', humanId })
     setNotice({ text: result.message, teaching: result.ok })
     if (result.ok) {
       closeObservation()
@@ -512,7 +520,7 @@ function Game({ simulation, restored, game }: GameProps) {
           onChange={changeWeather} onClose={() => setIslandPanel(null)} />
       )}
       {islandPanel === 'journal' && (
-        <IslandJournalSheet entries={journalEntries} humans={world.humans}
+        <IslandJournalSheet entries={journalEntries} humans={world.humans} archive={world.familyArchive}
           onInspect={inspectIndividual}
           onClose={() => setIslandPanel(null)} />
       )}
@@ -522,6 +530,7 @@ function Game({ simulation, restored, game }: GameProps) {
           key={observation.human.id}
           human={observation.human}
           carried={observation.carried}
+          predictions={observation.predictions}
           contacts={observation.contacts}
           onInspectObject={id => inspectMaterial({ kind: 'object', id })}
           initialTab={observation.initialTab}
@@ -534,7 +543,7 @@ function Game({ simulation, restored, game }: GameProps) {
           family={observation.family}
           onInspect={inspectIndividual}
           onClose={closeObservation}
-          onTeach={teach}
+          onIlluminate={() => illuminate(observation.human.id)}
         />
       )}
       {observation?.kind === 'nature' && (

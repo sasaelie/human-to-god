@@ -3,6 +3,7 @@ import type { Animal, Human, IslandId, Position, Remains, Resource, World } from
 import { isBurned } from './burnScars'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth } from './climate'
 import { BONES_DECAY_START } from './constants'
+import { liftingCapacity } from './humanLife'
 import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource } from './forest'
 import { availableShrubFiber, harvestShrubFiber } from './systems/resourceSystem'
 import { SeededRandom } from './random'
@@ -32,11 +33,11 @@ export const materialProperties = {
   hide:     { hardness: 0.22, roughness: 0.22, flexibility: 0.84, mass: 0.65 },
 } as const satisfies Record<MaterialKind, { hardness: number; roughness: number; flexibility: number; mass: number }>
 
-export function materialMass(object: MaterialObject): number {
+export function materialMass(object: Pick<MaterialObject, 'parts'>): number {
   return object.parts.reduce((sum, part) => sum + part.mass, 0)
 }
 
-export function mainMaterial(object: MaterialObject): MaterialKind {
+export function mainMaterial(object: Pick<MaterialObject, 'parts'>): MaterialKind {
   return object.parts.reduce((largest, part) => part.mass > largest.mass ? part : largest).kind
 }
 
@@ -307,7 +308,6 @@ function detachMaterial(world: World, human: Human, sourceId: string, free: numb
   }
 }
 
-const liftingCapacity = (human: Human) => 2 + 4 * human.dna.strength
 const heldMass = (objects: MaterialObject[]) => objects.reduce((total, object) => total + materialMass(object), 0)
 
 export function canLiftHide(world: World, human: Human, species: Animal['species']): boolean {
@@ -409,21 +409,45 @@ export function materialOpportunities(world: World, human: Human, surroundings =
     const material = mainMaterial(target)
     actions.push({ gesture: 'drop', targetId: target.id, material })
     if (!human.hide && wearableSpecies(target)) actions.push({ gesture: 'wear', targetId: target.id, material })
-    const pair = (other: MaterialObject, gesture: 'rub' | 'join') =>
-      actions.push({ gesture, targetId: target.id, otherId: other.id, material, otherMaterial: mainMaterial(other) })
+    const pair = (other: MaterialObject, gesture: 'rub' | 'join') => {
+      const option: MaterialOpportunity = { gesture, targetId: target.id, otherId: other.id, material, otherMaterial: mainMaterial(other) }
+      if (human.illuminatedAtAge !== undefined) option.revealedChange = gesture === 'join'
+        ? canBind(target, other) : abrasionGain(target, other) > 0
+      actions.push(option)
+    }
     for (const other of held) if (other !== target) { pair(other, 'rub'); pair(other, 'join') }
     for (const { object } of nearby.values()) pair(object, 'rub')
   }
   return actions
 }
 
-function bindingMass(object: MaterialObject): number {
+export type BindingPiece = Pick<MaterialObject, 'parts' | 'wetness'>
+
+export function previewMaterialPickup(option: MaterialOpportunity, ground: readonly { object: MaterialObject }[]): BindingPiece | undefined {
+  if (option.gesture === 'take') return ground.find(item => item.object.id === option.targetId && !item.object.location.tool)?.object
+  if (option.gesture !== 'detach') return
+  // The portion that can be detached is estimated from the visible kind, before it is weighed.
+  return { parts: [{ kind: option.material, id: option.targetId, mass: materialProperties[option.material].mass }], wetness: 0 }
+}
+
+function bindingMass(object: BindingPiece): number {
   return object.parts.reduce((mass, part) => {
     const flexibility = materialProperties[part.kind].flexibility
     if (flexibility < 0.75) return mass
     const pliability = part.kind === 'fiber' ? 0.60 + 0.40 * object.wetness : 1
     return mass + part.mass * flexibility * pliability
   }, 0)
+}
+
+export function canBind(target: BindingPiece, other: BindingPiece): boolean {
+  return target.parts.length + other.parts.length <= MATERIAL_PART_LIMIT &&
+    bindingMass(target) + bindingMass(other) >= 0.04 * (materialMass(target) + materialMass(other))
+}
+
+function abrasionGain(target: MaterialObject, other: MaterialObject): number {
+  const surface = materialProperties[mainMaterial(other)]
+  const cutting = Math.max(0, surface.hardness - materialProperties[mainMaterial(target)].hardness + 0.06)
+  return Math.min(1 - target.abrasion, cutting * surface.roughness * (1 - 0.8 * other.abrasion) * 0.24)
 }
 
 export function applyMaterialAction(world: World, human: Human, action: MaterialAction): MaterialOutcome | undefined {
@@ -479,9 +503,7 @@ export function applyMaterialAction(world: World, human: Human, action: Material
     if (!secondHeld && (other.location.kind !== 'ground' || !withinReach(world, human, other.location))) return
     result.otherMaterial = mainMaterial(other)
     if (action.gesture === 'rub') {
-      const surface = materialProperties[result.otherMaterial]
-      const cutting = Math.max(0, surface.hardness - materialProperties[material].hardness + 0.06)
-      result.abrasionGain = Math.min(1 - target.abrasion, cutting * surface.roughness * (1 - 0.8 * other.abrasion) * 0.24)
+      result.abrasionGain = abrasionGain(target, other)
       const previous = target.abrasion
       target.abrasion += result.abrasionGain
       result.success = result.abrasionGain > 0
@@ -504,8 +526,7 @@ export function applyMaterialAction(world: World, human: Human, action: Material
     } else {
       if (!secondHeld) return
       const total = materialMass(target) + materialMass(other)
-      result.joined = target.parts.length + other.parts.length <= MATERIAL_PART_LIMIT &&
-        bindingMass(target) + bindingMass(other) >= 0.04 * total
+      result.joined = canBind(target, other)
       result.success = result.joined
       if (result.joined) {
         target.wetness = (target.wetness * materialMass(target) + other.wetness * materialMass(other)) / total
@@ -528,6 +549,15 @@ const shelterShape = {
   salt: { support: 0, area: 0 }, charcoal: { support: 0.12, area: 0.03 },
   clay: { support: 0.08, area: 0.12 }, mineral: { support: 0.8, area: 0.02 },
 } satisfies Record<MaterialKind, { support: number; area: number }>
+
+export function supportedArea(parts: readonly { kind: MaterialKind; mass: number }[]): number {
+  let support = 0, area = 0
+  for (const part of parts) {
+    support += shelterShape[part.kind].support * part.mass
+    area += shelterShape[part.kind].area * part.mass
+  }
+  return Math.min(1, area / 1.8, support)
+}
 
 interface ShelterIndex {
   objects: MaterialObject[]
@@ -563,14 +593,7 @@ export function materialShelterAt(world: World, x: number, y: number, exclude?: 
     if (object === exclude || object.location.kind !== 'ground' || object.parts.length < 2) continue
     const distSquared = (x - object.location.x) ** 2 + (y - object.location.y) ** 2
     if (distSquared >= 1) continue
-    let support = 0, area = 0
-    for (const part of object.parts) {
-      support += shelterShape[part.kind].support * part.mass
-      area += shelterShape[part.kind].area * part.mass
-    }
-    // A broad surface without support collapses. A stable but narrow piece lets rain through.
-    const overheadArea = Math.min(1, area / 1.8, support)
-    cover = Math.max(cover, 0.75 * Math.max(0, overheadArea - distSquared))
+    cover = Math.max(cover, 0.75 * Math.max(0, supportedArea(object.parts) - distSquared))
   }
   return cover
 }

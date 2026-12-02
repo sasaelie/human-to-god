@@ -3,6 +3,12 @@ import type { AnimalSpecies, BerryKind, Position } from './simulation'
 export const materialKinds = ['stone', 'branch', 'fiber', 'bone', 'salt', 'charcoal', 'clay', 'mineral', 'hide'] as const
 export type MaterialKind = (typeof materialKinds)[number]
 
+export interface ImplementPractice {
+  parts: MaterialKind[]
+  value: number
+  trials: number
+}
+
 export interface MaterialPart {
   /** Stable identity retained when the part is bound to another object. */
   id: string
@@ -31,7 +37,7 @@ export type MaterialAction =
   | { gesture: 'take' | 'drop' | 'wear'; targetId: string }
   | { gesture: 'detach'; targetId: string; material?: MaterialKind }
   | { gesture: 'rub' | 'join'; targetId: string; otherId: string }
-export type MaterialOpportunity = MaterialAction & { material: MaterialKind; otherMaterial?: MaterialKind }
+export type MaterialOpportunity = MaterialAction & { material: MaterialKind; otherMaterial?: MaterialKind; revealedChange?: boolean }
 export interface MaterialOutcome {
   gesture: MaterialAction['gesture']
   material: MaterialKind

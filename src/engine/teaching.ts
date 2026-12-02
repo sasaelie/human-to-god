@@ -40,3 +40,16 @@ export function revealKnowledge(human: Human, kind: TeachingKind): void {
   if (isPractical(kind)) human[practicalFields[kind]] = entry
   else writeKnowledge(human, kind, entry)
 }
+
+/** Semantic knowledge is given explicitly. No location, neural episode or personal trial is invented. */
+export function illuminateKnowledge(human: Human): void {
+  for (const kind of teachingKinds) {
+    const insight = { ...readTeachingKnowledge(human, kind), value: teachingCatalog[kind].value, confidence: 1 }
+    if (kind === 'basket' || kind === 'barkGuard') insight.fluency = 1
+    if (isPractical(kind)) human[practicalFields[kind]] = insight
+    else writeKnowledge(human, kind, insight)
+  }
+  human.knowledge.human = { ...human.knowledge.human, confidence: 1 }
+  human.belief = { confidence: 1, source: 'revelation' }
+  human.illuminatedAtAge = human.age
+}

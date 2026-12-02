@@ -64,6 +64,12 @@ for (const cause of ['vieillesse', 'faim', 'soif', 'baie toxique', 'baie toxique
     assert.equal(world.humans.length, 0)
     assert.equal(engine.getStats().population, 0)
     assert.equal(decayStage(bodyOf(world, human).decay), 'fresh')
+    const death = world.familyArchive?.find(person => person.id === human.id)?.death
+    assert.ok(death)
+    const expected = cause.startsWith('baie') ? 'baie toxique' : cause
+    assert.ok(death.cause.includes(expected), death.cause)
+    assert.ok(death.logs.at(-1)?.includes(death.cause))
+    assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.message.includes(death.cause)))
     engine.advance(1)
     assert.equal(world.remains?.length, 1)
   })
@@ -102,6 +108,7 @@ test('le feu tue un humain et un cerf sur la même parcelle et conserve chaque d
   assert.deepEqual([world.humans.length, world.animals.length], [0, 0])
   bodyOf(world, human)
   bodyOf(world, deer)
+  assert.equal(world.familyArchive?.find(record => record.id === human.id)?.death?.cause, 'aux brûlures de l’incendie')
   assert.equal(world.remains?.length, 2)
 })
 
@@ -181,6 +188,7 @@ test('la décomposition traverse les trois stades puis disparaît, à temps simu
   }
   assert.deepEqual(stages, ['fresh', 'decaying', 'bones'])
   assert.equal(live.world.remains?.length ?? 0, 0)
+  assert.equal(live.world.familyArchive?.find(person => person.species === 'human')?.death?.cause, 'sous la foudre')
   assert.equal(fast.world.randomState, live.world.randomState)
 })
 

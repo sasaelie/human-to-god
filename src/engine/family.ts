@@ -26,9 +26,11 @@ export function familyRecord(entity: Individual): FamilyRecord {
   }
 }
 
-export function archiveDeath(world: World, entity: Individual): void {
+export function archiveDeath(world: World, entity: Individual, death?: FamilyRecord['death']): void {
   const archive = world.familyArchive ??= []
-  archive.push(familyRecord(entity))
+  const record = familyRecord(entity)
+  if (death) record.death = death
+  archive.push(record)
 }
 
 export interface Relative {
@@ -70,7 +72,7 @@ function archiveIndex(entries?: FamilyRecord[]): ArchiveIndex | undefined {
   return index
 }
 
-export function archivedIndividual(world: World, id: string): FamilyRecord | undefined {
+export function archivedIndividual(world: Pick<World, 'familyArchive'>, id: string): FamilyRecord | undefined {
   return archiveIndex(world.familyArchive)?.byId.get(id)
 }
 

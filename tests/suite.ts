@@ -26,6 +26,8 @@ import './neural.test'
 import './language.test'
 import './thoughts.test'
 import './materialLearning.test'
+import './shelterLearning.test'
+import './huntingEquipment.test'
 
 import './chemistry.test'
 import './collective.test'

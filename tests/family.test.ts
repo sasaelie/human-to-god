@@ -39,6 +39,8 @@ test('la filiation reste navigable dans les deux sens après décès et disparit
   const parentRecord = archivedIndividual(world, first.id)
   assert.ok(parentRecord)
   world.remains = []
+  assert.equal(parentRecord.death?.cause, 'sous la foudre')
+  assert.ok(parentRecord.death.logs.at(-1)?.includes('sous la foudre'))
   assert.deepEqual(familyDetails(world, first.id, parentRecord).children, [{ id: child.id, label: child.name, status: 'dead' }])
 })
 

@@ -1,4 +1,5 @@
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
+import { shelterChoice } from './shelterLearning'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
@@ -66,7 +67,7 @@ function flee(view: AgentPerception): AgentDecision | undefined {
   }
   for (const entity of view.nearby) {
     // A bad drink can be refused without leaving the shore.
-    if (isWaterKind(entity.kind)) continue
+    if (isWaterKind(entity.kind) || (view.illuminated && entity.kind === 'berry_toxic')) continue
     const knowledge = view.knowledge[entity.kind]
     assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
   }
@@ -77,6 +78,17 @@ function flee(view: AgentPerception): AgentDecision | undefined {
     }
   }
   if (threat) return steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
+}
+
+function chooseDefense(view: AgentPerception, random: () => number): AgentDecision | undefined {
+  const tool = view.implement
+  if (!tool?.heldId || view.energy < 2) return
+  const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
+  if (!threat) return
+  const danger = Math.max(0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
+  if (!danger) return
+  const willingness = danger * (0.12 * view.dna.curiosity + tool.familiarity) * (0.6 + 0.4 * view.health / 100)
+  if (random() < willingness) return { type: 'defend', targetId: threat.id, objectId: tool.heldId }
 }
 
 function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecision {
@@ -125,6 +137,11 @@ function thermalOptions(view: AgentPerception): ToolOption[] {
 
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options = thermalOptions(view)
+  if (view.anticipatedRelief) options.push({ decision: { type: 'move', reason: 'anticipateExposure',
+    direction: view.anticipatedRelief.direction }, score: view.anticipatedRelief.score, trialWeight: 0 })
+  const shelter = shelterChoice(view)
+  if (shelter) options.push({ decision: { type: 'manipulate', action: shelter.action, purpose: 'shelter' },
+    score: shelter.score, trialWeight: 0 })
   const energy = clamp01(view.energy / 100)
   const signs = view.apparitions
   if (signs?.fright) {
@@ -151,6 +168,10 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
         score: desire, trialWeight: 0.05 + Math.max(0, desire),
       })
     }
+  }
+  if (view.implement?.preparation && appetite > 0) {
+    options.push({ decision: { type: 'manipulate', action: view.implement.preparation },
+      score: energy * appetite, trialWeight: 0 })
   }
   if (view.hideSourceHere) {
     const technique = view.hideKnowledge ?? unknown
@@ -182,7 +203,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     })
   }
   if (view.materialOptions?.length) {
-    const trials = distinctTrials(view.materialOptions)
+    const trials = distinctTrials(view.illuminated ? view.materialOptions.filter(option => option.revealedChange !== false) : view.materialOptions)
     for (const action of trials) {
       const known = view.materialKnowledge?.find(practice => samePractice(practice, action))
       const confidence = known?.confidence ?? 0
@@ -261,6 +282,8 @@ export class LocalLearningBrain implements AgentBrain {
   }
 
   decide(view: AgentPerception, random: () => number): AgentDecision {
+    const defense = chooseDefense(view, random)
+    if (defense) return defense
     const socialOrEscape = collectiveChoice(view, flee(view), random)
     if (socialOrEscape) return socialOrEscape
 
@@ -323,7 +346,7 @@ export class LocalLearningBrain implements AgentBrain {
     }
 
     const tools = toolOptions(view, appetite)
-    const epsilon = 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
+    const epsilon = view.illuminated ? 0.035 : 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
     if (random() < epsilon) {
       // Rest is an experiment too. Even an uneventful trial can be retried later.
       const restWeight = 0.04 + 0.5 * (1 - view.restKnowledge.confidence) ** 2

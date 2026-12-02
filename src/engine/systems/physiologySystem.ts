@@ -2,11 +2,12 @@ import type { Human, Tile, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
-import { THERMAL_STRAIN_DAMAGE, updateBodyExposure, type BodyExposure } from '../exposure'
+import { updateBodyExposure, type BodyExposure } from '../exposure'
 import { speciesLabel } from '../family'
+import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
 import { recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
-import { completedAgeYears, hasReachedAge, remainingSeconds } from '../time'
+import { hasReachedAge, remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
 import type { WildlifeBite } from './wildlifeSystem'
@@ -33,6 +34,13 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure): v
   human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
   human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond
     - dehydrationTime * HYDRATION.dehydrationDamagePerSecond - exposure.healthLoss)
+  if (human.health === 0) {
+    const causes: string[] = []
+    if (starvationTime > 0) causes.push('de faim')
+    if (dehydrationTime > 0) causes.push('de soif')
+    if (exposure.healthLoss > 0) causes.push(exposure.cold > 0 ? 'de froid' : 'de chaleur')
+    if (causes.length) human.fatalInjury = causes.join(' et ')
+  }
 
   if (human.activity === 'sleeping') {
     human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency)
@@ -41,15 +49,15 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure): v
   }
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
-  human.age = Math.min(PHYSIOLOGY.maxAge, human.age + seconds * PHYSIOLOGY.yearsPerSecond)
-  if (hasReachedAge(human.age, PHYSIOLOGY.maxAge)) {
-    human.age = PHYSIOLOGY.maxAge
+  human.age += seconds * PHYSIOLOGY.yearsPerSecond
+  if (hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge)) {
+    human.age = PHYSIOLOGY.maxAge + (human.illuminatedAtAge === undefined ? 0 : ILLUMINATION_YEARS)
     human.health = 0
   }
 }
 
 function canReproduce(human: Human): boolean {
-  return hasReachedAge(human.age, PHYSIOLOGY.adultAge) &&
+  return hasReachedAge(biologicalAge(human), PHYSIOLOGY.adultAge) &&
     human.reproductionCooldown === 0 &&
     human.health > PHYSIOLOGY.reproductionMinHealth &&
     human.hunger < PHYSIOLOGY.reproductionMaxHunger &&
@@ -98,20 +106,10 @@ export function updatePhysiology(
       advanceVitals(human, seconds, exposure)
     }
     if (human.health <= 0) {
-      let cause = ''
       const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)
-      if (fatalBite) cause = ` des suites de la morsure du ${speciesLabel('wolf', fatalBite.predatorId).toLocaleLowerCase('fr-FR')}`
-      else if (wasAlive) {
-        if (human.age >= PHYSIOLOGY.maxAge) cause = ' de vieillesse'
-        else if (human.hunger >= 100 && human.thirst === 100) cause = ' de faim et de soif'
-        else if (human.hunger >= 100) cause = ' de faim'
-        else if (human.thirst === 100) cause = ' de soif'
-        else if ((human.thermalLoad ?? 0) < -THERMAL_STRAIN_DAMAGE) cause = ' après une exposition prolongée au froid'
-        else if ((human.thermalLoad ?? 0) > THERMAL_STRAIN_DAMAGE) cause = ' après une exposition prolongée à la chaleur'
-      }
-      const years = completedAgeYears(human.age)
-      leaveRemains(world, human)
-      recordIslandEvent(world, 'human', `${human.name} a succombé${cause} à ${years} ${years > 1 ? 'ans' : 'an'}.`, human.id, wasAlive && !fatalBite ? endTime : world.elapsedSeconds)
+      const cause = fatalBite ? `des suites de la morsure du ${speciesLabel('wolf', fatalBite.predatorId).toLocaleLowerCase('fr-FR')}`
+        : human.fatalInjury ?? (wasAlive && hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge) ? 'de vieillesse' : undefined)
+      leaveRemains(world, human, cause, wasAlive && !fatalBite ? endTime : world.elapsedSeconds)
       continue
     }
     world.humans[survivors++] = human

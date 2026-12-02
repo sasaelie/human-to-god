@@ -1,5 +1,5 @@
 import type { Human, World, WorldEvent } from '../types/simulation'
-import { humanUnit } from './entityIllustration'
+import { humanFigureHeight, humanUnit } from './humanIllustration'
 
 type Ink = Pick<CanvasRenderingContext2D,
   'arc' | 'beginPath' | 'closePath' | 'ellipse' | 'fill' | 'fillRect' | 'fillStyle' | 'globalAlpha' |
@@ -77,7 +77,7 @@ function paintEvent(ctx: Ink, event: WorldEvent, world: World, scale: number, pr
     ? world.humans.find(person => person.id === event.humanId && person.health > 0)
     : undefined
   const point = human ?? event.from
-  const bodyHeight = human ? 24 * humanUnit(human, scale) * scale : 16
+  const bodyHeight = human ? humanFigureHeight(human) * humanUnit(human, scale) * scale : 16
   ctx.save()
   ctx.translate(point.x, point.y)
   ctx.scale(1 / scale, 1 / scale)

@@ -9,11 +9,13 @@ import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Expe
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
+import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
-import { coverAt } from '../exposure'
+import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
+import { anticipateExposure, coverAt } from '../exposure'
 import { traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
 import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach } from '../materials'
@@ -30,7 +32,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -116,10 +118,14 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const waterKnowledge = getWaterKnowledge(human)
   const surroundings = materialsInReach(world, human)
   const materials = craftMaterialSources(world, human, surroundings)
+  const walkableDirections = directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction }))
+  const materialOptions = materialOpportunities(world, human, surroundings, localShrubs)
   observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
-    materialOptions: materialOpportunities(world, human, surroundings, localShrubs),
+    ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
+    materialOptions,
+    shelter: perceiveShelter(world, human, context.canopyCover ?? 0, materialOptions, surroundings.held, surroundings.ground),
     materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
     neuralContext: { ...context },
     thermalLoad: human.thermalLoad ?? 0,
@@ -132,6 +138,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
+    implement: senseImplements(human, materialOptions, surroundings),
     fibresHere: !!materials.fiber, barkHere: !!materials.branch,
     hideSourceHere: hideWithinReach(world, human)?.sourceId,
     hideKnowledge: { ...(human.hideKnowledge ?? unknownRest) },
@@ -146,7 +153,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     },
     spatialMemory: human.spatialMemory.map(memory => ({ ...memory })),
     nearby: observations.map(match => match.percept),
-    walkableDirections: directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction })),
+    walkableDirections,
   }
 }
 
@@ -177,6 +184,7 @@ function reinforced(
 /** Attribute a perceptible bodily change to a visited place, with revisable, individual evidence. */
 export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext): void {
   const current = human.thermalLoad ?? 0
+  assessShelterTrial(world, human)
   const previous = human.previousThermalLoad
   human.previousThermalLoad = current
   if (previous === undefined || Math.max(Math.abs(previous), Math.abs(current)) < 18) return
@@ -259,6 +267,7 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
     human.thirst = Math.min(100, load)
     const excess = Math.max(0, load - 100)
     human.health = Math.max(0, priorHealth - excess * HYDRATION.saltOverflowDamagePerPoint)
+    if (human.health === 0) human.fatalInjury = 'à la déshydratation après avoir bu de l’eau salée'
   }
 
   const deltaThirst = human.thirst - priorThirst
@@ -340,8 +349,11 @@ export function applyDecision(
   }
 
   if (decision?.type === 'manipulate') {
+    const coverBefore = human.shelterTrial && decision.action.gesture === 'drop'
+      ? context?.canopyCover ?? coverAt(world, human.x, human.y) : 0
     const observed = applyMaterialAction(world, human, decision.action)
     if (!observed) return
+    if (observed.success) recordShelterGesture(world, human, decision.action, coverBefore)
     const { gesture, material, otherMaterial } = observed
     const previous = human.materialKnowledge?.find(practice => samePractice(practice, observed))
     const changed = observed.massMoved > 0 || observed.abrasionGain > 0 || observed.joined
@@ -381,6 +393,11 @@ export function applyDecision(
     return
   }
 
+  if (decision?.type === 'defend') {
+    const predator = findVisibleTarget(world, human, decision.targetId, true)
+    if (predator?.kind === 'predator') defendWithImplement(world, human, predator, decision.objectId, random)
+    return
+  }
   if (decision?.type !== 'interact') return
   const target = findVisibleTarget(world, human, decision.targetId, true)
   if (!target) return

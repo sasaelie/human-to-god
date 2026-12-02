@@ -168,23 +168,38 @@ export function considerPrayer(world: World, human: Human): void {
 type Vocabulary = Readonly<Pick<WordAssociation, 'concept' | 'word'>>
 const frenchVocabulary = wordConcepts.map(concept => ({ concept, word: frenchWords[concept] }))
 
+function receiveVocabulary(human: Human, vocabulary: readonly Vocabulary[]): void {
+  const protectedForms = new Set(vocabulary.map(item => item.word))
+  const language = human.language ??= { words: [] }
+  for (const { word, concept } of vocabulary) {
+    associate(human, { word, concept, confidence: 1, source: 'taught', playerWord: true }, protectedForms)
+    if (language.prayer?.word === word && language.prayer.concept === concept) language.prayer.understood = true
+  }
+  language.taughtByPlayer = true
+}
+
+/** A personal gift of the player's language also works when a legacy island's dictionary is full. */
+export function revealFrench(world: World, human: Human): void {
+  for (const { word, concept } of frenchVocabulary) {
+    const existing = human.language?.words.find(entry => entry.word === word)
+    if (existing) existing.concept = concept
+    if (!understandsWord(world, concept, word) && (world.wordbook?.length ?? 0) < wordbookLimit) {
+      (world.wordbook ??= []).push({ word, concept })
+    }
+  }
+  receiveVocabulary(human, frenchVocabulary)
+}
+
 function teachVocabulary(world: World, human: Human, vocabulary: readonly Vocabulary[]): GodResult {
   const missing = vocabulary.filter(item => !understandsWord(world, item.concept, item.word))
   if ((world.wordbook?.length ?? 0) + missing.length > wordbookLimit) return { ok: false, message: 'Le lexique de l’archipel est plein.' }
-  const keep = new Set(vocabulary.map(item => item.word))
   for (const { concept, word } of vocabulary) {
     if (human.language?.words.some(known => known.word === word && known.concept !== concept)) {
       return { ok: false, message: `${human.name} associe déjà « ${word} » à un autre sens.` }
     }
   }
-  // Up to five distinct forms at full confidence always fit the twelve slots. Protect earlier words in this lesson.
-  const language = human.language ??= { words: [] }
-  for (const { concept, word } of vocabulary) {
-    associate(human, { word, concept, confidence: 1, source: 'taught', playerWord: true }, keep)
-    if (language.prayer?.word === word && language.prayer.concept === concept) language.prayer.understood = true
-  }
+  receiveVocabulary(human, vocabulary)
   if (missing.length) (world.wordbook ??= []).push(...missing.map(item => ({ ...item })))
-  language.taughtByPlayer = true
   const first = vocabulary[0]
   const lesson = vocabulary.length === 1 ? `le mot « ${first.word} » pour le sens « ${frenchWords[first.concept]} »`
     : `les cinq mots français « ${vocabulary.map(item => item.word).join(' », « ')} »`

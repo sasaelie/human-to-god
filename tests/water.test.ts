@@ -55,6 +55,18 @@ function waterTrial() {
   return { world, human }
 }
 
+test('la mort causée par une gorgée d’eau salée est distinguée de la soif naturelle', () => {
+  const { world, human } = waterTrial()
+  human.health = 1
+  human.thirst = 100
+  const salt = perceive(world, human).nearby.find(site => site.kind === 'salt_water')
+  assert.ok(salt?.inReach)
+  applyDecision(world, human, { type: 'interact', targetId: salt.id }, new LocalLearningBrain(), () => 0)
+  updatePhysiology(world, 0.05, () => 0.5)
+  const death = world.familyArchive?.find(record => record.id === human.id)?.death
+  assert.match(death?.cause ?? '', /eau salée/u)
+})
+
 test('deux essais sur la berge modifient la soif, le souvenir et le prochain choix du cerveau', () => {
   const { world, human } = waterTrial()
   const brain = new LocalLearningBrain()

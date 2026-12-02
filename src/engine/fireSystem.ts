@@ -87,6 +87,7 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
     const exposure = heat.get(cellOf(world, human))
     if (!exposure || human.health <= 0) continue
     human.health = Math.max(0, human.health - 12 * exposure)
+    if (human.health === 0) human.fatalInjury = 'aux brûlures de l’incendie'
     const recent = human.spatialMemory.some(memory => memory.kind === 'danger' &&
       world.elapsedSeconds - memory.timestamp < 5 && Math.hypot(memory.x - human.x, memory.y - human.y) < 1)
     const injury = 'Les flammes lui ont brûlé la peau.'

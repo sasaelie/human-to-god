@@ -150,15 +150,25 @@ export function MaterialInspector({ subject, onOpen, onClose }: { subject: Mater
   </ObservationDialog>
 }
 
-export function HumanObjects({ human, objects, onOpen, onJournal }: {
-  human: Human; objects: CarriedSummary[]; onOpen(id: string): void; onJournal(): void
+export function HumanObjects({ human, objects, predictions, onOpen, onJournal }: {
+  human: Human; objects: CarriedSummary[]; predictions?: string[]; onOpen(id: string): void; onJournal(): void
 }) {
   const practices = human.materialKnowledge ?? []
   return <div className="material-sheet">
     <section><h3>Objets transportés</h3>
       {objects.length ? <ObjectLinks objects={objects} onOpen={onOpen} /> : <p>Aucun objet matériel transporté.</p>}
     </section>
+    {predictions && <section><h3>Gestes prévus par l’Illumination</h3>
+      {predictions.length ? <ul className="material-parts">{predictions.map(line => <li key={line}>{line}</li>)}</ul> :
+        <p>Aucune paire de pièces à comparer à portée de ses mains.</p>}
+    </section>}
     <section><h3>Gestes et découvertes</h3>
+      {human.shelterLesson && <p>Abri essayé avec {human.shelterLesson.materials.map(kind => materialNames[kind]).join(' + ')}.
+        {' '}Confiance dans cet assemblage · {percentage(human.shelterLesson.confidence)}.</p>}
+      {!!human.implementMemory?.length && <ul className="material-parts">{human.implementMemory.map(practice =>
+        <li key={practice.parts.join('+')}>{practice.parts.map(kind => materialNames[kind]).join(' + ')}
+          {' · '}{practice.trials} {practice.trials === 1 ? 'essai' : 'essais'} en chasse ou en défense ·
+          {' '}utilité observée {quantity.format(practice.value)}</li>)}</ul>}
       {practices.length ? <ul className="material-parts">{practices.map((practice, index) =>
         <li key={index}><p>{describePractice(practice)}</p><small>Confiance · {percentage(practice.confidence)}</small></li>)}</ul> :
         <p>Aucune expérience de manipulation mémorisée.</p>}

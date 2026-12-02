@@ -1,4 +1,4 @@
-import { ChevronUp, Feather, Ghost, Orbit, Waves, Droplets, PawPrint, Rabbit, ScanEye, Sprout, Trees, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
+import { ChevronUp, Sparkles, Feather, Ghost, Orbit, Waves, Droplets, PawPrint, Rabbit, ScanEye, Sprout, Trees, UserRoundPlus, Zap, type LucideIcon } from 'lucide-react'
 import { chargeablePowers, type ChargeablePower, type MapPower } from '../engine/godPowers'
 import { fauna } from '../engine/fauna'
 import { treeSizeNames, treeSpeciesNames } from '../engine/forest'
@@ -6,7 +6,7 @@ import { preySpecies as prey, predatorSpecies as predators, treeSpeciesKinds as 
   type BerryKind, type PredatorSpecies, type PreySpecies, type TreeSize, type TreeSpecies } from '../types/simulation'
 import type { ChargeMode } from '../renderer/camera'
 
-const presences = ['spawn_human', 'spawn_dread', 'spawn_angel'] as const
+const presences = ['spawn_human', 'illuminate', 'spawn_dread', 'spawn_angel'] as const
 const chargeNames = { hold: 'Appui prolongé', half: '50 % · au toucher', full: '100 % · au toucher' } satisfies Record<ChargeMode,string>
 const berries = { berry_safe: 'Baies ambre', berry_toxic: 'Baies pourpres' } satisfies Record<BerryKind, string>
 
@@ -45,6 +45,7 @@ interface Tool {
 export const mapPowerTools: readonly Tool[] = [
   { power: 'inspect', icon: ScanEye, label: 'Inspecter', description: 'Inspecter un individu ou un objet' },
   { power: 'spawn_human', icon: UserRoundPlus, label: 'Humain', description: 'Faire apparaître un humain' },
+  { power: 'illuminate', icon: Sparkles, label: 'Illumination', description: 'Illuminer un humain' },
   { power: 'spawn_prey', icon: Rabbit, label: 'Proie', description: 'Faire apparaître une proie' },
   { power: 'spawn_predator', icon: PawPrint, label: 'Prédateur', description: 'Faire apparaître un prédateur' },
   { power: 'spawn_food', icon: Sprout, label: 'Flore', description: 'Flore · placer un arbre ou un buisson' },
@@ -58,7 +59,7 @@ export const mapPowerTools: readonly Tool[] = [
 ]
 
 const mainTools = mapPowerTools.filter(tool => !(tool.power === 'spawn_tree' ||
-  tool.power === 'spawn_dread' || tool.power === 'spawn_angel' || tool.power === 'asteroid' || tool.power === 'tsunami'))
+  tool.power === 'illuminate' || tool.power === 'spawn_dread' || tool.power === 'spawn_angel' || tool.power === 'asteroid' || tool.power === 'tsunami'))
 
 export function GodDock({ active, choices, onSelect, onChange, placingAngel, onCancelAngel }: GodDockProps) {
   const flora = active === 'spawn_tree' || active === 'spawn_food'
@@ -89,7 +90,7 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
         const display = mapPowerTools.find(item => item.power === current) ?? tool
         const { icon: Icon } = display
         const groupName = power === 'smite' ? 'Phénomènes : foudre, astéroïde ou tsunami' :
-          power === 'spawn_human' ? 'Faire apparaître un humain, une apparition inquiétante ou un ange' : tool.description
+          power === 'spawn_human' ? 'Humains et présences divines' : tool.description
         return <button key={power} type="button" className="god-dock__tool"
           data-power={power} aria-pressed={active === current} aria-label={groupName} title={groupName}
           onClick={() => onSelect(current)}>
@@ -112,8 +113,8 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
             if (next === 'hold' || next === 'half' || next === 'full') onChange({ ...choices, chargeMode: next }, phenomenon)
           }}>{Object.entries(chargeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
         </label>}
-        {presence && <label>Présence à placer
-          <select aria-label="Présence à placer" value={presence} onChange={event => {
+        {presence && <label>Intervention à choisir
+          <select aria-label="Intervention à choisir" value={presence} onChange={event => {
             const next = presences.find(item => item === event.target.value)
             if (next) onChange({ ...choices, presence: next }, next)
           }}>{presences.map(power => <option key={power} value={power}>{mapPowerTools.find(tool => tool.power === power)?.label}</option>)}</select>
@@ -124,6 +125,7 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
             phenomenon === 'tsunami' ? 'Maintenez en mer puis relâchez. Glissez pour annuler.' :
               'Maintenez sur le point d’impact puis relâchez. Glissez pour annuler.'
           ) : phenomenon ? (phenomenon === 'tsunami' ? 'Touchez la mer pour lancer la vague.' : 'Touchez le point d’impact.') :
+          active === 'illuminate' ? 'Touchez l’humain qui recevra l’Illumination.' :
           active === 'spawn_angel' ? (placingAngel ? '2/2 · Désignez la destination du signe.' : '1/2 · Touchez le lieu d’apparition de l’ange.') :
           'Touchez le lieu d’apparition de la silhouette.'
         }</p>}

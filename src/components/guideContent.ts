@@ -40,6 +40,7 @@ const powerTips = {
   smite: 'Dans Foudre, touchez pour frapper ou maintenez 1,5 s puis relâchez. À 100 %, l’onde gagne 50 % de dégâts et atteint 6 cases de rayon. Glissez, ajoutez un second doigt ou pressez Échap pour annuler. Au clavier, maintenez Espace. Charge du phénomène permet aussi de choisir 50 % ou 100 % en un seul toucher.',
   asteroid: 'Dans Foudre, choisissez Astéroïde. Touchez pour un petit impact ou maintenez 1,5 s puis relâchez. À 100 %, le souffle gagne 50 % de dégâts et atteint 15 cases de rayon. Sur terre, le cratère atteint alors 9 cases de rayon. En mer, un impact chargé à au moins 50 % peut soulever une vague. La chute reprend avec le temps de l’île.',
   tsunami: 'Dans Foudre, choisissez Tsunami. Touchez la mer pour une petite vague ou maintenez 1,5 s puis relâchez. À 100 %, la vague gagne 50 % de dégâts et peut parcourir 60 cases si le relief le permet. Après son retrait, la terre inondée reste humide et la neige a été emportée.',
+  illuminate: 'Dans Humain, choisissez Illumination puis touchez la personne qui recevra le don.',
   spawn_dread: 'Dans Humain, choisissez Apparition inquiétante puis touchez son lieu d’apparition. Un humain qui aperçoit la silhouette à proximité peut ressentir de la frayeur. Consultez Mémoire dans sa fiche.',
   spawn_angel: 'Dans Humain, choisissez Ange. Touchez son lieu d’apparition, puis le lieu qu’il indiquera. Vous pouvez annuler entre les deux touches. Chaque humain décide de suivre ou d’ignorer le signe. Il doit pouvoir rejoindre le lieu et y faire une expérience pour juger le conseil.',
 } satisfies Record<MapPower, string>
@@ -56,7 +57,7 @@ const biomeTips = {
 const entityTips = {
   Ange: 'La silhouette claire aux ailes déployées reste au lieu d’apparition. Une flèche dorée montre la direction du signe. Inspectez-la pour retrouver les coordonnées du lieu indiqué et sa durée restante.',
   'Apparition inquiétante': 'La silhouette sombre au manteau pointu peut effrayer ceux qui la perçoivent. Inspectez-la pour voir combien de temps elle restera.',
-  Humain: 'Repérez la silhouette à tunique claire. Inspectez-la pour suivre ce qu’elle apprend.',
+  Humain: 'Les humains apparaissent sans vêtement. Une peau portée couvre le corps. La silhouette change avec l’âge biologique et les cheveux blanchissent en vieillissant.',
   Proie: 'Lapins, cerfs, bouquetins et castors se nourrissent dans leurs habitats respectifs et fuient les menaces proches. Une chasse humaine réussie réduit la faim de 60 points.',
   Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Une morsure peut coûter 25 points de santé. Le renard chasse le lapin et craint les humains.',
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
@@ -85,8 +86,8 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Agir depuis une fiche',
         items: [
-          { label: 'Enseigner', icon: Sparkles, color: '#fbbf49', text: 'Dans la fiche d’un humain, touchez Enseigner et cochez vos sujets. Tout sélectionner en coche dix et Effacer vide la sélection. Touchez Transmettre, même en pause. Après l’éclat initial, un halo doré suit cet humain toute sa vie. Chaque savoir révélé apparaît à 100 % dans Savoirs. Il peut le partager et réviser son jugement en le mettant à l’épreuve.' },
-          { label: 'Les dix savoirs', icon: BookOpenText, text: 'Vous pouvez enseigner les baies ambrées et pourpres, les proies, les loups, l’eau douce, l’eau salée, le repos, la vannerie, le travail de l’écorce et l’usage des peaux. La leçon de vannerie lui révèle l’utilité du panier. À lui d’en fabriquer un.' },
+          { label: 'Illumination', icon: Sparkles, color: '#fbbf49', text: 'Dans la fiche d’un humain, touchez Illumination. Une seule révélation lui donne les savoirs de l’île et renforce ses capacités. Son halo doré persiste. Son corps garde l’âge qu’il avait lors du don pendant 200 ans, même si les années passent. Il reste exposé aux blessures et aux privations.' },
+          { label: 'Connaissances révélées', icon: BookOpenText, text: 'L’humain illuminé reconnaît les aliments, l’eau potable, les dangers et les usages des matériaux. Il doit trouver les ressources, faire les gestes et évaluer leurs résultats. Les autres habitants peuvent apprendre de lui ou faire leurs propres découvertes.' },
         ],
       },
     ],
@@ -152,21 +153,21 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Dernière décision', icon: ScanEye, text: 'Ouvrez Savoirs dans la fiche d’un humain pour voir son dernier choix. Retrouvez dans le journal individuel les conséquences vécues et les circonstances dans lesquelles il emploie des mots.' },
           { label: 'Objets transportés', icon: Hand, text: 'Touchez Objets dans une fiche humaine pour inspecter les pièces transportées. Gestes et découvertes indique comment la personne a appris et sa confiance. Au sol, certains assemblages abritent de la pluie. Le couvert des objets apparaît dans la fiche d’un humain lorsqu’il en bénéficie.' },
           { label: 'Alertes et coopération', icon: UsersRound, text: 'Dans Mémoire, retrouvez où un loup a été aperçu et qui a donné l’alerte. L’onglet Famille montre la confiance acquise envers les témoins et les effets appris d’une action en groupe.' },
-          { label: 'Croyance en la présence divine', icon: Sparkles, text: 'Une première révélation donne une conviction de 80 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
+          { label: 'Croyance en la présence divine', icon: Sparkles, text: 'L’Illumination donne une conviction de 100 % en la présence divine. La fiche distingue l’expérience vécue d’un récit reçu. Lors d’une rencontre, le destinataire d’un témoignage reçoit 70 % de la conviction du témoin.' },
           { label: 'Filiation', icon: GitFork, text: 'La fiche d’un humain, d’un animal, d’un buisson ou d’un arbre donne sa génération, ses parents et ses descendants connus. Touchez le nom d’un parent ou d’un descendant pour ouvrir sa fiche.' },
           { label: 'Voir naître un enfant', icon: UsersRound, text: 'En pause, placez deux humains côte à côte sur la même prairie, puis passez à ×1. Les adultes créés par ce pouvoir commencent nourris et reposés. Ouvrez Journal de l’île → Naissances, puis Voir la fiche de l’enfant pour retrouver ses parents. Chez un adulte, l’onglet Famille indique les conditions de reproduction.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite de ces traits avec de petites mutations. Il commence sans savoirs ni souvenirs, et son réseau neuronal n’a encore rien appris.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
           { label: 'Mémoire des expériences', icon: BookOpenText, text: 'Dans Mémoire, le court terme garde jusqu’à huit expériences pendant 24 secondes simulées. Le moyen terme en retient jusqu’à seize pendant 300 secondes pour les réutiliser. À long terme, son réseau conserve ce qu’il en a appris. Même après l’oubli d’un repas, son effet peut orienter un prochain choix.' },
-          { label: 'Apprendre par l’essai', icon: Sprout, text: 'Chaque humain a son propre réseau neuronal sur votre appareil. Ses couches relient les conditions d’un essai à son résultat, par exemple l’énergie gagnée après avoir dormi sous un arbre. Seuls les résultats vécus entraînent ce réseau. Un humain peut se tromper ou réessayer parmi les possibilités du jeu. Les trois techniques actuelles sont le panier, la protection d’écorce et l’usage des peaux.' },
-          { label: 'Journal individuel', icon: Feather, text: 'Lisez les dix dernières entrées de cet humain pour distinguer une découverte personnelle, un échange ou une révélation.' },
+          { label: 'Apprendre par l’essai', icon: Sprout, text: 'Chaque humain a son propre réseau neuronal sur votre appareil. Ses couches relient les conditions d’un essai à son résultat, par exemple l’énergie gagnée après avoir dormi sous un arbre. Seuls les résultats vécus entraînent ce réseau. Un humain peut se tromper ou réessayer parmi les possibilités du jeu. Les gestes appris peuvent servir à fabriquer un objet et à retrouver un abri.' },
+          { label: 'Journal individuel', icon: Feather, text: 'Lisez les dernières découvertes, les gestes et les rencontres. Après un décès, retrouvez la cause et les dernières entrées de la personne depuis le journal de l’île ou sa fiche familiale.' },
         ],
       },
       {
         title: 'Comprendre les paroles',
         items: [
           { label: 'Déchiffrer un mot', icon: MessageCircle, text: 'Ouvrez Paroles dans la fiche d’un humain. Lisez ses mots et observez ce qui s’est produit quand il les a employés. Choisissez Proposer un sens puis Vérifier mon hypothèse. Mon lexique conserve les mots compris pour les reconnaître ailleurs dans l’archipel.' },
-          { label: 'Enseigner un mot', icon: BookOpenText, text: 'Dans Paroles, choisissez Enseigner un mot. Donnez un mot français, une forme de votre choix ou les cinq mots français ensemble. Des voisins peuvent reprendre ces mots pour parler d’eau, de nourriture, de douleur, de repos ou d’une personne. Le destinataire direct porte le halo doré.' },
+          { label: 'Langue du joueur', icon: BookOpenText, text: 'L’Illumination donne aussi les mots français qui désignent l’eau, la nourriture, la douleur, le repos et une personne. Ils peuvent circuler par les conversations et être utilisés dans les prières.' },
           { label: 'Répondre à une prière', icon: Sparkles, text: 'Le filtre Prières du journal de l’île permet d’ouvrir les paroles d’un croyant. Sa dernière prière exprime un besoin dans son vocabulaire. Répondez avec un mot qu’il connaît. Pour agir sur son environnement, utilisez vos pouvoirs sur la carte.' },
         ],
       },
@@ -211,7 +212,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Journal de l’île', icon: BookOpenText, text: 'Touchez Journal pour lire les 120 derniers événements de l’archipel. Les filtres distinguent les événements humains, divins ou naturels. Naissances regroupe les enfants et les petits des animaux encore mentionnés dans le journal. Depuis une naissance, ouvrez la fiche du petit pour retrouver ses parents.' },
           { label: 'Population', icon: UsersRound, text: 'Le nombre près des silhouettes indique combien d’humains vivent dans tout l’archipel.' },
           { label: 'Graine', icon: Fingerprint, text: 'Le numéro près de l’empreinte en bas de l’écran identifie la graine qui a servi à dessiner l’archipel.' },
-          { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Détenteurs de savoirs compte les humains vivants ayant une connaissance de chaque sujet, dont les dix savoirs enseignables. Retrouvez aussi la génération maximale, l’ADN moyen et le nombre de proies, de prédateurs et de plants mûrs.' },
+          { label: 'Statistiques', icon: ChartNoAxesCombined, text: 'Détenteurs de savoirs compte les humains vivants ayant une connaissance de chaque sujet, dont les connaissances de survie et les techniques. Retrouvez aussi la génération maximale, l’ADN moyen et le nombre de proies, de prédateurs et de plants mûrs.' },
         ],
       },
       {

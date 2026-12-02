@@ -12,6 +12,10 @@ import { boneYields, MATERIAL_HAND_LIMIT, MATERIAL_PART_LIMIT, MAX_PART_MASS } f
 import { craterDepth, craterRadius, MAX_ASTEROIDS, MAX_TSUNAMIS, waveRange, WAVE_STEP_SECONDS } from '../engine/disasterTerrain'
 import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engine/climate'
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
+import { ILLUMINATION_YEARS } from '../engine/humanLife'
+import { validImplementMemory } from '../engine/huntingEquipment'
+import { validShelterMemory } from '../types/shelterMemory'
+import { PHYSIOLOGY } from '../engine/constants'
 import { guideResponses } from '../types/apparitionMemory'
 
 type Fields = Record<string, unknown>
@@ -129,12 +133,18 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&
       optional(memory.guide, sight => encounter(sight) && guideResponses.some(response => response === sight.response)) &&
       optional(memory.guideTrust, knowledge))) return false
+  if (!optional(person.implementMemory, validImplementMemory) || !validShelterMemory(person, elapsedSeconds, inside)) return false
   if (!optional(person.materialKnowledge, validMaterialKnowledge) ||
       !optional(person.cooperation, exchanges => validCooperation(exchanges, person.id, inside, elapsedSeconds))) return false
   if (!optional(person.language, language => validLanguage(language, inside, elapsedSeconds))) return false
   if (person.kind !== 'human' || !text(person.name) || !positiveInteger(person.generation) ||
       person.generation > maxGeneration) return false
-  if (![person.age, person.health, person.hunger, person.energy].every(gauge)) return false
+  if (![person.health, person.hunger, person.energy].every(gauge)) return false
+  if (!optional(person.fatalInjury, reason => person.health === 0 && text(reason))) return false
+  if (person.illuminatedAtAge === undefined) {
+    if (!gauge(person.age)) return false
+  } else if (!between(person.illuminatedAtAge, 0, PHYSIOLOGY.maxAge) ||
+      !between(person.age, person.illuminatedAtAge, PHYSIOLOGY.maxAge + ILLUMINATION_YEARS)) return false
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
@@ -204,11 +214,13 @@ function validHumanSerial(id: string, nextHumanId: number): boolean {
   return !serial || Number(serial[1]) < nextHumanId
 }
 
-function validFamilyArchive(entries: unknown, archived: Map<string, string>, nextHumanId: number): boolean {
+function validFamilyArchive(entries: unknown, archived: Map<string, string>, nextHumanId: number, at: number): boolean {
   return list(entries, entry => {
     if (!record(entry) || !text(entry.id) || archived.has(entry.id) || !validHumanSerial(entry.id, nextHumanId) ||
         !text(entry.label) || !text(entry.species) || !familySpecies.has(entry.species) ||
-        !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id)) return false
+        !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id) ||
+        !optional(entry.death, death => entry.species === 'human' && record(death) && text(death.cause) &&
+          between(death.at, 0, at + 1e-8) && nonNegative(death.age) && list(death.logs, text, 10))) return false
     archived.set(entry.id, entry.species)
     return true
   })
@@ -402,7 +414,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     finite(point.y) && point.y >= 0 && point.y < height
   const ids = new Set<string>()
   const archived = new Map<string, string>()
-  if (!optional(value.familyArchive, entries => validFamilyArchive(entries, archived, nextHumanId)) ||
+  if (!optional(value.familyArchive, entries => validFamilyArchive(entries, archived, nextHumanId, elapsedSeconds)) ||
       !optional(value.remains, entries => validRemains(entries, inside, ids, archived, nextHumanId))) return false
   const islands = new Set<string>()
   if (!list(value.islands, island => {

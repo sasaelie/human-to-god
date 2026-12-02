@@ -4,6 +4,35 @@ import { generateWorld } from '../src/engine/mapGenerator'
 import { chargeAt, type ChargePress } from '../src/renderer/camera'
 import { pickApparition } from '../src/renderer/apparitionIllustration'
 import { MapEffects } from '../src/renderer/mapEffects'
+import { drawRevelationHalo } from '../src/renderer/entityIllustration'
+import { humanSprite, humanSpriteKey, humanUnit } from '../src/renderer/humanIllustration'
+
+test('la silhouette suit l’âge du corps, la peau réellement portée et le répit de l’Illumination', () => {
+  const person = generateWorld(42).humans[0]
+  const key = () => humanSpriteKey(humanSprite(person))
+  const looks = [0, 6, 14, 35, 55, 75].map(age => {
+    person.age = age
+    return { key: key(), unit: humanUnit(person, 10) }
+  })
+  const [infant, child, adolescent, adult, greying, elder] = looks
+  assert.equal(new Set(looks.map(look => look.key)).size, 6)
+  assert.ok(infant.unit < child.unit && child.unit < adolescent.unit && adolescent.unit < adult.unit)
+  assert.ok(adult.unit > greying.unit && greying.unit > elder.unit)
+  person.illuminatedAtAge = 35
+  person.age = 235
+  assert.equal(key(), adult.key)
+  assert.equal(humanUnit(person, 10), adult.unit)
+  person.hide = 'deer'
+  assert.notEqual(key(), adult.key)
+  delete person.hide
+  person.age = 275
+  assert.equal(key(), elder.key)
+
+  const strokes: string[] = []
+  drawRevelationHalo({ beginPath() {}, ellipse() {}, lineWidth: 0, strokeStyle: '',
+    stroke() { strokes.push(String(this.strokeStyle)) } }, person, humanUnit(person, 10), 10)
+  assert.ok(strokes.includes('#fbbf49'))
+})
 
 test('un toucher bref déclenche le phénomène à sa puissance de base et les réglages fixes donnent leur charge sans attente', () => {
   const press: ChargePress = { point: { x: 1, y: 1 }, startedAt: 500, mode: 'hold' }

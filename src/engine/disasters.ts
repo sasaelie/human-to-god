@@ -50,9 +50,8 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
       recordIslandEvent(world, 'human', `${human.name} ${injury[0].toLocaleLowerCase('fr-FR')}${injury.slice(1)}`, human.id, at)
       continue
     }
-    leaveRemains(world, human)
+    leaveRemains(world, human, losses[cause], at)
     world.humans.splice(i, 1)
-    recordIslandEvent(world, 'human', `${human.name} a péri ${losses[cause]}.`, human.id, at)
   }
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i], damage = damageAt(animal)

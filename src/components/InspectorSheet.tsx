@@ -5,7 +5,7 @@ import {
   type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
-  Activity, Check, Cherry, ChevronLeft, Droplet, Droplets, Eye, Feather, Fingerprint,
+  Activity, Cherry, Droplet, Droplets, Eye, Feather, Fingerprint,
   Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
   Shield, ShoppingBasket, Snowflake, Sparkles, Sprout, Sun, Thermometer, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
 } from 'lucide-react'
@@ -17,6 +17,7 @@ import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/colle
 import type { MaterialAction } from '../types/materials'
 import type { NeuralKind } from '../types/neural'
 import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
+import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { formatWorldYear, worldAgeYears } from '../engine/time'
@@ -38,24 +39,18 @@ const traits = [
   { key: 'sociability', name: 'Sociabilité', icon: MessageCircle },
 ] as const satisfies readonly { key: keyof DNA; name: string; icon: LucideIcon }[]
 
-const lessonGroups = ['Alimentation et faune', 'Eau et repos', 'Techniques'] as const
 const teachingAppearance = {
-  berry_safe: { group: 'Alimentation et faune', icon: Cherry, colour: '#f3b951' },
-  berry_toxic: { group: 'Alimentation et faune', icon: Cherry, colour: '#c59be5' },
-  prey: { group: 'Alimentation et faune', icon: Rabbit, colour: '#d8d5c3' },
-  predator: { group: 'Alimentation et faune', icon: PawPrint, colour: '#ea9e88' },
-  fresh_water: { group: 'Eau et repos', icon: Droplet, colour: '#8bdfcd' },
-  salt_water: { group: 'Eau et repos', icon: Waves, colour: '#91b5d3' },
-  rest: { group: 'Eau et repos', icon: Moon, colour: '#abc5cf' },
-  basket: { group: 'Techniques', icon: ShoppingBasket, colour: '#d4b87b' },
-  barkGuard: { group: 'Techniques', icon: Shield, colour: '#c6bd92' },
-  hide: { group: 'Techniques', icon: PawPrint, colour: '#c6ad90' },
-} satisfies Record<TeachingKind, { group: typeof lessonGroups[number]; icon: LucideIcon; colour: string }>
-
-const groupedLessons = lessonGroups.map(name => ({
-  name,
-  kinds: teachingKinds.filter(kind => teachingAppearance[kind].group === name),
-}))
+  berry_safe: { icon: Cherry, colour: '#f3b951' },
+  berry_toxic: { icon: Cherry, colour: '#c59be5' },
+  prey: { icon: Rabbit, colour: '#d8d5c3' },
+  predator: { icon: PawPrint, colour: '#ea9e88' },
+  fresh_water: { icon: Droplet, colour: '#8bdfcd' },
+  salt_water: { icon: Waves, colour: '#91b5d3' },
+  rest: { icon: Moon, colour: '#abc5cf' },
+  basket: { icon: ShoppingBasket, colour: '#d4b87b' },
+  barkGuard: { icon: Shield, colour: '#c6bd92' },
+  hide: { icon: PawPrint, colour: '#c6ad90' },
+} satisfies Record<TeachingKind, { icon: LucideIcon; colour: string }>
 
 export function describeTopic(kind: TeachingKind) {
   return { name: teachingCatalog[kind].name, ...teachingAppearance[kind] }
@@ -211,6 +206,18 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           <small>Il y a {coordinate.format(Math.max(0, at - human.thought.at))} s simulées.</small></> :
           <p>En attente de sa première décision observée.</p>}
       </section>
+      {human.illuminatedAtAge !== undefined && <section className="natural-details">
+        <h3>Illumination</h3>
+        <p>Don reçu à {formatIndividualAge(human.illuminatedAtAge)}. Âge du corps · {formatIndividualAge(biologicalAge(human))}.</p>
+        <p>{human.age < human.illuminatedAtAge + ILLUMINATION_YEARS
+          ? `Son corps recommencera à vieillir à ${formatIndividualAge(human.illuminatedAtAge + ILLUMINATION_YEARS)}.`
+          : 'Les 200 ans de sursis sont écoulés. Son corps vieillit de nouveau.'}</p>
+        <details><summary>Connaissances de la nature</summary>
+          <p>Un feu proche réchauffe le corps. Le froid, le vent et la peau mouillée changent ses besoins. Un couvert soutenu au-dessus du sol réduit l’exposition à la pluie.</p>
+          <p>Un bassin qui s’évapore peut laisser des cristaux de sel. L’eau apportée par la pluie peut les dissoudre. Du bois assez sec, maintenu au contact du feu, peut devenir du charbon.</p>
+          <p>La masse, la dureté et la souplesse des pièces déterminent les gestes possibles. L’onglet Objets indique les effets que cette personne prévoit avec les matériaux à sa portée.</p>
+        </details>
+      </section>}
       <table className="obs-knowledge">
         <caption className="obs-sr-only">Connaissances de {human.name}, de −1 à +1, et confiance</caption>
         <thead><tr><th scope="col">Sujet</th><th scope="col">Valeur</th><th scope="col">Confiance</th></tr></thead>
@@ -377,6 +384,7 @@ type InspectorTab = (typeof tabs)[number]
 
 export interface HumanInspection {
   human: Human
+  predictions?: string[]
   carried: CarriedSummary[]
   contacts: Record<string, string>
   initialTab?: 'Paroles'
@@ -393,45 +401,24 @@ interface InspectorProps extends HumanInspection {
   onSpeak: Speak
   onInspect(id: string): void
   onClose(): void
-  onTeach(kinds: readonly TeachingKind[]): Pick<GodResult, 'ok' | 'message'>
+  onIlluminate(): Pick<GodResult, 'ok' | 'message'>
 }
 
 function InspectorContent({
-  human, carried, contacts, onInspectObject, initialTab, wordbook, onSpeak,
-  canopyCover, objectCover, nearbyClimate, at, family, onInspect, onClose, onTeach,
+  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak,
+  canopyCover, objectCover, nearbyClimate, at, family, onInspect, onClose, onIlluminate,
 }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
-  const [teaching, setTeaching] = useState(false)
-  const [selected, setSelected] = useState<readonly TeachingKind[]>([])
   const [notice, setNotice] = useState('')
-  const teachOpener = useRef<HTMLButtonElement>(null)
-  const firstChoice = useRef<HTMLInputElement>(null)
-  const returnToTeach = useRef(false)
+  const illuminated = human.illuminatedAtAge !== undefined
   const strain = Math.round(human.thermalLoad ?? 0)
   const sensation = strain < 0 ? 'Froid ressenti' : strain > 0 ? 'Chaleur ressentie' : 'Confort thermique'
   const firstGeneration = human.generation === 1 && human.parentIds === null
 
-  useLayoutEffect(() => {
-    if (teaching) firstChoice.current?.focus({ preventScroll: true })
-    else if (returnToTeach.current) {
-      teachOpener.current?.focus({ preventScroll: true })
-      returnToTeach.current = false
-    }
-  }, [teaching])
-
-  function finishTeaching() {
-    returnToTeach.current = true
-    setTeaching(false)
-  }
-
   function showJournal() {
     setActiveTab('Journal')
     document.getElementById(`${id}-tab-${tabs.indexOf('Journal')}`)?.focus()
-  }
-
-  function toggleLesson(kind: TeachingKind) {
-    setSelected(previous => previous.includes(kind) ? previous.filter(topic => topic !== kind) : [...previous, kind])
   }
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -454,118 +441,71 @@ function InspectorContent({
           <h2 id={`${id}-title`}>{human.name}</h2>
           <p className="obs-subtitle">{formatIndividualAge(human.age)} <span>·</span> Génération {human.generation}
             {/^human-\d+$/.test(human.id) && <> <span>·</span> n°{human.id.slice(6)}</>}
+            {illuminated && <> <span>·</span> Illumination reçue</>}
             {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
           </p>
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      {teaching ? (
-        <>
-          <div className="obs-scroll obs-teach-scroll">
-            <fieldset className="obs-lessons">
-              <legend>Choisir les savoirs à transmettre</legend>
-              <p>Chaque savoir coché passera à 100 % de confiance.</p>
-              {groupedLessons.map(({ name: group, kinds }) => <section key={group} className="obs-lesson-group">
-                <h3>{group}</h3>
-                <div className="obs-choices">
-                  {kinds.map(kind => {
-                    const { name, lesson } = teachingCatalog[kind]
-                    const { icon: Icon, colour } = teachingAppearance[kind]
-                    const choiceId = `${id}-lesson-${kind}`
-                    const checked = selected.includes(kind)
-                    return (
-                      <label key={kind} className={`obs-choice${checked ? ' is-selected' : ''}`}>
-                        <input type="checkbox" ref={kind === teachingKinds[0] ? firstChoice : undefined}
-                          aria-labelledby={choiceId} aria-describedby={`${choiceId}-description ${choiceId}-confidence`}
-                          checked={checked} onChange={() => toggleLesson(kind)} />
-                        <Icon aria-hidden="true" color={colour} size={18} />
-                        <span><strong id={choiceId}>{name}</strong>
-                          <small id={`${choiceId}-description`}>{lesson.charAt(0).toLocaleUpperCase('fr-FR') + lesson.slice(1)}.</small>
-                          <small className="obs-choice-confidence" id={`${choiceId}-confidence`}>Confiance actuelle {percent(readTeachingKnowledge(human, kind).confidence)}</small>
-                        </span>
-                        <span className="obs-checkbox" aria-hidden="true">{checked && <Check size={13} />}</span>
-                      </label>
-                    )
-                  })}
-                </div>
-              </section>)}
-            </fieldset>
-          </div>
-          {notice && <p className="obs-notice px-5 pt-1" role="alert">{notice}</p>}
-          <footer className="obs-actions obs-teaching-actions">
-            <div className="obs-selection-tools" role="group" aria-label="Modifier la sélection">
-              <button type="button" disabled={selected.length === teachingKinds.length} onClick={() => setSelected(teachingKinds)}>Tout sélectionner</button>
-              <button type="button" disabled={selected.length === 0} onClick={() => setSelected([])} aria-label="Effacer la sélection">Effacer</button>
-            </div>
-            <button type="button" className="obs-back" onClick={finishTeaching}><ChevronLeft size={15} />Retour</button>
-            <span className="obs-sr-only" id={`${id}-count`} role="status">{selected.length} {selected.length > 1 ? 'savoirs sélectionnés' : 'savoir sélectionné'}</span>
-            <button type="button" className="obs-primary" disabled={!selected.length} aria-describedby={`${id}-count`} onClick={() => {
-              if (!selected.length) return
-              const result = onTeach(selected)
-              setNotice(result.message)
-              if (!result.ok) return
-              setActiveTab('Savoirs')
-              finishTeaching()
-            }}><Sparkles aria-hidden="true" size={16} />Transmettre <span className="obs-choice-count" aria-hidden="true">{selected.length}</span></button>
-          </footer>
-        </>
-      ) : (
-        <>
-          <Vitals human={human} />
-          <dl className="obs-exposure" aria-label="Exposition à la météo">
-            <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
-            <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
-          </dl>
-          <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
-            {tabs.map((tab, index) => (
-              <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
-                aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
-                onClick={() => setActiveTab(tab)} onKeyDown={event => navigateTabs(event, index)}>{tab}</button>
-            ))}
-          </div>
-          {tabs.map((tab, index) => (
-            <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
-              className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
-              {tab === activeTab && (
-                tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
-                  tab === 'Climat' ? <ThermalConditions human={human} nearbyClimate={nearbyClimate} canopyCover={canopyCover} objectCover={objectCover} /> :
-                  tab === 'Objets' ? <HumanObjects human={human} objects={carried} onOpen={onInspectObject} onJournal={showJournal} /> :
-                  tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> : tab === 'ADN' ? <TraitProfile dna={human.dna} /> :
-                  tab === 'Famille' ? <>
-                    <section className="natural-details"><h3>Chronologie</h3>
-                      <dl><div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
-                        {firstGeneration && <div><dt>Origine</dt><dd>Fondateur ou origine non enregistrée</dd></div>}
-                      </dl>
-                      {firstGeneration && <p>Les fondateurs et les humains créés par votre pouvoir arrivent déjà adultes.</p>}
-                    </section>
-                    <FamilyPanel family={family} onInspect={onInspect} />
-                    {!!human.cooperation?.ties?.length && <section className="natural-details"><h3>Confiance après une alerte</h3>
-                      <dl>{human.cooperation.ties.map(tie => <div key={tie.id}><dt>
-                        {contacts[tie.id] ? <button className="material-link" onClick={() => onInspect(tie.id)}>{contacts[tie.id]}</button> : tie.id}
-                      </dt><dd>{percent(tie.trust)}</dd></div>)}</dl>
-                    </section>}
-                    {(human.cooperation?.displayKnowledge || human.cooperation?.lastFollow) && <section className="natural-details"><h3>Action en groupe</h3>
-                      {human.cooperation.displayKnowledge && <p>Dissuader un loup ensemble · valeur {decimal.format(human.cooperation.displayKnowledge.value)}, confiance {percent(human.cooperation.displayKnowledge.confidence)}.</p>}
-                      {human.cooperation.lastFollow && <p>Dernière personne suivie · {contacts[human.cooperation.lastFollow.leaderId] ?? human.cooperation.lastFollow.leaderId}, il y a {coordinate.format(Math.max(0, at - human.cooperation.lastFollow.at))} s simulées.</p>}
-                    </section>}
-                    <section className="natural-details"><h3>Reproduction</h3>
-                      <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
-                      {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
-                    </section>
-                  </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <Journal logs={human.logs} />
-              )}
-            </section>
-          ))}
-          <footer className="obs-actions">
-            <span className="obs-notice" role="status">{notice}</span>
-            <button ref={teachOpener} type="button" className="obs-primary" onClick={() => {
-              setSelected([])
-              setNotice('')
-              setTeaching(true)
-            }}><Sparkles aria-hidden="true" size={16} />Enseigner</button>
-          </footer>
-        </>
-      )}
+      <Vitals human={human} />
+      <dl className="obs-exposure" aria-label="Exposition à la météo">
+        <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
+        <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
+      </dl>
+      <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
+        {tabs.map((tab, index) => (
+          <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
+            aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
+            onClick={() => setActiveTab(tab)} onKeyDown={event => navigateTabs(event, index)}>{tab}</button>
+        ))}
+      </div>
+      {tabs.map((tab, index) => (
+        <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
+          className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
+          {tab === activeTab && (
+            tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
+              tab === 'Climat' ? <ThermalConditions human={human} nearbyClimate={nearbyClimate} canopyCover={canopyCover} objectCover={objectCover} /> :
+              tab === 'Objets' ? <HumanObjects human={human} objects={carried} predictions={predictions} onOpen={onInspectObject} onJournal={showJournal} /> :
+              tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> :
+              tab === 'ADN' ? <>
+                <TraitProfile dna={human.dna} />
+                <section className="natural-details"><h3>Capacités actuelles</h3>
+                  <dl><div><dt>Âge biologique</dt><dd>{formatIndividualAge(biologicalAge(human))}</dd></div>
+                    <div><dt>Force effective</dt><dd>{decimal.format(effectiveStrength(human))}</dd></div></dl>
+                </section>
+              </> :
+              tab === 'Famille' ? <>
+                <section className="natural-details"><h3>Chronologie</h3>
+                  <dl><div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
+                    {firstGeneration && <div><dt>Origine</dt><dd>Fondateur ou origine non enregistrée</dd></div>}
+                  </dl>
+                  {firstGeneration && <p>Les fondateurs et les humains créés par votre pouvoir arrivent déjà adultes.</p>}
+                </section>
+                <FamilyPanel family={family} onInspect={onInspect} />
+                {!!human.cooperation?.ties?.length && <section className="natural-details"><h3>Confiance après une alerte</h3>
+                  <dl>{human.cooperation.ties.map(tie => <div key={tie.id}><dt>
+                    {contacts[tie.id] ? <button className="material-link" onClick={() => onInspect(tie.id)}>{contacts[tie.id]}</button> : tie.id}
+                  </dt><dd>{percent(tie.trust)}</dd></div>)}</dl>
+                </section>}
+                {(human.cooperation?.displayKnowledge || human.cooperation?.lastFollow) && <section className="natural-details"><h3>Action en groupe</h3>
+                  {human.cooperation.displayKnowledge && <p>Dissuader un loup ensemble · valeur {decimal.format(human.cooperation.displayKnowledge.value)}, confiance {percent(human.cooperation.displayKnowledge.confidence)}.</p>}
+                  {human.cooperation.lastFollow && <p>Dernière personne suivie · {contacts[human.cooperation.lastFollow.leaderId] ?? human.cooperation.lastFollow.leaderId}, il y a {coordinate.format(Math.max(0, at - human.cooperation.lastFollow.at))} s simulées.</p>}
+                </section>}
+                <section className="natural-details"><h3>Reproduction</h3>
+                  <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
+                  {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
+                </section>
+              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <Journal logs={human.logs} />
+          )}
+        </section>
+      ))}
+      <footer className="obs-actions">
+        <span className="obs-notice" role="status">{notice}</span>
+        <button type="button" className="obs-primary" disabled={illuminated}
+          onClick={() => setNotice(onIlluminate().message)}>
+          <Sparkles aria-hidden="true" size={16} />{illuminated ? 'Illumination reçue' : 'Illumination'}
+        </button>
+      </footer>
     </ObservationDialog>
   )
 }

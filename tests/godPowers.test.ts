@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { TICK_SECONDS } from '../src/engine/constants'
+import { frenchWords, wordbookLimit } from '../src/engine/language'
+import { decayMemories } from '../src/engine/brain/cognitiveMemory'
 import type { MapPower } from '../src/engine/godPowers'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -27,9 +29,80 @@ function clearing(): World {
   return world
 }
 
-function at(engine: SimulationEngine, power: MapPower, point: Position) {
+function at(engine: SimulationEngine, power: Exclude<MapPower, 'illuminate'>, point: Position) {
   return engine.usePower({ power, point: { x: point.x, y: point.y }, radius: 0.25 })
 }
+
+test('l’Illumination transmet en un geste les savoirs et les cinq mots sans inventer des essais ni toucher les voisins', () => {
+  const world = generateWorld(seed), [human, peer] = world.humans
+  const engine = new SimulationEngine(world, still)
+  engine.setSpeed(0)
+  const events: WorldEvent[] = []
+  engine.subscribeEvents(event => events.push(event))
+  const otherBefore = structuredClone(peer)
+  human.spatialMemory.push({ kind: 'water', x: human.x, y: human.y, strength: 0.8, timestamp: world.elapsedSeconds })
+  const personalPlaces = structuredClone(human.spatialMemory)
+  human.knowledge.prey.hungerRelief = 0.7
+  human.age = 0
+  const command = { power: 'illuminate', humanId: human.id } as const
+  assert.ok(engine.usePower(command).ok)
+  assert.equal(human.illuminatedAtAge, 0)
+  assert.equal(human.belief?.source, 'revelation')
+  assert.equal(human.knowledge.prey.hungerRelief, 0.7)
+  for (const kind of teachingKinds) {
+    assert.equal(readTeachingKnowledge(human, kind).value, teachingCatalog[kind].value)
+    assert.equal(readTeachingKnowledge(human, kind).confidence, 1)
+  }
+  assert.ok(Object.values(frenchWords).every(word => human.language?.words.some(known => known.word === word && known.playerWord)))
+  assert.deepEqual(human.spatialMemory, personalPlaces)
+  assert.equal(human.neuralMemory, undefined)
+  assert.equal(human.materialKnowledge, undefined)
+  assert.equal(world.journal?.filter(entry => entry.humanId === human.id && entry.category === 'divine').length, 1)
+  assert.deepEqual(events, [{ kind: 'teaching', humanId: human.id, from: { x: human.x, y: human.y } }])
+  assert.deepEqual(otherBefore, peer)
+  const after = structuredClone(world)
+  assert.equal(engine.usePower(command).ok, false)
+  assert.deepEqual(world, after)
+  assert.equal(engine.usePower({ ...command, humanId: 'absent' }).ok, false)
+  assert.equal(events.length, 1)
+})
+
+test('l’Illumination fonctionne dans un archipel ancien au lexique plein et garde sa mémoire spatiale plus longtemps', () => {
+  const world = generateWorld(seed), [human, peer] = world.humans
+  world.wordbook = Array.from({ length: wordbookLimit }, (_, i) => ({
+    word: 'ka' + String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26), concept: 'water',
+  }))
+  human.language = { words: [{ concept: 'pain', word: 'eau', source: 'taught', confidence: 1, playerWord: true }] }
+  const memory = { kind: 'food' as const, x: human.x, y: human.y, timestamp: 0, strength: 1 }
+  human.spatialMemory = [{ ...memory }]
+  peer.spatialMemory = [{ ...memory }]
+  assert.ok(new SimulationEngine(world).usePower({ power: 'illuminate', humanId: human.id }).ok)
+  assert.equal(world.wordbook.length, wordbookLimit)
+  assert.equal(human.language.words.find(entry => entry.word === 'eau')?.concept, 'water')
+  decayMemories(human, 120)
+  decayMemories(peer, 120)
+  assert.ok(human.spatialMemory[0].strength > peer.spatialMemory[0].strength)
+})
+
+test('la révélation anticipe des assemblages visibles et permet de quitter un foyer sans vécu inventé', () => {
+  const world = clearing(), human = world.humans[0], engine = new SimulationEngine(world)
+  world.objects = []
+  const wood = depositMaterial(world, 'branch', human, 0.4), rock = depositMaterial(world, 'stone', human, 0.28)
+  assert.ok(wood && rock)
+  wood.location = { kind: 'carried', humanId: human.id }
+  rock.location = { kind: 'carried', humanId: human.id }
+  world.fires = [{ cell: Math.floor(human.y) * world.width + Math.floor(human.x), intensity: 1, fuel: 1 }]
+  const before = perceive(world, human)
+  assert.equal(before.anticipatedRelief, undefined)
+  assert.equal(before.materialOptions?.find(option => option.gesture === 'join')?.revealedChange, undefined)
+  assert.ok(engine.usePower({ power: 'illuminate', humanId: human.id }).ok)
+  const seen = perceive(world, human)
+  assert.equal(seen.materialOptions?.find(option => option.gesture === 'join')?.revealedChange, false)
+  const choice = new LocalLearningBrain().decide(seen, () => 0.99)
+  assert.ok(choice.type === 'move' && choice.reason === 'anticipateExposure')
+  assert.equal(human.neuralMemory, undefined)
+  assert.equal(human.materialKnowledge, undefined)
+})
 
 test('les pouvoirs créent leurs entités au point touché, y compris en pause', () => {
   const world = clearing()

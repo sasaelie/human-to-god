@@ -76,7 +76,8 @@ export function remember(human: Human, memory: SpatialMemory): boolean {
 
 export function decayMemories(human: Human, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0 || human.spatialMemory.length === 0) return
-  const retention = Math.pow(0.5, dt / memoryHalfLife)
+  const halfLife = human.illuminatedAtAge === undefined ? memoryHalfLife : memoryHalfLife * 2
+  const retention = Math.pow(0.5, dt / halfLife)
   let kept = 0
   for (const memory of human.spatialMemory) {
     memory.strength *= retention

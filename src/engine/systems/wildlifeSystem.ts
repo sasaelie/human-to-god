@@ -2,6 +2,8 @@ import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventS
 import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, graze,
   islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
 import { PHYSIOLOGY, WILDLIFE } from '../constants'
+import { effectiveSpeed, effectiveStrength } from '../humanLife'
+import { assistedHunt } from '../huntingEquipment'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
 import { pruneForage } from '../forage'
 import { inAnimalHabitat } from '../fauna'
@@ -160,7 +162,7 @@ export function updateWildlife(world: World, dt: number, random: Random, emit?: 
     motion.biteCooldown = WILDLIFE.biteCooldown
     if (target.kind === 'human') {
       // Strength can withstand a lunge. A landed bite always carries the same force.
-      if (random() >= 1 - WILDLIFE.maxDodgeChance * target.dna.strength) continue
+      if (random() >= 1 - WILDLIFE.maxDodgeChance * effectiveStrength(target)) continue
       const equippedHide = target.hide
       if (interceptBite(world, target, predator.species)) {
         const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
@@ -238,9 +240,9 @@ export function tryHuntPrey(world: World, hunter: Human, target: Animal, random:
   const island = islandAt(world, human)
   if (!island || !withinReach(world, human, world.animals[preyIndex], island)) return false
   const chance = WILDLIFE.huntBaseChance +
-    WILDLIFE.huntStrengthWeight * human.dna.strength +
-    WILDLIFE.huntSpeedWeight * human.dna.speed
-  if (random() >= chance) return false
+    WILDLIFE.huntStrengthWeight * effectiveStrength(human) +
+    WILDLIFE.huntSpeedWeight * effectiveSpeed(human)
+  if (!assistedHunt(world, human, chance, random)) return false
   const [prey] = world.animals.splice(preyIndex, 1)
   leaveRemains(world, prey)
   human.hunger = Math.max(0, human.hunger - WILDLIFE.huntFood)

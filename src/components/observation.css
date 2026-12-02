@@ -80,7 +80,7 @@
 .obs-subtitle { margin: 5px 0 0; font-size: .76rem; color: var(--obs-muted); }
 .obs-subtitle span { color: #839a96; padding: 0 2px; }
 .obs-close { flex: none; margin: -4px -7px 0 0; align-self: flex-start; width: 42px; height: 42px; display: grid; place-items: center; background: transparent; color: #d8e1d9; border: 1px solid transparent; border-radius: 50%; }
-.obs-close:hover, .obs-back:hover { background: #c7ddcf12; }
+.obs-close:hover { background: #c7ddcf12; }
 .obs-dialog :focus-visible { outline: 2px solid #e9c485; outline-offset: -2px; }
 .obs-vitals { margin: 0 21px; padding: 11px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--obs-edge); }
 .obs-exposure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; padding: 7px 0; margin: 0 21px 4px; }
@@ -117,7 +117,7 @@
 .breeding-reasons { list-style: disc; margin: 4px 0 10px; padding-left: 1.2em; font-size: .82rem; }
 .breeding-reasons li + li { margin-top: 3px; }
 .obs-scroll { overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #94aaa861 transparent; }
-.obs-tabpanel, .obs-teach-scroll { padding: 11px 21px 17px; flex: 1; }
+.obs-tabpanel { padding: 11px 21px 17px; flex: 1; }
 .obs-tabpanel[hidden] { display: none; }
 .obs-knowledge { width: 100%; border-collapse: collapse; text-align: left; font-size: .82rem; }
 .obs-knowledge thead th { color: var(--obs-muted); font-size: .70rem; font-weight: 500; padding: 4px 0 7px; }
@@ -182,8 +182,6 @@
 .speech-action, .speech-link { justify-self: start; min-height: 44px; }
 .speech-action { margin-top: 3px; padding: 5px 12px; border: 1px solid #ccaf79; border-radius: 7px; color: #eed29b; font-size: .83rem; }
 .speech-action:disabled { opacity: .48; }
-.speech-french { margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--obs-edge); }
-.speech-french p { margin-top: 3px; }
 .speech-link { color: var(--obs-cyan); text-align: left; text-decoration: underline; text-underline-offset: .17em; font-size: .79rem; }
 .speech-words { margin: 0 0 8px; padding: 0; list-style: none; }
 .speech-words > li { padding: 8px 0; border-bottom: 1px solid var(--obs-edge); }
@@ -206,35 +204,12 @@
 .obs-journal li::before { content: ''; position: absolute; top: 15px; left: -3px; width: 5px; height: 5px; border-radius: 50%; background: #84bcc3; }
 .obs-journal li:last-child { border-color: transparent; }
 .obs-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; padding: 12px 21px; background: #10232986; border-top: 1px solid var(--obs-edge); }
-.obs-teaching-actions { display: grid; grid-template-columns: auto auto; row-gap: 4px; padding-top: 4px; }
-.obs-selection-tools { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; }
-.obs-selection-tools button { min-height: 40px; padding: 3px 4px; color: var(--obs-cyan); font-size: .79rem; }
-.obs-selection-tools button:disabled { opacity: .48; }
-.obs-choice-count { min-width: 1.65em; padding-inline: .25em; font: 600 .76rem/1.65 var(--mono); background: #17282a20; border-radius: 4px; text-align: center; }
-.obs-primary, .obs-back { min-height: 42px; padding: 7px 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-weight: 600; font-size: .84rem; }
+.obs-primary { min-height: 42px; padding: 7px 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-weight: 600; font-size: .84rem; }
 .obs-primary { border: 1px solid #efd29b; background: #e3bf83; color: #17282a; }
 .obs-primary:hover:enabled { color: #102329; background: #efd09a; }
 .obs-primary:disabled { opacity: .45; }
-.obs-back { border: 1px solid var(--obs-edge); background: transparent; color: #dce5da; }
 .obs-notice { font-size: .74rem; color: #c4d9c6; line-height: 1.35; }
-.obs-lessons { margin: 0; padding: 0; border: 0; min-width: 0; }
-.obs-lessons legend, .obs-stats-columns h3 { font: 600 1.38rem/1.15 var(--display); color: #f5edda; }
-.obs-lessons p { margin: 3px 0 12px; color: var(--obs-muted); font-size: .76rem; }
-.obs-lesson-group + .obs-lesson-group { margin-top: 15px; }
-.obs-lesson-group h3 { margin: 0 0 6px; color: var(--obs-cyan); font-weight: 600; font-size: .81rem; }
-.obs-choices { display: grid; gap: 5px; }
-.obs-choice { position: relative; display: flex; gap: 11px; align-items: center; padding: 8px 12px; cursor: pointer; border: 1px solid var(--obs-edge); border-radius: 7px; background: #d4ddc906; }
-.obs-choice > span:nth-last-child(2) { flex: 1; }
-.obs-choice strong, .obs-choice small { display: block; }
-.obs-choice strong { font-size: .80rem; font-weight: 500; }
-.obs-choice small { color: var(--obs-muted); font-size: .73rem; }
-.obs-choice .obs-choice-confidence { margin-top: 3px; color: #a0c9cd; font-size: .70rem; }
-.obs-choice > svg, .obs-checkbox { flex: none; }
-.obs-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.obs-choice:has(input:focus-visible) { outline: 2px solid #e9c485; outline-offset: -2px; }
-.obs-choice.is-selected { background: #dbb56c12; border-color: #d7b776; }
-.obs-checkbox { width: 18px; height: 18px; border: 1px solid #81a298; border-radius: 4px; display: grid; place-items: center; }
-.obs-choice.is-selected .obs-checkbox { color: #16282a; background: #e3bf83; border-color: #e3bf83; }
+.obs-stats-columns h3 { font: 600 1.38rem/1.15 var(--display); color: #f5edda; }
 .obs-stats .obs-seal { color: #e6c387; border-color: #d9b8777a; outline-color: #d9b87735; background: #b9954521; }
 .obs-stats .obs-eyebrow, .obs-stats-columns h3 svg { color: #e6c387; }
 .obs-stats .obs-head { border-bottom: 1px solid var(--obs-edge); padding: 22px 25px; }
@@ -275,7 +250,7 @@
   .obs-vitals > div { padding-inline: 5px; }
   .obs-vitals dt { gap: 3px; }
   .obs-tabs { margin-inline: 16px; }
-  .obs-tabpanel, .obs-teach-scroll { padding-inline: 16px; }
+  .obs-tabpanel { padding-inline: 16px; }
   .obs-stats { width: min(440px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - env(safe-area-inset-bottom)); }
   .obs-stats .obs-head { padding: 15px 16px; }
   .obs-stats-body { padding: 13px 16px 17px; }

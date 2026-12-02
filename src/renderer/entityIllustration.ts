@@ -1,6 +1,8 @@
 import type { Animal, Human, Position, Remains, Resource, World } from '../types/simulation'
 import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT, hasAvailableHide, settledAnimalCount } from '../engine/remains'
 import { maturityAge } from '../engine/animalSociety'
+import { humanFigureHeight, humanSprite, humanSpriteKey, humanUnit, paintPerson } from './humanIllustration'
+export { humanUnit } from './humanIllustration'
 import { availableBones, skeletalRevision } from '../engine/materials'
 import { plantGrowth, plantStage } from '../engine/systems/resourceSystem'
 import { dot, ink, strokeInk } from './atlasInk'
@@ -9,45 +11,6 @@ import type { MaterialObject } from '../types/materials'
 import { materialBox, materialSprite, materialSpriteKey, materialUnit, paintBrinePool, paintMaterial } from './materialIllustration'
 
 type Ink = CanvasRenderingContext2D
-
-const people = [
-  { skin: '#d79b6c', hair: '#49372c', tunic: '#ead5a1' },
-  { skin: '#b87b52', hair: '#342e28', tunic: '#f3dfb0' },
-  { skin: '#d5a275', hair: '#594639', tunic: '#e8c487' },
-] as const
-
-function person(ctx: Ink, human: Human): void {
-  const variant = human.id.charCodeAt(human.id.length - 1) % people.length
-  const { skin, hair, tunic } = people[variant]
-  const outline = '#514336'
-  dot(ctx, 0, 0, 5.3, 1.35, 'rgba(42,49,41,.32)')
-  // Bent legs and bare feet support an asymmetric, weight-bearing stance.
-  ink(ctx, 'M-3.8-6.4 Q-3.7-3.5-3.5-1.7 L-4.8-.8 Q-5.2.1-3.3.1 L-1.9-.3-1-5.7 Z', skin, outline)
-  ink(ctx, 'M.3-5.8 Q.8-3 1.5-1 L1.6-.2 Q3.1.6 4.5.1 Q4.9-.6 3.1-1.2 L2.8-5.9 Z', skin, outline)
-  // The rear arm sits behind the shoulder. The exposed arm swings forward.
-  ink(ctx, 'M-3.6-14 Q-5.3-13.9-5.8-10.8 L-6.7-8.4 Q-6.9-7-5.7-7.2 L-4-9.2-2.8-12.7 Z', skin, outline)
-  ink(ctx, 'M1.8-14 Q3.8-14.1 4.4-11.7 L4.9-9.5 6-8.5 Q6.6-7 5.2-7.2 L3.4-8.6 1.8-11.2 Z', skin, outline)
-  // A tunic wraps across one shoulder; the broken hem, cord, and folds stay legible when enlarged.
-  ink(ctx, 'M-3.7-14.5 Q-2.6-15.5-1.7-15.2 L-.2-13.9 2.3-14.3 Q3.7-12.9 2.7-10.6 L4.1-5.7 2.2-5 1.4-5.6-.9-4.5-1.4-5.4-4.7-5.5 Q-4.1-8-3.4-10.4 Z', tunic, outline)
-  ink(ctx, 'M-3.3-14.5 Q-1.5-14.5-.7-13.4 L1.7-13.6 Q.6-12.6-1.2-12.3 Z', '#fef3c7')
-  ink(ctx, 'M-3.4-10.4 Q-.3-9.4 2.8-10.6 L3-9.6 Q.1-8.8-3.7-9.5 Z', '#805f43')
-  ink(ctx, 'M1.3-9.6 Q1.3-7.9 2-6.5 L.7-7.1 Z', '#bb965e')
-  if (human.hide) {
-    const fur = { rabbit: '#bfbbb0', deer: '#b99263', ibex: '#a38b73', beaver: '#876446', wolf: '#8b9490', fox: '#ca7950' }[human.hide]
-    ink(ctx, 'M-4.9 -13.6 Q-4.3 -15.1 -2.4 -15.2 Q-.2 -13.6 2.5 -14.6 L4.9 -12.8 L4 -10.2 L3.2 -10.9 L2.1 -9.5 L.4 -10.8 L-.5 -10.1 L-2 -11.2 L-4.6 -10.9 Z', fur, outline)
-  }
-  ink(ctx, 'M-2.4-15.3 L-2-17 1-17.3 1.6-14.1 Q.1-12.9-2.4-15.3 Z', skin, outline, .6)
-  if (variant === 2) {
-    ink(ctx, 'M-2.5-21 Q-6-21.7-6-18.7 Q-5.7-17.1-6.2-15.8 Q-6.7-14-5.6-12.8 Q-6-14.5-4.7-15.6 Q-3.2-17-3.2-18.2 Z', hair, outline, .58)
-  }
-  ink(ctx, 'M-3.9-19.5 Q-3.3-22.3-.3-21.8 Q2.9-21.6 3.1-19.1 L3.2-18.4 3.9-17.6 3-17.3 Q2.6-15.3 1.2-15.2 Q-1.5-15.3-2.8-17.7 Q-4.5-17.2-4.1-18.8 Z', skin, outline)
-  ink(ctx, 'M-4.1-18 Q-5.3-20.6-3.8-22 Q-3.2-23.3-1.5-22.9 Q1.3-24 3-21.7 Q3.7-20.6 3.2-19.7 Q1.6-19.3.7-20 Q.3-19-1.6-18.6 L-2.4-17-3.1-17.6-3.5-16.6 Z', hair, outline, .65)
-  ink(ctx, 'M-3.8-20.5 Q-2.6-22.9-.8-22.1 Q-2.7-21.9-3.8-20.5 Z', '#786049')
-  if (variant === 1 && human.age >= 18) {
-    ink(ctx, 'M-2.9-18.6 Q-2.2-18.2-1.8-17.8 Q-.3-16.7.7-16.8 Q1.8-17.1 2.7-16.8 Q2.5-15 1.8-14.6 L1-14.8.4-14.2 Q-1.7-15-2.8-17.2 Z', hair)
-  }
-  dot(ctx, 1.9, -18.7, .38, .42, '#3c312b')
-}
 
 function deer(ctx: Ink, juvenile: boolean): void {
   const outline = '#51483e'
@@ -176,17 +139,13 @@ function shrub(ctx: Ink, ripe: boolean, amber: boolean): void {
   }
 }
 
-/** A drawing unit in world coordinates. Small on-screen illustrations retain a legible size. */
-export function humanUnit(human: Human, scale: number): number {
-  return Math.max(.14, .68 / scale) * (.78 + .22 * Math.min(1, human.age / 18))
-}
-
 /** A direct revelation is part of the person, so its steady halo follows the sprite. */
 export function drawRevelationHalo(ctx: Pick<Ink, 'beginPath' | 'ellipse' | 'lineWidth' | 'stroke' | 'strokeStyle'>,
   human: Human, unit: number, scale: number): void {
-  if (human.health <= 0 || (human.belief?.source !== 'revelation' && !human.language?.taughtByPlayer)) return
+  if (human.health <= 0 || (human.illuminatedAtAge === undefined && human.belief?.source !== 'revelation' && !human.language?.taughtByPlayer)) return
   ctx.beginPath()
-  ctx.ellipse(human.x, human.y - 11.3 * unit, 12 * unit, 17 * unit, 0, 0, Math.PI * 2)
+  const height = humanFigureHeight(human)
+  ctx.ellipse(human.x, human.y - (height / 2 - .7) * unit, 12 * unit, (height / 2 + 5) * unit, 0, 0, Math.PI * 2)
   ctx.strokeStyle = '#79531f'
   ctx.lineWidth = 3.2 / scale
   ctx.stroke()
@@ -247,8 +206,8 @@ export function pickIllustration(world: World, point: Position, scale: number, r
   for (let i = world.humans.length - 1; i >= 0; i--) {
     const human = world.humans[i]
     const unit = humanUnit(human, scale)
-    if (human.health > 0 && covers(human, 6.8 * unit, 23.5 * unit) &&
-      (Math.hypot(point.x - human.x, point.y - human.y) <= unit || marked(human, unit, ctx => person(ctx, human)))) {
+    if (human.health > 0 && covers(human, 7 * unit, humanFigureHeight(human) * unit) &&
+      (Math.hypot(point.x - human.x, point.y - human.y) <= unit || marked(human, unit, ctx => paintPerson(ctx, humanSprite(human))))) {
       return { humanId: human.id, entityId: human.id }
     }
   }
@@ -516,14 +475,13 @@ export class EntityIllustrations {
     }
     for (const human of world.humans) {
       if (human.health <= 0) continue
-      const variant = human.id.charCodeAt(human.id.length - 1) % people.length
-      const key = 'person-' + variant + (variant === 1 && human.age >= 18 ? '-beard' : '') + (human.hide ?? '')
+      const figure = humanSprite(human)
       const unit = humanUnit(human, scale)
       drawRevelationHalo(ctx, human, unit, scale)
-      this.stamp(ctx, human, unit, personBox, key, person)
+      this.stamp(ctx, figure, unit, personBox, humanSpriteKey(figure), paintPerson)
       const held = inHand.get(human.id)
       if (held) for (const [index, item] of held.entries()) {
-        const point = { x: human.x + (index ? -5.4 : 5.4) * unit, y: human.y - 7.2 * unit }
+        const point = { x: human.x + (index ? -5.4 : 5.4) * unit, y: human.y - (figure.stage === 'infant' ? 3.8 : 7.2) * unit }
         const shape = materialSprite(item, point)
         this.stamp(ctx, shape, unit * .55, materialBox, materialSpriteKey(shape), paintMaterial)
       }
