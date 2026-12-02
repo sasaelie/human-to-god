@@ -224,7 +224,7 @@ export function generateWorld(
   const world: World = {
     seed: worldSeed, width, height, tiles,
     islands: landforms.map((island) => ({ id: island.id, name: island.name, ...orient(island) })),
-    humans, animals, resources, elapsedSeconds: 0,
+    humans, animals, resources, elapsedSeconds: 0, calendar: { version: 2, legacyUntil: 0 },
     maxGeneration: 1, nextHumanId: humans.length + 1, nextAnimalId: animals.length + 1,
     nextResourceId: resources.length + 1, randomState: generator.state,
   }

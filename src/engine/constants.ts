@@ -1,3 +1,5 @@
+import { SECONDS_PER_YEAR } from './worldUnits'
+
 // Rates and cooldowns use simulation seconds. Positions and distances use tile units.
 export const TICK_SECONDS = 1 / 20
 export const BONES_DECAY_START = 0.74
@@ -13,7 +15,7 @@ export const PHYSIOLOGY = {
   starvationDamagePerSecond: 0.7,
   walkSpeed: 2.4,
   toxicSpeedMultiplier: 0.5,
-  yearsPerSecond: 0.02,
+  yearsPerSecond: 1 / SECONDS_PER_YEAR,
   adultAge: 18,
   maxAge: 85,
   reproductionRadius: 2,

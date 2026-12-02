@@ -231,7 +231,7 @@ export class SimulationEngine {
     }
     const prey = animals.filter(animal => animal.kind === 'prey').length
     return {
-      ageYears: worldAgeYears(this.world.elapsedSeconds),
+      ageYears: worldAgeYears(this.world.elapsedSeconds, this.world.calendar),
       islandResources: stocks,
       population,
       prey,

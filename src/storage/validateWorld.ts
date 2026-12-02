@@ -216,7 +216,9 @@ function animal(entry: Fields, inside: (point: Fields) => boolean, now: number):
   const speciesMatches = (entry.kind === 'prey' && isPreySpecies(entry.species)) ||
     (entry.kind === 'predator' && isPredatorSpecies(entry.species))
   if (!speciesMatches || !optional(entry.health, health => gauge(health) && health !== 0) ||
-      !optional(entry.hunger, gauge) ||
+      !optional(entry.hunger, gauge) || !optional(entry.thirst, gauge) || !optional(entry.energy, gauge) ||
+      !optional(entry.thermalLoad, load => between(load, -100, 100)) ||
+      !optional(entry.bodyActivity, activity => activity === 'drinking' || activity === 'resting' || activity === 'sheltering') ||
       !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
       !optional(entry.generation, positiveInteger) || !optional(entry.age, nonNegative) ||
       !optional(entry.reproductionCooldown, nonNegative) || !optional(entry.breedingReserve, value => between(value, 0, 1)) ||
@@ -442,6 +444,8 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
       tiles.length !== width * height) return false
   if (!validIslandHistory(value, tiles.length) || !optional(value.hydrologyVersion, positiveInteger)) return false
   if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(elapsedSeconds)) return false
+  if (!optional(value.calendar, calendar => record(calendar) && calendar.version === 2 &&
+      between(calendar.legacyUntil, 0, elapsedSeconds))) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false
 

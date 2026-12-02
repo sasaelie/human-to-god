@@ -8,6 +8,8 @@ import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS } from '../src/engine/constants'
+import { elapsedAtWorldYear, worldYearsAt } from '../src/engine/time'
+import type { SimulationClock, World } from '../src/types/simulation'
 import { applyDecision, learnFromExposure, senseContext } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { generateWorld } from '../src/engine/mapGenerator'
@@ -43,6 +45,21 @@ function database(t: TestContext, suffix = '') {
       return session
     },
   }
+}
+
+/** Recreate the released v1 envelope directly in IndexedDB, without running today's writer. */
+async function seedLegacyClock(name: string, world: World, clock: SimulationClock): Promise<void> {
+  const { seed, width, height, tiles, islands, hydrologyVersion, ...simulation } = world
+  delete simulation.calendar
+  const raw = await openDB(name, 1)
+  try {
+    const tx = raw.transaction('world', 'readwrite')
+    await tx.store.put({ seed, width, height, tiles, islands, hydrologyVersion }, 'terrain')
+    await tx.store.put({ version: 1, savedAt: 2000, simulatedThrough: 1500, remainingReplayMs: 1200,
+      awaitingReplayChoice: true, simulation, clock }, 'state')
+    await tx.store.put('01'.repeat(16), 'revision')
+    await tx.done
+  } finally { raw.close() }
 }
 
 test('un brassard brisé puis carbonisé se sauvegarde avec la masse et la provenance de ses fragments', async t => {
@@ -155,7 +172,7 @@ test('une ancienne partie traverse un hiver et retrouve à la reprise la neige, 
   legacy.weatherControl = 'wet'
   legacy.humans[0].knowledge.predator = { value: -0.75, confidence: 0.83 }
   const id = legacy.humans[0].id
-  await store.save({ world: legacy, clock: { speed: 0, remainder: 0 } })
+  await seedLegacyClock(db.name, legacy, { speed: 0, remainder: 0 })
   const reader = db.open()
   const first = await reader.load()
   assert.ok(first)
@@ -724,9 +741,12 @@ test('une partie à ×50 conserve son âge et sa dernière vitesse après une pa
   const db = database(t)
   const writer = db.open()
   await writer.load()
-  const engine = new SimulationEngine(generateWorld(21))
+  const world = generateWorld(21)
+  const anniversary = elapsedAtWorldYear(world, 1)
+  world.elapsedSeconds = anniversary - TICK_SECONDS
+  const engine = new SimulationEngine(world)
   engine.setSpeed(50)
-  engine.advance(1)
+  engine.advance(TICK_SECONDS / 50)
   assert.equal(engine.getStats().ageYears, 1)
   await writer.save({ world: engine.world, clock: engine.clock })
   const running = await db.open().load()
@@ -743,7 +763,8 @@ test('une partie à ×50 conserve son âge et sa dernière vitesse après une pa
   assert.equal(resumed.resumeSpeed, 50)
   resumed.setSpeed(resumed.resumeSpeed)
   resumed.advance(1)
-  assert.equal(resumed.getStats().ageYears, 2)
+  assert.equal(resumed.getStats().ageYears, 1)
+  assert.ok(Math.abs(resumed.world.elapsedSeconds - anniversary - 50) < 1e-8)
 })
 
 test('Continuer vérifie uniquement la révision de la partie déjà chargée et repère une sauvegarde concurrente', async t => {
@@ -1556,6 +1577,7 @@ test('la validation distingue une identité archivée de sa dépouille et contr�
   const rabbit = world.animals.find(animal => animal.species === 'rabbit')
   assert.ok(rabbit)
   for (const changes of [
+    { thirst: -1 }, { energy: 101 }, { thermalLoad: -101 }, { thermalLoad: 101 }, { bodyActivity: 'inventé' },
     { generation: 1.5 }, { age: -1 }, { parentIds: [rabbit.id, 'autre'] }, { breedingReserve: 2 },
     { reproductionCooldown: -1 }, { nextSignalAt: -1 }, { logs: Array(7).fill('Cri.') },
     { signal: { kind: 'hunt', fromId: 'autre', x, y, until: 2 } },
@@ -1799,4 +1821,80 @@ test('un décès animal garde sa cause, son journal et son unique dépouille apr
   assert.equal(death.cause, 'sous la foudre')
   assert.equal(death.age, undefined)
   assert.deepEqual(death.logs, ['A entendu un appel.', 'A succombé sous la foudre.'])
+})
+
+test('le passage de la sauvegarde v1 à v2 conserve les dates historiques, les corps, les échéances et le solde de reprise', async t => {
+  const db = database(t), reader = db.open()
+  await reader.load()
+  const old = generateWorld(791)
+  old.elapsedSeconds = 125
+  const human = old.humans[0]
+  Object.assign(human, { age: 31.25, energy: 73, hunger: 37, thirst: 28, reproductionCooldown: 24,
+    nextDecisionAt: 125.75, slowRemaining: 3 })
+  old.animals[0].age = 3.75
+  old.journal = [{ at: 50, category: 'human', humanId: human.id, message: 'A reconnu un voisin.' }]
+  old.familyArchive = [{ id: 'ancêtre', label: 'Sira', species: 'human', generation: 1, parentIds: null,
+    death: { at: 75, age: 28, cause: 'de froid', logs: ['A succombé de froid.'] } }]
+  const clock = { speed: 0, resumeSpeed: 10, remainder: 0.037 } as const
+  await seedLegacyClock(db.name, old, clock)
+  const raw = await openDB(db.name, 1)
+  try {
+    const stateBefore: unknown = await raw.get('world', 'state')
+    const first = await reader.load()
+    assert.ok(first)
+    assert.deepEqual(first.world, { ...old, calendar: { version: 2, legacyUntil: 125 } })
+    assert.deepEqual(first.clock, clock)
+    assert.equal(first.simulatedThrough, 1500)
+    assert.equal(first.remainingReplayMs, 1200)
+    assert.equal(first.awaitingReplayChoice, true)
+    assert.equal(worldYearsAt(first.world), 2.5)
+    assert.equal(worldYearsAt(first.world, first.world.journal![0].at), 1)
+    assert.equal(worldYearsAt(first.world, first.world.familyArchive![0].death!.at), 1.5)
+    assert.deepEqual(await raw.get('world', 'state'), stateBefore)
+    assert.deepEqual((await db.open().load())?.world.calendar, first.world.calendar)
+
+    // One modern day past the transition must survive a second load with the very same anchor.
+    first.world.elapsedSeconds += 120
+    assert.ok(Math.abs(worldYearsAt(first.world) - 2.5 - 1 / 365) < 1e-12)
+    await reader.save(first)
+    const rawState: unknown = await raw.get('world', 'state')
+    assert.ok(rawState && typeof rawState === 'object' && 'version' in rawState && rawState.version === 2)
+    const restored = await db.open().load()
+    assert.ok(restored)
+    assert.deepEqual(restored.world, first.world)
+    assert.deepEqual(restored.clock, clock)
+    assert.equal(worldYearsAt(restored.world, 50), 1)
+    assert.equal(worldYearsAt(restored.world), worldYearsAt(first.world))
+  } finally { raw.close() }
+})
+
+test('la sauvegarde moderne distingue un monde nouveau et un calendrier manquant ou endommagé', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(479)
+  assert.deepEqual(world.calendar, { version: 2, legacyUntil: 0 })
+  delete world.calendar // Public in-memory fixtures can omit the marker and already use modern time.
+  world.elapsedSeconds = 120
+  Object.assign(world.animals[0], { bodyActivity: 'resting', energy: 17, thirst: 72, thermalLoad: -25 })
+  const clock = { speed: 1, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const loaded = await db.open().load()
+  assert.ok(loaded)
+  assert.deepEqual(loaded.world.calendar, { version: 2, legacyUntil: 0 })
+  assert.equal(worldYearsAt(loaded.world), 1 / 365)
+  assert.deepEqual(loaded.world.animals[0], world.animals[0])
+  const raw = await openDB(db.name, 1)
+  try {
+    const state: unknown = await raw.get('world', 'state')
+    assert.ok(state && typeof state === 'object' && 'simulation' in state && state.simulation && typeof state.simulation === 'object')
+    for (const invalid of [undefined, null, { version: 99, legacyUntil: 0 }, { version: 2, legacyUntil: -1 },
+      { version: 2, legacyUntil: world.elapsedSeconds + 1 }, { version: 2, legacyUntil: NaN }]) {
+      const bad = { ...state, simulation: { ...state.simulation, calendar: invalid } }
+      await raw.put('world', bad, 'state')
+      const reader = db.open()
+      await assert.rejects(reader.load(), InvalidSaveError)
+      await assert.rejects(reader.save({ world, clock }), InvalidSaveError)
+      assert.deepEqual(await raw.get('world', 'state'), bad)
+    }
+  } finally { raw.close() }
 })

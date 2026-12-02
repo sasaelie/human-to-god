@@ -201,6 +201,10 @@ export type Animal = Entity & {
     towardHumanId?: string
   }
   hunger?: number
+  thirst?: number
+  energy?: number
+  thermalLoad?: number
+  bodyActivity?: 'drinking' | 'resting' | 'sheltering'
   /** An untouched animal has full health. */
   health?: number
   motion?: AnimalMotion
@@ -370,7 +374,14 @@ export interface WaveGroundCell {
   snowCm: number
 }
 
+export interface WorldCalendar {
+  version: 2
+  /** Last instant (engine seconds) on the older 50-second year. Zero for new worlds. */
+  legacyUntil: number
+}
+
 export interface World {
+  calendar?: WorldCalendar
   caveResidents?: Partial<Record<IslandId, string[]>>
   caveSmoke?: Partial<Record<IslandId, number>>
   wolfScents?: (Position & { at: number; strength: number })[]

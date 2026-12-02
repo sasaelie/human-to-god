@@ -128,14 +128,17 @@ function restoreRecordedRevelations(world: World): void {
 
 function restore(state: unknown, terrain: unknown): StoredWorld {
   if (!record(state) || !record(terrain)) throw new UnreadableSaveError()
-  if (state.version !== 1) throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
+  if (state.version !== 1 && state.version !== 2) throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
   const simulatedThrough = Object.hasOwn(state, 'simulatedThrough') ? state.simulatedThrough : state.savedAt
   if (!record(state.simulation) || !validClock(state.clock) || !validTimestamp(state.savedAt) ||
       !validTimestamp(simulatedThrough)) {
     throw new UnreadableSaveError()
   }
   const { seed, width, height, islands, tiles } = terrain
-  const world = { ...state.simulation, seed, width, height, islands, tiles,
+  // Only the v1 envelope identifies an old clock. Every raw timestamp and recorded age stays intact.
+  const calendar = state.version === 1 ? { version: 2, legacyUntil: state.simulation.elapsedSeconds } : state.simulation.calendar
+  if (calendar === undefined) throw new UnreadableSaveError('Le calendrier de cette sauvegarde est incomplet.')
+  const world = { ...state.simulation, calendar, seed, width, height, islands, tiles,
     ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
   }
   if (!isValidWorld(world)) throw new UnreadableSaveError()
@@ -250,6 +253,7 @@ export class WorldStorage {
     // A placed spring changes the tiles in place. Keep an immutable copy per terrain version.
     const terrain = cached ?? structuredClone({ seed, width, height, tiles, islands, hydrologyVersion })
     const simulation: Dynamics = structuredClone(dynamic)
+    if (simulation.calendar === undefined) simulation.calendar = { version: 2, legacyUntil: 0 }
     const clock = { ...snapshot.clock }
     if (!validClock(clock) || !isValidWorld({ ...terrain, ...simulation }, cached?.tiles)) throw new InvalidSaveError()
 
@@ -265,7 +269,7 @@ export class WorldStorage {
       try {
         const actual = revisionOf(await tx.store.get('revision'))
         if (actual !== this.revision) throw new SaveConflictError()
-        await tx.store.put({ version: 1, savedAt, simulatedThrough, remainingReplayMs, awaitingReplayChoice, simulation, clock }, 'state')
+        await tx.store.put({ version: 2, savedAt, simulatedThrough, remainingReplayMs, awaitingReplayChoice, simulation, clock }, 'state')
         if (replace || !this.activeTiles || this.savedTerrainVersion !== hydrologyVersion) {
           await tx.store.put(terrain, 'terrain')
         }

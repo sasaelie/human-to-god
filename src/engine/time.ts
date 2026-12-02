@@ -1,7 +1,10 @@
-import { PHYSIOLOGY, TICK_SECONDS } from './constants'
+import type { World } from '../types/simulation'
+import { TICK_SECONDS } from './constants'
+import { DAYS_PER_YEAR, SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 
 export const YEARS_BEFORE_PRESENT_AT_START = 2_500_000
-export const SIMULATED_SECONDS_PER_YEAR = 1 / PHYSIOLOGY.yearsPerSecond
+export const SIMULATED_SECONDS_PER_YEAR = SECONDS_PER_YEAR
+const legacySecondsPerYear = 50
 
 const years = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 
@@ -14,8 +17,35 @@ export function calendarSeconds(elapsedSeconds: number): number {
   return Math.abs(elapsedSeconds - tickTime) <= tolerance ? tickTime : elapsedSeconds
 }
 
-export function worldAgeYears(elapsedSeconds: number): number {
-  return Math.floor(calendarSeconds(elapsedSeconds) / SIMULATED_SECONDS_PER_YEAR)
+/** Calendar time in modern simulation seconds. A v1 save keeps its historical dates. */
+function calendarTime(at: number, calendar?: World['calendar']): number {
+  const elapsed = calendarSeconds(at)
+  const legacy = Math.min(elapsed, calendarSeconds(calendar?.legacyUntil ?? 0))
+  return legacy * (SECONDS_PER_YEAR / legacySecondsPerYear) + (elapsed - legacy)
+}
+
+export function worldYearsAt(world: Pick<World, 'elapsedSeconds' | 'calendar'>, at = world.elapsedSeconds): number {
+  return calendarTime(at, world.calendar) / SECONDS_PER_YEAR
+}
+
+/** Translate a calendar event (such as the start of spring) back to the engine clock. */
+export function elapsedAtWorldYear(world: Pick<World, 'calendar'>, year: number): number {
+  const legacy = calendarSeconds(world.calendar?.legacyUntil ?? 0)
+  const yearsBeforeChange = legacy / legacySecondsPerYear
+  if (year <= yearsBeforeChange) return Math.max(0, year) * legacySecondsPerYear
+  return legacy + (year - yearsBeforeChange) * SECONDS_PER_YEAR
+}
+
+export function worldAgeYears(elapsedSeconds: number, calendar?: World['calendar']): number {
+  return Math.floor(calendarTime(elapsedSeconds, calendar) / SECONDS_PER_YEAR)
+}
+
+export function worldDayOfYear(elapsedSeconds: number, calendar?: World['calendar']): number {
+  return 1 + Math.floor(calendarTime(elapsedSeconds, calendar) / SECONDS_PER_DAY) % DAYS_PER_YEAR
+}
+
+export function dayProgress(elapsedSeconds: number, calendar?: World['calendar']): number {
+  return (calendarTime(elapsedSeconds, calendar) % SECONDS_PER_DAY) / SECONDS_PER_DAY
 }
 
 // The fixed-step clock accumulates less than a billionth of a year over even an illuminated lifespan.
