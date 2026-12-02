@@ -61,7 +61,8 @@ test('seuls les témoins éveillés qui voient la victime et le loup apprennent 
   assert.equal(witness.health, 100)
   assert.ok(witness.knowledge.predator.value < 0 && witness.knowledge.predator.confidence > 0)
   assert.ok(witness.knowledge.predator.confidence < victim.knowledge.predator.confidence)
-  for (const other of [asleep, far, across]) assert.equal(other.knowledge.predator.confidence, 0)
+  for (const other of [asleep, far]) assert.equal(other.knowledge.predator.confidence, 0)
+  assert.ok(across.knowledge.predator.confidence > 0, 'la rive opposée peut voir la morsure')
   assert.ok(witness.logs.some(line => line.includes(victim.name)))
   // Give an unbitten, isolated person the same sensory input with or without the observed experience.
   world.humans = [witness]

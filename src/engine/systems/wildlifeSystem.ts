@@ -1,6 +1,6 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
-import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, graze,
-  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
+import { advanceAnimalLife, animalHunger, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, feedAnimal, graze,
+  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, provisionPup } from '../animalSociety'
 import { indexFlames, recordFireResponse, remainingBurnMemory, responseToFlames, type FlameIndex } from '../animalFire'
 import { advanceScents, scentResponse } from '../scent'
 import { clearerCaveAir } from '../caveSmoke'
@@ -11,7 +11,9 @@ import { PHYSIOLOGY, WILDLIFE } from '../constants'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { assistedHunt } from '../huntingEquipment'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
-import { pruneForage } from '../forage'
+import { availableForage, pruneForage } from '../forage'
+import { applyInjury } from '../bodyHealth'
+import { individualLabel } from '../family'
 import { inAnimalHabitat } from '../fauna'
 import { leaveRemains } from '../remains'
 import { remainingSeconds } from '../time'
@@ -111,15 +113,17 @@ function seekColdShelter(world: World, weather: WeatherConditions, animal: Anima
 }
 
 /** Once per wander interval, look for a reachable patch on this bank or slope. */
-function headingHome(world: World, animal: Animal, island: IslandId, fallback: number): number {
+function headingHome(world: World, animal: Animal, island: IslandId, fallback: number, food = false): number {
   const col = Math.floor(animal.x), row = Math.floor(animal.y)
   let closest = 8 * 8, heading = fallback
   for (let y = Math.max(0, row - 8); y <= Math.min(row + 8, world.height - 1); y++) {
     for (let x = Math.max(0, col - 8); x <= Math.min(col + 8, world.width - 1); x++) {
       const dx = x + 0.5 - animal.x, dy = y + 0.5 - animal.y
       const square = dx * dx + dy * dy
-      if (square >= closest || !inAnimalHabitat(world, animal.species, x, y) ||
-          !crossesLand(world, animal, { x: x + 0.5, y: y + 0.5 }, island)) continue
+      if (square >= closest) continue
+      const spot = { x: x + 0.5, y: y + 0.5 }
+      if (food ? availableForage(world, spot) < 0.08 : !inAnimalHabitat(world, animal.species, x, y)) continue
+      if (!crossesLand(world, animal, spot, island)) continue
       closest = square
       heading = Math.atan2(dy, dx)
     }
@@ -134,14 +138,15 @@ function withinReach(world: World, from: Position, to: Position, island: IslandI
 
 function feedPredator(predator: Extract<Animal, { kind: 'predator' }>, meal: PreySpecies | 'human'): void {
   // Only an actual catch supplies food. Carcasses stay in the world with skin and bones.
-  predator.hunger = Math.max(0, predatorHunger(predator) - (predator.species === 'fox' ? 65 : PREDATOR_FEEDING.mealRelief[meal]))
-  predator.breedingReserve = Math.min(1, (predator.breedingReserve ?? 1) + 0.75)
+  feedAnimal(predator, predator.species === 'fox' ? 65 : PREDATOR_FEEDING.mealRelief[meal])
   delete predator.signal
 }
 
 /** A large kill yields a spare portion after the meal; a small kill only its skin and bones. */
-function leaveEatenPrey(world: World, prey: Animal): void {
-  leaveRemains(world, prey)
+function leaveEatenPrey(world: World, prey: Animal, hunter: Animal | Human, at: number): void {
+  const name = individualLabel(hunter)
+  applyInjury(prey, prey.health ?? 100)
+  leaveRemains(world, prey, `des suites de la chasse de ${name}`, at)
   if (prey.species === 'deer' || prey.species === 'ibex') return
   const body = world.remains?.at(-1)
   if (body?.sourceId === prey.id) body.meatTaken = true
@@ -150,6 +155,7 @@ function leaveEatenPrey(world: World, prey: Animal): void {
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
 export function updateWildlife(
   world: World, dt: number, random: Random, emit?: WorldEventSink, weather: WeatherConditions = climateOf(world),
+  onBreedingDue?: (disturbed: Set<Animal>, at: number) => void,
 ): WildlifeBite[] {
   const bites: WildlifeBite[] = []
   if (!Number.isFinite(dt) || dt <= 0) return bites
@@ -187,6 +193,7 @@ export function updateWildlife(
           seekClearAir(world, predator, island, motion, dt)) continue
       if (parent) {
         const distance = Math.hypot(parent.x - predator.x, parent.y - predator.y)
+        if (withinReach(world, predator, parent, island)) provisionPup(parent, predator, dt)
         if (distance > 1) move(world, predator, island, motion, Math.atan2(parent.y - predator.y, parent.x - predator.x),
           Math.min(distance - 1, dt * WILDLIFE.chaseSpeed * 0.75))
       } else {
@@ -254,8 +261,7 @@ export function updateWildlife(
         bites.push(bite)
         continue
       }
-      const damage = Math.min(target.health, WILDLIFE.biteDamage)
-      target.health -= damage
+      const damage = applyInjury(target, WILDLIFE.biteDamage)
       const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage }
       if (target.health === 0) {
         bite.fatal = true
@@ -264,6 +270,7 @@ export function updateWildlife(
       bites.push(bite)
     } else if (target.kind === 'prey') {
       captured.add(target)
+      leaveEatenPrey(world, target, predator, world.elapsedSeconds + dt)
       feedPredator(predator, target.species)
     }
   }
@@ -299,10 +306,16 @@ export function updateWildlife(
         move(world, animal, island, motion, odor.heading, dt * WILDLIFE.patrolSpeed)
         continue
       }
-      if (seekColdShelter(world, weather, animal, island, motion, dt)) continue
-      graze(world, animal, dt)
+      const hungry = animalHunger(animal) >= PREDATOR_FEEDING.huntThreshold
+      if (!hungry && seekColdShelter(world, weather, animal, island, motion, dt)) continue
+      const eaten = graze(world, animal, dt)
       const newHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)
+      if (hungry && eaten < 0.005 * dt) {
+        if (newHeading) motion.heading = headingHome(world, animal, island, heading, true)
+        move(world, animal, island, motion, motion.heading, dt * WILDLIFE.grazeSpeed)
+        continue
+      }
       const specialist = animal.species === 'ibex' || animal.species === 'beaver'
       const home = specialist && inAnimalHabitat(world, animal.species, animal.x, animal.y)
       if (specialist && !home && newHeading) {
@@ -318,14 +331,12 @@ export function updateWildlife(
       if (motion.wanderRemaining < 1.5) move(world, animal, island, motion, heading, dt * WILDLIFE.grazeSpeed)
     }
   }
-  if (captured.size) {
-    world.animals = world.animals.filter(animal => {
-      if (!captured.has(animal)) return true
-      leaveEatenPrey(world, animal)
-      return false
-    })
+  if (captured.size) world.animals = world.animals.filter(animal => !captured.has(animal))
+  if (disturbed) {
+    const at = world.elapsedSeconds + dt
+    if (onBreedingDue) onBreedingDue(disturbed, at)
+    else breedAnimals(world, disturbed, at)
   }
-  if (disturbed) breedAnimals(world, disturbed, world.elapsedSeconds + dt)
   return bites
 }
 
@@ -333,15 +344,16 @@ export function updateWildlife(
 export function tryHuntPrey(world: World, hunter: Human, target: Animal, random: Random): boolean {
   const human = world.humans.find(candidate => candidate.id === hunter.id)
   const preyIndex = world.animals.findIndex(candidate => candidate.id === target.id && candidate.kind === 'prey')
-  if (!human || human.health <= 0 || preyIndex < 0) return false
+  if (!human || human.health <= 0 || human.energy < WILDLIFE.huntAttemptEnergy || preyIndex < 0) return false
   const island = islandAt(world, human)
   if (!island || !withinReach(world, human, world.animals[preyIndex], island)) return false
   const chance = WILDLIFE.huntBaseChance +
     WILDLIFE.huntStrengthWeight * effectiveStrength(human) +
     WILDLIFE.huntSpeedWeight * effectiveSpeed(human)
+  human.energy -= WILDLIFE.huntAttemptEnergy
   if (!assistedHunt(world, human, chance, random)) return false
   const [prey] = world.animals.splice(preyIndex, 1)
-  leaveEatenPrey(world, prey)
+  leaveEatenPrey(world, prey, human, world.elapsedSeconds)
   human.hunger = Math.max(0, human.hunger - WILDLIFE.huntFood)
   return true
 }

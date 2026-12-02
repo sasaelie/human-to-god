@@ -5,6 +5,7 @@ import { logHuman, remember } from './brain/cognitiveMemory'
 import type { WildlifeBite } from './systems/wildlifeSystem'
 import { animalNames } from './family'
 import { traversableFraction } from './terrainMovement'
+import { canSeeAcrossRelief } from './sight'
 
 import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent } from './brain/collectiveChoice'
 export { SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
@@ -15,7 +16,7 @@ const unknown = { value: 0, confidence: 0 }
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 
 function inView(world: World, observer: Position, target: Position, range: number): boolean {
-  return distance(observer, target) <= range && traversableFraction(world, observer, target) === 1
+  return distance(observer, target) <= range && canSeeAcrossRelief(world, observer, target)
 }
 
 export function collectivePerception(human: Human): Cooperation | undefined {
@@ -152,7 +153,7 @@ function resolveDisplay(world: World, wolf: Animal, group: Human[], random: () =
 function offerDisplay(world: World, caller: Human, predatorId: string, leaderId?: string): void {
   if (caller.energy < displayEffort || (caller.cooperation?.nextDisplayAt ?? 0) > world.elapsedSeconds) return
   const wolf = world.animals.find(animal => animal.id === predatorId && animal.kind === 'predator')
-  if (!wolf || !inView(world, caller, wolf, DISPLAY_RANGE)) return
+  if (!wolf || !inView(world, caller, wolf, DISPLAY_RANGE) || traversableFraction(world, caller, wolf) < 1) return
   const peerAvailable = world.humans.some(peer => {
     if (peer === caller || peer.health <= 0 || peer.activity === 'sleeping' || !inView(world, peer, caller, CALL_RANGE) ||
         !inView(world, peer, wolf, DISPLAY_RANGE)) return false

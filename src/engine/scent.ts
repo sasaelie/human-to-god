@@ -1,8 +1,9 @@
-import type { Animal, Position, Remains, World } from '../types/simulation'
-import { crossesLand, islandAt, logAnimal, predatorHunger, predatorSeeksFood, PREDATOR_FEEDING } from './animalSociety'
+import type { Animal, Position, World } from '../types/simulation'
+import { crossesLand, feedAnimal, islandAt, logAnimal, predatorSeeksFood, PREDATOR_FEEDING } from './animalSociety'
 import type { WeatherConditions } from './climate'
 import { WILDLIFE } from './constants'
-import { canHarvestMeat } from './cooking'
+import { canHarvestMeat, foodStage, meatServingKg, takeMeatServing, type MeatSource } from './cooking'
+import { isExposedGround } from './hydrology'
 import { cellAt, isFlooded } from './disasterTerrain'
 import { FRESH_DECAY_LIMIT, settledAnimalCount } from './remains'
 import { windDirectionAt } from './wind'
@@ -21,7 +22,7 @@ export interface ScentField {
   wind: Position
   windKph: number
   marks: readonly WolfScent[]
-  carrion: readonly Remains[]
+  carrion: readonly MeatSource[]
 }
 
 export function validWolfScents(value: unknown, elapsed: number, inside: (point: Record<string, unknown>) => boolean): boolean {
@@ -72,12 +73,15 @@ export function advanceScents(world: World, weather: WeatherConditions, seconds:
   }
   if (marks.length) world.wolfScents = marks
   else delete world.wolfScents
-  const carrion: Remains[] = []
-  const bodies = world.remains
-  if (bodies && world.animals.some(animal => animal.species === 'fox' && predatorSeeksFood(animal))) {
+  const carrion: MeatSource[] = []
+  if (world.animals.some(animal => animal.species === 'fox' && predatorSeeksFood(animal))) {
+    const bodies = world.remains ?? []
     for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
       const body = bodies[i]
-      if (body.species !== 'human' && body.decay < FRESH_DECAY_LIMIT && !isFlooded(world, cellAt(world, body))) carrion.push(body)
+      if (body.species !== 'human' && body.decay < FRESH_DECAY_LIMIT && isExposedGround(world, cellAt(world, body))) carrion.push(body)
+    }
+    for (const piece of world.objects ?? []) {
+      if (piece.location.kind === 'ground' && foodStage(piece) && isExposedGround(world, cellAt(world, piece.location))) carrion.push(piece)
     }
   }
   return { marks, carrion, wind, windKph: Math.max(0, Math.min(36, weather.windKph ?? 0)) }
@@ -135,19 +139,24 @@ export function scentResponse(world: World, animal: Animal, field: ScentField): 
   }
   if (animal.species !== 'fox' || !predatorSeeksFood(animal)) return
   const food = { strength: 0, dx: 0, dy: 0 }
-  let accessible: Remains | undefined
+  let accessible: MeatSource | undefined
   let nearest = WILDLIFE.contactRange ** 2
-  for (const body of field.carrion) {
-    // Depleted fresh remains still have a faint odour; there is no second edible portion.
-    const flesh = (body.meatTaken ? 0.08 : 1) * (1 - 0.35 * body.decay / FRESH_DECAY_LIMIT)
-    sample(food, animal, body, flesh, field)
-    const d = (body.x - animal.x) ** 2 + (body.y - animal.y) ** 2
-    if (d > nearest || !canHarvestMeat(body)) continue
-    const island = islandAt(world, animal)
-    if (island && crossesLand(world, animal, body, island)) {
-      nearest = d
-      accessible = body
-    }
+  const island = islandAt(world, animal)
+  for (const source of field.carrion) {
+    const piece = 'parts' in source
+    const point = piece ? source.location : source
+    if ('kind' in point && point.kind === 'carried') continue
+    // A previous scavenger may already have taken a loose portion during this tick.
+    if (piece && (!world.objects?.includes(source) || !foodStage(source))) continue
+    const decay = piece ? source.parts[0].decay ?? 0 : source.decay
+    const flesh = piece ? Math.min(1, source.parts[0].mass / meatServingKg) : source.meatTaken ? 0.08 : 1
+    sample(food, animal, point, flesh * (1 - 0.35 * decay / FRESH_DECAY_LIMIT), field)
+    const d = (point.x - animal.x) ** 2 + (point.y - animal.y) ** 2
+    if (d > nearest || (!piece && !canHarvestMeat(source)) || !island || !crossesLand(world, animal, point, island)) continue
+    const cell = cellAt(world, point)
+    if (world.fires?.some(fire => fire.cell === cell && fire.intensity > 0)) continue
+    nearest = d
+    accessible = source
   }
   if (food.strength <= odorThreshold) return
   if (risk.strength > 0.3) {
@@ -155,12 +164,10 @@ export function scentResponse(world: World, animal: Animal, field: ScentField): 
     return { heading: retreat, step: 1 }
   }
   if (accessible) {
-    const cell = cellAt(world, accessible)
-    if (world.fires?.some(fire => fire.cell === cell && fire.intensity > 0)) return
-    accessible.meatTaken = true
-    animal.hunger = Math.max(0, predatorHunger(animal) - PREDATOR_FEEDING.mealRelief.rabbit)
-    animal.breedingReserve = Math.min(1, (animal.breedingReserve ?? 1) + 0.35)
-    note(animal, 'A mangé une portion de viande sur la dépouille.')
+    const servings = takeMeatServing(world, accessible) / meatServingKg
+    if (!servings) return
+    feedAnimal(animal, servings * PREDATOR_FEEDING.mealRelief.rabbit)
+    note(animal, 'parts' in accessible ? 'A mangé une portion de viande au sol.' : 'A mangé une portion de viande sur la dépouille.')
     return { step: 0 }
   }
   note(animal, 'Remonte une odeur de viande fraîche.')

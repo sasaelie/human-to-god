@@ -35,6 +35,7 @@ const techniques = [
 
 const places: Record<SpatialMemory['kind'], string> = {
   food: 'un lieu de nourriture', danger: 'un lieu dangereux', water: 'un point d’eau',
+  ingestionRisk: 'un lieu où une ingestion lui a fait du mal',
   coldRelief: 'un lieu où son froid s’est atténué', heatRelief: 'un lieu où sa chaleur s’est atténuée',
   coldStress: 'un lieu où son froid s’est accentué', heatStress: 'un lieu où sa chaleur s’est accentuée',
 }
@@ -45,7 +46,7 @@ function stronger(a: SpatialMemory, b: SpatialMemory): boolean {
 
 /** Prefer the same place. Otherwise offer an empty slot, then the weakest, oldest memory. */
 function memorySlot(memories: SpatialMemory[], incoming: SpatialMemory): number {
-  const nearby = memories.findIndex(memory => memory.kind === incoming.kind &&
+  const nearby = memories.findIndex(memory => memory.kind === incoming.kind && memory.consumedKind === incoming.consumedKind &&
     Math.hypot(memory.x - incoming.x, memory.y - incoming.y) <= mergeRadius)
   if (nearby >= 0) return stronger(incoming, memories[nearby]) ? nearby : -1
   // A persistent front can produce the same sensation at every step. Keep room for other kinds of evidence.

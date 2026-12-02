@@ -72,6 +72,7 @@ test('le loup se nourrit des nouvelles proies selon leur gabarit et laisse leurs
 test('les spécialistes ont besoin de leur habitat pour se reproduire ; leurs descendants et dépouilles gardent leur espèce', () => {
   for (const species of ['ibex', 'beaver', 'fox'] as const) {
     const world = pasture(), first = add(world, species), second = add(world, species, 5.5)
+    first.hunger = second.hunger = 20
     if (species !== 'fox') {
       breedAnimals(world, new Set())
       assert.equal(world.animals.length, 2)

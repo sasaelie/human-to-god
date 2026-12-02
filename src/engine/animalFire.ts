@@ -19,14 +19,14 @@ export function remainingBurnMemory(world: World, animal: Animal): number {
   return injury.strength * Math.exp(-Math.max(0, world.elapsedSeconds - injury.at) / (4 * SIMULATED_SECONDS_PER_YEAR))
 }
 
-export function rememberAnimalBurn(world: World, animal: Animal, damage: number): void {
+export function rememberAnimalBurn(world: World, animal: Animal, damage: number, spot: Position = animal, at = world.elapsedSeconds): void {
   if (!(damage > 0)) return
   const previous = remainingBurnMemory(world, animal)
   const strength = 1 - (1 - Math.max(previous, 0.28)) * Math.exp(-damage / 18)
-  if (!animal.fireInjury || world.elapsedSeconds - animal.fireInjury.at > 5) {
+  if (!animal.fireInjury || at - animal.fireInjury.at > 5) {
     logAnimal(animal, 'A été brûlé au contact des flammes.')
   }
-  animal.fireInjury = { at: world.elapsedSeconds, strength, spot: { x: animal.x, y: animal.y } }
+  animal.fireInjury = { at, strength, spot: { x: spot.x, y: spot.y } }
 }
 
 /** The flame is visible now. A familiar burn site can sharpen the response to that particular cue. */

@@ -1,3 +1,4 @@
+import { WILDLIFE } from '../constants'
 import { sensoryOptions } from './sensoryLearning'
 import { mealOptions } from '../cooking'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
@@ -52,7 +53,7 @@ function steer(view: AgentPerception, desired: Position, reason: MoveReason, tar
   return { type: 'move', direction: { x: best.x, y: best.y }, reason, targetId }
 }
 
-function flee(view: AgentPerception): AgentDecision | undefined {
+function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDecision | undefined {
   const sensitivity = 0.55 + view.dna.caution + 0.35 * (1 - view.health / 100)
   let threat: Readonly<Position> | undefined
   let threatId: string | undefined
@@ -68,13 +69,13 @@ function flee(view: AgentPerception): AgentDecision | undefined {
     }
   }
   for (const entity of view.nearby) {
-    // A bad drink can be refused without leaving the shore.
-    if (isWaterKind(entity.kind) || (view.illuminated && entity.kind === 'berry_toxic')) continue
+    // A harmful ingestion changes willingness to eat or drink. Flight responds to an external threat.
+    if (entity.kind !== 'predator' && entity.kind !== 'human') continue
     const knowledge = view.knowledge[entity.kind]
     assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
   }
   // A directly perceived threat gives a more precise escape direction than a remembered place.
-  if (!threat) {
+  if (!threat && considerRememberedSites) {
     for (const place of view.spatialMemory) {
       if (place.kind === 'danger') assess(place, place.strength * 0.75)
     }
@@ -91,6 +92,31 @@ function chooseDefense(view: AgentPerception, random: () => number): AgentDecisi
   if (!danger) return
   const willingness = danger * (0.12 * view.dna.curiosity + tool.familiarity) * (0.6 + 0.4 * view.health / 100)
   if (random() < willingness) return { type: 'defend', targetId: threat.id, objectId: tool.heldId }
+}
+
+/** Reserve a known way to relieve a critical need. Newborns still have to try unfamiliar things. */
+function immediateRelief(view: AgentPerception): AgentDecision | undefined {
+  const critical = 90
+  const hunger = view.hunger >= critical ? view.hunger / 100 : 0
+  const thirst = (view.thirst ?? 0) >= critical ? (view.thirst ?? 0) / 100 : 0
+  if (!(hunger || thirst) || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  let best = 0, choice: AgentDecision | undefined
+  const consider = (known: Readonly<Knowledge> | undefined, decision: AgentDecision) => {
+    if (!known || known.value <= 0) return
+    const benefit = known.confidence * (hunger * (known.hungerRelief ?? 0) + thirst * (known.thirstRelief ?? 0))
+    if (benefit > best) { best = benefit; choice = decision }
+  }
+  for (const entity of view.nearby) {
+    if (!entity.inReach || entity.directPathBlocked || entity.kind === 'predator' || entity.kind === 'human' ||
+        (entity.kind === 'prey' && view.energy < WILDLIFE.huntAttemptEnergy)) continue
+    const known = isWaterKind(entity.kind) ? view.waterKnowledge?.[entity.kind] : view.knowledge[entity.kind]
+    consider(known, { type: 'interact', targetId: entity.id })
+  }
+  if (view.basket?.berry) consider(view.knowledge[view.basket.berry], { type: 'eatStored' })
+  for (const portion of view.meals?.portions ?? []) {
+    consider(view.meals?.[portion.stage], { type: 'eatMeat', targetId: portion.id })
+  }
+  return choice
 }
 
 function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecision {
@@ -281,7 +307,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   }
 
   for (const entity of view.nearby) {
-    if (entity.kind !== 'berry_safe' && entity.kind !== 'berry_toxic') continue
+    if (entity.directPathBlocked || (entity.kind !== 'berry_safe' && entity.kind !== 'berry_toxic')) continue
     const { value, confidence } = view.knowledge[entity.kind]
     const evidence = value * confidence
     if (evidence < -0.08) continue
@@ -325,11 +351,13 @@ export class LocalLearningBrain implements AgentBrain {
   decide(view: AgentPerception, random: () => number): AgentDecision {
     const defense = chooseDefense(view, random)
     if (defense) return defense
+    const urgent = immediateRelief(view)
     const refuge = view.senses?.refuge
     const escape: AgentDecision | undefined = refuge ? (refuge.step
-      ? { type: 'move', direction: refuge.step, reason: 'seekRefuge' } : { type: 'idle', reason: 'guardHearth' }) : flee(view)
+      ? { type: 'move', direction: refuge.step, reason: 'seekRefuge' } : { type: 'idle', reason: 'guardHearth' }) : flee(view, !urgent)
     const socialOrEscape = collectiveChoice(view, escape, random)
     if (socialOrEscape) return socialOrEscape
+    if (urgent) return urgent
 
     const { curiosity, caution } = view.dna
     const appetite = clamp01((view.hunger - 8) / 72)
@@ -352,7 +380,9 @@ export class LocalLearningBrain implements AgentBrain {
     let ties = 0
     for (let index = 0; index < view.nearby.length; index++) {
       const entity = view.nearby[index]
+      if (entity.directPathBlocked) continue
       const { kind } = entity
+      if (kind === 'prey' && view.energy < WILDLIFE.huntAttemptEnergy) continue
       const water = isWaterKind(kind)
       const known = water ? view.waterKnowledge?.[kind] ?? unknown : view.knowledge[kind]
       const { value, confidence } = known
@@ -360,6 +390,8 @@ export class LocalLearningBrain implements AgentBrain {
       const fallback = value > 0 && confidence > 0 ? (water ? thirst : appetite) : Math.max(thirst, appetite)
       const need = relevance(known, appetite, thirst, 1 - view.energy / 100, 1 - view.health / 100, fallback)
       const evidence = value * confidence
+      if (evidence <= 0 && view.spatialMemory.some(memory => memory.kind === 'ingestionRisk' && memory.consumedKind === kind &&
+          memory.strength >= 0.15 && distance(entity, memory) < 1)) continue
       if (evidence < (water ? 0 : -0.08 / (0.7 + caution))) continue
       const proximity = entity.inReach ? 1 : 1 / (1 + (entity.distance ?? distance(view, entity)) * 0.10)
       // Temporarily lose interest in uneventful encounters, leaving time to travel elsewhere.
@@ -433,7 +465,9 @@ export class LocalLearningBrain implements AgentBrain {
     const fatigue = clamp01(1 - view.energy / 100)
     // Estimate a sustained rest from the sampled one-second intervals. Each decision can interrupt it.
     const restEvidence = Math.min(1, view.restKnowledge.value * 20) * view.restKnowledge.confidence
-    const restScore = restEvidence * fatigue ** 1.4 * (view.isSleeping ? 1.3 : 1)
+    // Slow recovery can matter across a longer rest, even when energy is full.
+    const recoveryEvidence = Math.min(1, (view.restKnowledge.healthRelief ?? 0) * 120) * view.restKnowledge.confidence
+    const restScore = Math.max(restEvidence * fatigue ** 1.4, recoveryEvidence * (1 - view.health / 100)) * (view.isSleeping ? 1.3 : 1)
     if (restScore > bestScore) return { type: 'sleep' }
     if (tool) return tool
     if (recalled) return steer(view, { x: recalled.x - view.x, y: recalled.y - view.y }, 'recall')

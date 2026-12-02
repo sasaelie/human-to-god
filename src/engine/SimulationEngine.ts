@@ -1,6 +1,7 @@
 import { apparitionPerception } from './apparitionExperience'
+import { breedAnimals } from './animalSociety'
 import { observeWolfBites, resolveJointDisplays } from './collective'
-import type { DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
+import type { Animal, DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
 import { describeThought } from './brain/describeThought'
@@ -18,7 +19,7 @@ import { observeHearthEncounters } from './brain/sensoryLearning'
 import { updateHearths } from './hearth'
 import { updateCooking } from './cooking'
 import { refreshCaveResidents } from './caves'
-import { updateFire } from './fireSystem'
+import { beginFireStep, finishFireStep } from './fireSystem'
 import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
 import { considerPrayer } from './language'
@@ -141,12 +142,15 @@ export class SimulationEngine {
       updateResources(this.world, TICK_SECONDS)
       updateForest(this.world, TICK_SECONDS, emit)
       updateMaterialGrowth(this.world, TICK_SECONDS)
-      updateHearths(this.world, TICK_SECONDS)
+      const tips = updateHearths(this.world, TICK_SECONDS)
       updateCaveSmoke(this.world, TICK_SECONDS, climate)
       updateCooking(this.world, TICK_SECONDS)
       updateChemistry(this.world, TICK_SECONDS, climate)
-      if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
-      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate)
+      const fire = beginFireStep(this.world, TICK_SECONDS, this.random.next, tips)
+      let breedingCandidates: Set<Animal> | undefined
+      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate, disturbed => {
+        breedingCandidates = disturbed
+      })
       refreshCaveResidents(this.world)
       observeHearthEncounters(this.world)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
@@ -173,9 +177,11 @@ export class SimulationEngine {
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites)
+      if (fire) finishFireStep(this.world, fire, breedingCandidates)
       updateDisasters(this.world, TICK_SECONDS, emit)
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds += TICK_SECONDS
+      if (breedingCandidates) breedAnimals(this.world, breedingCandidates, this.world.elapsedSeconds)
       updateApparitions(this.world)
       recordClimateChange(this.world, before)
     }

@@ -15,6 +15,8 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly rallyFor?: string
   readonly sleeping?: boolean
   readonly inReach: boolean
+  /** A visible barrier prevents a direct approach. No route around it has been inferred. */
+  readonly directPathBlocked?: true
   /** Measured at this observation; hand-built perceptions may supply only coordinates. */
   readonly distance?: number
 }
@@ -40,6 +42,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
   readonly materialKnowledge?: readonly Readonly<MaterialPractice>[]
   readonly gestureEstimates?: Readonly<Partial<Record<MaterialAction['gesture'], number>>>
+  /** The person is standing in flames during this decision. */
+  readonly onBurningGround?: boolean
   readonly thermalLoad?: number
   readonly thermalPrediction?: number
   readonly thirst?: number
@@ -193,7 +197,7 @@ export type Experience = MealExperience | WornExperience | ThermalExperience | S
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number
-  readonly deltaHealth: 0
+  readonly deltaHealth: number
   readonly deltaHunger: 0
   readonly position: Readonly<Position>
 }

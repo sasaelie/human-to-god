@@ -64,8 +64,8 @@ export class PerceptionIndex {
     }
   }
 
-  /** A clear enclosing rectangle guarantees visibility. Mixed rectangles still need the exact ray. */
-  clearBetween(a: Position, b: Position): boolean {
+  /** When the whole rectangle is walkable, the approach needs no further movement test. */
+  walkableRectangle(a: Position, b: Position): boolean {
     const left = Math.floor(Math.min(a.x, b.x)), right = Math.floor(Math.max(a.x, b.x)) + 1
     const top = Math.floor(Math.min(a.y, b.y)), bottom = Math.floor(Math.max(a.y, b.y)) + 1
     if (left < 0 || top < 0 || right > this.world.width || bottom > this.world.height) return false

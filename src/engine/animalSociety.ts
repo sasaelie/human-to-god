@@ -4,6 +4,8 @@ import { nextSerial } from './entityIds'
 import { individualLabel } from './family'
 import { animalSpecies, isPredatorSpecies } from '../types/simulation'
 import { takeForage } from './forage'
+import { applyInjury } from './bodyHealth'
+import { canSeeAcrossRelief } from './sight'
 import { fauna, habitatArea, inAnimalHabitat } from './fauna'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
@@ -27,7 +29,29 @@ export const PREDATOR_FEEDING = {
   initialHunger: 60, huntThreshold: 55, hungerPerSecond: 0.44, extraChaseHungerPerSecond: 0.12,
   mealRelief: { rabbit: 35, deer: 75, ibex: 65, beaver: 45, human: 75 },
 } as const
-export function predatorHunger(animal: Predator): number { return animal.hunger ?? PREDATOR_FEEDING.initialHunger }
+// Hunger points and seconds are simulation units. Grazing and a kill both debit a finite source.
+const grazingEnergy = 100
+const grazerHungerPerSecond = 0.5
+const starvationDamagePerSecond = 1.8
+const acuteHunger = 85
+
+export function animalHunger(animal: Animal): number {
+  return animal.hunger ?? (animal.kind === 'predator' ? PREDATOR_FEEDING.initialHunger : 0)
+}
+export function predatorHunger(animal: Predator): number { return animalHunger(animal) }
+
+/** Satisfy current hunger before allocating the unused part of a meal to reproduction. */
+export function feedAnimal(animal: Animal, energy: number): void {
+  if (!Number.isFinite(energy) || energy <= 0) return
+  const hunger = animalHunger(animal)
+  const used = Math.min(energy, hunger)
+  animal.hunger = hunger - used
+  const surplus = energy - used
+  if (surplus > 0) {
+    const fullReserve = animal.kind === 'predator' ? 20 : grazingEnergy
+    animal.breedingReserve = Math.min(1, (animal.breedingReserve ?? 1) + surplus / fullReserve)
+  }
+}
 export function predatorSeeksFood(animal: Predator): boolean { return predatorHunger(animal) >= PREDATOR_FEEDING.huntThreshold }
 
 export const wolfHunger = predatorHunger
@@ -62,7 +86,7 @@ export function closestVisible(
     const candidate = i < size ? candidates[i] : people![i - size]
     if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
     const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
-    if (distance > bestDistance || !crossesLand(world, origin, candidate, island)) continue
+    if (distance > bestDistance || !crossesLand(world, origin, candidate, island) || !canSeeAcrossRelief(world, origin, candidate)) continue
     closest = candidate
     bestDistance = distance
   }
@@ -70,17 +94,27 @@ export function closestVisible(
 }
 
 export function advanceAnimalLife(world: World, seconds: number): void {
+  if (!Number.isFinite(seconds) || seconds <= 0) return
   let living = 0
   for (const animal of world.animals) {
-    animal.age = (animal.age ?? maturityAge(animal.species)) + seconds * PHYSIOLOGY.yearsPerSecond
+    const age = animal.age ?? maturityAge(animal.species)
     const lifespan = lifeHistory[animal.species].lifespan
-    if (hasReachedAge(animal.age, lifespan)) {
-      leaveRemains(world, animal)
-      recordIslandEvent(world, 'nature', `${individualLabel(animal)} est mort de vieillesse à ${lifespan} ans.`, undefined, world.elapsedSeconds + seconds)
+    const toOldAge = Math.max(0, (lifespan - age) / PHYSIOLOGY.yearsPerSecond)
+    const hunger = animalHunger(animal)
+    const rate = animal.kind === 'predator' ? PREDATOR_FEEDING.hungerPerSecond : grazerHungerPerSecond
+    const toEmpty = (100 - hunger) / rate
+    const toStarvationDeath = toEmpty + (animal.health ?? 100) / starvationDamagePerSecond
+    const lived = Math.min(seconds, toOldAge, toStarvationDeath)
+    animal.age = age + lived * PHYSIOLOGY.yearsPerSecond
+    animal.hunger = Math.min(100, hunger + rate * lived)
+    const starvationDeath = toStarvationDeath <= lived
+    if (starvationDeath) applyInjury(animal, animal.health ?? 100)
+    else if (lived > toEmpty) applyInjury(animal, (lived - toEmpty) * starvationDamagePerSecond)
+    if (starvationDeath || hasReachedAge(animal.age, lifespan)) {
+      leaveRemains(world, animal, starvationDeath ? 'de faim' : 'de vieillesse', world.elapsedSeconds + lived)
       continue
     }
     if (animal.reproductionCooldown) animal.reproductionCooldown = remainingSeconds(animal.reproductionCooldown, seconds)
-    if (animal.kind === 'predator') animal.hunger = Math.min(100, predatorHunger(animal) + PREDATOR_FEEDING.hungerPerSecond * seconds)
     if (animal.signal && animal.signal.until <= world.elapsedSeconds) delete animal.signal
     world.animals[living++] = animal
   }
@@ -124,11 +158,21 @@ export function callConspecifics(
   emit?.({ kind: 'transmission', from: { x: caller.x, y: caller.y }, to: { x: firstListener.x, y: firstListener.y } })
 }
 
-export function graze(world: World, animal: Animal, seconds: number): void {
-  const reserve = animal.breedingReserve ?? 1
-  if (reserve >= 1 || !inAnimalHabitat(world, animal.species, animal.x, animal.y)) return
-  const taken = takeForage(world, animal, Math.min(1 - reserve, 0.015 * seconds))
-  if (taken > 0) animal.breedingReserve = Math.min(1, reserve + taken)
+export function graze(world: World, animal: Animal, seconds: number): number {
+  if (animal.kind !== 'prey') return 0
+  const room = animalHunger(animal) / grazingEnergy + 1 - (animal.breedingReserve ?? 1)
+  const taken = takeForage(world, animal, Math.min(room, 0.015 * seconds))
+  feedAnimal(animal, taken * grazingEnergy)
+  return taken
+}
+
+/** A dependent pup can only receive what a fed parent beside it can spare. */
+export function provisionPup(parent: Predator, pup: Predator, seconds: number): void {
+  const parentHunger = animalHunger(parent), pupHunger = animalHunger(pup)
+  const transfer = Math.min(PREDATOR_FEEDING.huntThreshold - parentHunger, (pupHunger - parentHunger) / 2, seconds)
+  if (transfer <= 0 || pupHunger < 40) return
+  parent.hunger = parentHunger + transfer
+  pup.hunger = pupHunger - transfer
 }
 
 function related(first: Animal, second: Animal): boolean {
@@ -141,11 +185,12 @@ interface IslandPopulation {
   eligible: Record<Species, Animal[]>
 }
 
-function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | 'signal' | undefined {
+function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | 'condition' | 'signal' | undefined {
   const maturity = maturityAge(animal.species)
   if (!hasReachedAge(animal.age ?? maturity, maturity)) return 'young'
   if (animal.reproductionCooldown) return 'recovering'
   if ((animal.breedingReserve ?? 1) < breedingCost) return 'reserve'
+  if (animalHunger(animal) >= acuteHunger || (animal.health ?? 100) <= 35 || (animal.smokeLoad ?? 0) > 0.14) return 'condition'
   if (animal.signal) return 'signal'
 }
 
@@ -192,6 +237,7 @@ const barrierText = {
   young: 'est encore trop jeune.',
   recovering: 'doit attendre la fin de son délai de reproduction.',
   reserve: 'doit reconstituer ses réserves.',
+  condition: 'a trop faim ou est trop affaibli pour se reproduire.',
   signal: 'répond à un signal d’alarme ou de chasse.',
 }
 
@@ -261,7 +307,7 @@ function giveBirth(world: World, first: Animal, second: Animal, at: number): voi
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
   const parents: [string, string] = [first.id, second.id]
   const birth = {
-    id: `animal-${serial}`, x: first.x, y: first.y, age: 0, parentIds: parents,
+    id: `animal-${serial}`, x: first.x, y: first.y, age: 0, hunger: 0, parentIds: parents,
     generation: 1 + Math.max(first.generation ?? 1, second.generation ?? 1), breedingReserve: 0,
   }
   const child: Animal = isPredatorSpecies(first.species) ? { ...birth, kind: 'predator', species: first.species }

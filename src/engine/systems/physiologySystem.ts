@@ -1,6 +1,7 @@
 import type { Human, Tile, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
+import { applyInjury } from '../bodyHealth'
 import { breatheCaveAir } from '../caveSmoke'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { updateBodyExposure, type BodyExposure } from '../exposure'
@@ -24,7 +25,7 @@ export function emptyKnowledge(): Human['knowledge'] {
   }
 }
 
-function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, smokeLoss: number): void {
+function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, smokeLoss: number, safeToRecover: boolean): void {
   const thirstRate = HYDRATION.thirstPerSecond * (1 + 2 * exposure.heat)
   const hungerRate = PHYSIOLOGY.hungerPerSecond * (1 + 1.4 * exposure.cold)
   const thirst = human.thirst ?? HYDRATION.initialThirst
@@ -34,8 +35,9 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
   const timeToStarvation = Math.max(0, (100 - human.hunger) / hungerRate)
   const starvationTime = Math.max(0, seconds - timeToStarvation)
   human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
-  human.health = Math.max(0, human.health - starvationTime * PHYSIOLOGY.starvationDamagePerSecond
-    - dehydrationTime * HYDRATION.dehydrationDamagePerSecond - exposure.healthLoss - smokeLoss)
+  const injury = starvationTime * PHYSIOLOGY.starvationDamagePerSecond +
+    dehydrationTime * HYDRATION.dehydrationDamagePerSecond + exposure.healthLoss + smokeLoss
+  applyInjury(human, injury)
   if (human.health === 0) {
     const causes: string[] = []
     if (smokeLoss > 0) causes.push('des suites de l’inhalation de fumée')
@@ -46,6 +48,13 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
   }
 
   if (human.activity === 'sleeping') {
+    // Recovery requires food, water, rest and tolerable air. It never revives a dead individual.
+    if (safeToRecover && human.health > 0 && human.health < 100 && injury === 0 && human.slowRemaining <= 0 &&
+        human.hunger < 40 && human.thirst < 40 && exposure.heat + exposure.cold < 0.25 && (human.smokeLoad ?? 0) < 0.1) {
+      const recovered = Math.min(100 - human.health, seconds * PHYSIOLOGY.restingHealthPerSecond * exposure.restEfficiency)
+      human.health += recovered
+      if (human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + recovered
+    }
     human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency * (1 - 0.6 * (human.smokeLoad ?? 0)))
   } else if (human.activity === 'acting') {
     human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * (exposure.heat + exposure.cold)))
@@ -113,7 +122,10 @@ export function updatePhysiology(
         logHuman(human, 'Tousse et ressent une irritation dans la fumée.', world)
         human.nextDecisionAt = world.elapsedSeconds
       }
-      advanceVitals(human, seconds, exposure, smokeLoss)
+      const safeToRecover = human.activity === 'sleeping' && human.health < 100 &&
+        !bites.some(bite => bite.humanId === human.id && bite.damage > 0) &&
+        !world.fires?.some(fire => fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x) && fire.intensity > 0 && fire.fuel > 0)
+      advanceVitals(human, seconds, exposure, smokeLoss, safeToRecover)
     }
     if (human.health <= 0) {
       const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)

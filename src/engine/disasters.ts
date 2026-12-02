@@ -1,3 +1,4 @@
+import { applyInjury } from './bodyHealth'
 import type { FallingAsteroid, ImpactCrater, Position, TsunamiWave, World, WorldEventSink } from '../types/simulation'
 import { remember } from './brain/cognitiveMemory'
 import { soakWaveGround } from './climate'
@@ -6,7 +7,7 @@ import { ASTEROID_FALL_SECONDS, cataclysmEffect, cellAt, craterDepth, craterRadi
   MAX_TSUNAMIS, seaCell, terrainElevationAt, waveHeight,
   waveRange, WAVE_STEP_SECONDS } from './disasterTerrain'
 import { reserveSerial } from './entityIds'
-import { archiveDeath, individualLabel } from './family'
+import { archiveDeath } from './family'
 import { igniteFromLightning } from './fireSystem'
 import { stopTreeGrowth } from './forest'
 import { logHuman, recordIslandEvent } from './islandJournal'
@@ -33,12 +34,11 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
   for (let i = world.humans.length - 1; i >= 0; i--) {
     const human = world.humans[i], damage = damageAt(human)
     if (damage <= 0 || human.health <= 0) continue
-    const before = human.health
-    human.health = Math.max(0, before - damage)
+    const loss = applyInjury(human, damage)
     if (cause === 'wave') human.wetness = 100
     if (human.health > 0) {
       remember(human, { x: human.x, y: human.y, timestamp: at, kind: 'danger',
-        strength: Math.min(1, (before - human.health) / 30) })
+        strength: Math.min(1, loss / 30) })
       human.nextDecisionAt = at
       if (human.activity === 'sleeping') {
         human.activity = 'idle'
@@ -56,11 +56,10 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i], damage = damageAt(animal)
     if (damage <= 0) continue
-    animal.health = Math.max(0, (animal.health ?? 100) - damage)
-    if (animal.health > 0) continue
-    leaveRemains(world, animal)
+    applyInjury(animal, damage)
+    if (animal.health !== 0) continue
+    leaveRemains(world, animal, losses[cause], at)
     world.animals.splice(i, 1)
-    recordIslandEvent(world, 'nature', `${individualLabel(animal)} a péri ${losses[cause]}.`, undefined, at)
   }
 }
 

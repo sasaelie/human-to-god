@@ -62,7 +62,13 @@ export function nearHearth(world: World, position: Position): boolean {
     (Math.floor(fire.cell / world.width) + 0.5 - position.y) ** 2 <= 1.6 ** 2) ?? false
 }
 
-function burnBranch(world: World, part: MaterialPart, fire: FireCell | undefined, seconds: number): void {
+export interface BurningTip extends Position {
+  object: MaterialObject
+  duration: number
+  carrier?: string
+}
+
+function burnBranch(world: World, part: MaterialPart, fire: FireCell | undefined, seconds: number): number {
   const transfer = fire?.hearth ? Math.min(handoffRate * seconds, 1 - fire.fuel, Math.max(0, part.mass - emberMass)) : 0
   if (fire && transfer > 0) {
     fire.fuel += transfer
@@ -76,11 +82,12 @@ function burnBranch(world: World, part: MaterialPart, fire: FireCell | undefined
     delete part.heatExposure
     part.kind = 'charcoal'
   }
+  return consumed / torchBurn
 }
 
 /** Real objects must meet on one dry ground cell. Full inventories, distant stones,
  * stones bound into one implement, and stacked copies of the same identity do not strike a spark. */
-export function updateHearths(world: World, seconds: number): void {
+export function updateHearths(world: World, seconds: number): BurningTip[] | undefined {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   initializeFireStones(world)
   const objects = world.objects
@@ -130,17 +137,25 @@ export function updateHearths(world: World, seconds: number): void {
     }
   }
   const burning: MaterialObject[] = []
+  let tips: BurningTip[] | undefined
   for (const object of torches) {
     const position = materialPosition(world, object)
     if (!position) continue
     const cell = cellAt(world, position)
     const damp = object.wetness >= 0.7 || submerged(world, cell)
+    let duration = 0
     for (const part of object.parts) {
       if (!part.lit) continue
       if (damp || part.kind !== 'branch') delete part.lit
-      else burnBranch(world, part, object.location.kind === 'ground' ? flames.get(cell) : undefined, seconds)
+      else duration = Math.max(duration, burnBranch(world, part, object.location.kind === 'ground' ? flames.get(cell) : undefined, seconds))
+    }
+    if (duration > 0) {
+      tips ??= []
+      tips.push({ x: position.x, y: position.y, object, duration,
+        carrier: object.location.kind === 'carried' ? object.location.humanId : undefined })
     }
     if (object.parts.some(part => part.lit)) burning.push(object)
   }
   liveTorches.set(world, burning)
+  return tips
 }

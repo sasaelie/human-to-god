@@ -7,7 +7,7 @@ import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSyst
 import { individualLabel, remainsLabel, speciesLabel, type FamilyDetails } from '../engine/family'
 import { decayStage } from '../engine/remains'
 import { availableBones } from '../engine/materials'
-import { predatorHunger, predatorSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
+import { animalHunger, predatorSeeksFood, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { mass } from './MaterialInspector'
 import { formatWorldYear, hasReachedAge, worldAgeYears } from '../engine/time'
 import { formatIndividualAge } from './formatIndividualAge'
@@ -31,11 +31,11 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
     <section className="natural-details"><h3>Habitat et alimentation</h3>
       <dl><div><dt>Habitat</dt><dd>{fauna[animal.species].habitat}</dd></div>
         <div><dt>Santé</dt><dd>{number.format(animal.health ?? 100)} / 100</dd></div>
-        {animal.kind === 'predator' && <div><dt>Faim</dt><dd>{Math.floor(predatorHunger(animal))} / 100</dd></div>}
+        <div><dt>Faim</dt><dd>{number.format(animalHunger(animal))} / 100</dd></div>
         {grazing && <>
           <div><dt>Fourrage sur cette case</dt><dd>{grazing.available > 0 && grazing.available < .0005 ? '< 0,1 %' : foragePercent.format(grazing.available)}</dd></div>
           <div><dt>Pâturage ici</dt><dd>{!grazing.habitat ? 'Hors de son habitat' : grazing.available === 0 ? 'Fourrage épuisé ou absent' :
-            reserve >= 100 ? 'Possible · réserves pleines' : 'Possible au calme'}</dd></div>
+            'Possible au calme'}</dd></div>
         </>}</dl>
       <p>{fauna[animal.species].description}</p>
       {grazing && <p>Le stock de la case x {Math.floor(animal.x)}, y {Math.floor(animal.y)} diminue quand un herbivore y broute. La végétation repousse avec le temps.</p>}
@@ -50,7 +50,7 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
       <dl>
         <div><dt>Âge</dt><dd>{formatIndividualAge(age)} · {adult ? 'Adulte' : 'Juvénile'}</dd></div>
         <div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
-        <div><dt>Réserves</dt><dd>{reserve} %</dd></div>
+        <div><dt>Réserves de reproduction</dt><dd>{reserve} %</dd></div>
         {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Délai restant</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
         {breeding.island && <div><dt>Population de l’espèce sur l’île</dt><dd>{breeding.population} / {breeding.capacity}</dd></div>}
       </dl>
@@ -142,11 +142,12 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       eyebrow = 'Individu décédé'
       Icon = Bone
       details = <>
-        {(subject.record?.species ?? subject.body?.species) === 'human' && <section className="natural-details">
+        {(subject.record?.death || (subject.record?.species ?? subject.body?.species) === 'human') && <section className="natural-details">
           <h3>Journal individuel</h3>
           {subject.record?.death ? <>
             <dl>
-              <div><dt>Âge au décès</dt><dd>{formatIndividualAge(subject.record.death.age)}</dd></div>
+              <div><dt>Cause du décès</dt><dd>A succombé {subject.record.death.cause}.</dd></div>
+              {subject.record.death.age !== undefined && <div><dt>Âge au décès</dt><dd>{formatIndividualAge(subject.record.death.age)}</dd></div>}
               <div><dt>Date du décès</dt><dd>{formatWorldYear(worldAgeYears(subject.record.death.at))}</dd></div>
             </dl>
             <ol className="obs-journal">{subject.record.death.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>

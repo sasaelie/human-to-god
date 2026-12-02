@@ -1,9 +1,8 @@
+import { applyInjury } from './bodyHealth'
 import type { IslandId, Position, World } from '../types/simulation'
 import { caveAt, shelteredCave, worldCaves, type Cave } from './caves'
 import type { WeatherConditions } from './climate'
-import { speciesLabel } from './family'
 import { burningBranches } from './hearth'
-import { recordIslandEvent } from './islandJournal'
 import { materialPosition } from './materials'
 import { leaveRemains } from './remains'
 import { windDirectionAt } from './wind'
@@ -100,10 +99,9 @@ export function updateCaveSmoke(world: World, seconds: number, weather: WeatherC
     if (!world.caveSmoke && !animal.smokeLoad) continue
     const loss = breatheCaveAir(world, animal, seconds)
     if (loss <= 0) continue
-    animal.health = Math.max(0, (animal.health ?? 100) - loss)
-    if (animal.health > 0) continue
+    applyInjury(animal, loss)
+    if (animal.health !== 0) continue
     world.animals.splice(i, 1)
-    leaveRemains(world, animal)
-    recordIslandEvent(world, 'nature', `${speciesLabel(animal.species, animal.id)} a succombé aux fumées inhalées dans la grotte.`)
+    leaveRemains(world, animal, 'aux fumées inhalées dans la grotte', world.elapsedSeconds + seconds)
   }
 }

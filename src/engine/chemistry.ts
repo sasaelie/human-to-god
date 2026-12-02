@@ -1,3 +1,4 @@
+import { decayStep, decomposeMeat } from './organicDecay'
 import { caveAt, shelteredCave, caveClimateTemperature } from './caves'
 import { isFlooded } from './disasterTerrain'
 import type { MaterialKind, MaterialObject } from '../types/materials'
@@ -150,7 +151,15 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
   }
   if (!world.objects?.length) return
   const heat = new Map(world.fires?.map(fire => [fire.cell, fire.intensity]) ?? [])
-  for (const object of world.objects) {
+  const decay = decayStep(seconds, weather.temperature)
+  for (let i = 0; i < world.objects.length;) {
+    const object = world.objects[i]
+    decomposeMeat(object, decay)
+    if (!object.parts.length) {
+      world.objects.splice(i, 1)
+      continue
+    }
+    i++
     const position = materialPosition(world, object)
     if (!position) continue
     const x = Math.floor(position.x), y = Math.floor(position.y)

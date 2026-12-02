@@ -187,6 +187,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!record(table) || !topics.every(topic => knowledge(table[topic]))) return false
   if (!list(person.spatialMemory, memory => record(memory) && inside(memory) &&
       (memory.kind === 'food' || memory.kind === 'danger' || memory.kind === 'water' ||
+       (memory.kind === 'ingestionRisk' && (memory.consumedKind === 'berry_safe' || memory.consumedKind === 'berry_toxic' ||
+         memory.consumedKind === 'fresh_water' || memory.consumedKind === 'salt_water')) ||
        memory.kind === 'coldRelief' || memory.kind === 'coldStress' || memory.kind === 'heatRelief' || memory.kind === 'heatStress') &&
       nonNegative(memory.timestamp) && optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
@@ -196,7 +198,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (activity !== undefined && activity !== 'idle' && activity !== 'acting' && activity !== 'sleeping') return false
   return optional(person.moveDirection, direction => record(direction) && finite(direction.x) && finite(direction.y)) &&
     optional(person.nextDecisionAt, nonNegative) && optional(person.nextSocialAt, nonNegative) &&
-    optional(person.restStartEnergy, gauge) && optional(person.restKnowledge, knowledge)
+    optional(person.restStartEnergy, gauge) && optional(person.restingHealthGained, gauge) && optional(person.restKnowledge, knowledge)
 }
 
 function animal(entry: Fields, inside: (point: Fields) => boolean, now: number): boolean {
@@ -212,7 +214,7 @@ function animal(entry: Fields, inside: (point: Fields) => boolean, now: number):
   const speciesMatches = (entry.kind === 'prey' && isPreySpecies(entry.species)) ||
     (entry.kind === 'predator' && isPredatorSpecies(entry.species))
   if (!speciesMatches || !optional(entry.health, health => gauge(health) && health !== 0) ||
-      (entry.hunger !== undefined && (entry.kind !== 'predator' || !gauge(entry.hunger))) ||
+      !optional(entry.hunger, gauge) ||
       !optional(entry.parentIds, parents => validParents(parents, entry.id)) ||
       !optional(entry.generation, positiveInteger) || !optional(entry.age, nonNegative) ||
       !optional(entry.reproductionCooldown, nonNegative) || !optional(entry.breedingReserve, value => between(value, 0, 1)) ||
@@ -243,8 +245,9 @@ function validFamilyArchive(entries: unknown, archived: Map<string, string>, nex
     if (!record(entry) || !text(entry.id) || archived.has(entry.id) || !validHumanSerial(entry.id, nextHumanId) ||
         !text(entry.label) || !text(entry.species) || !familySpecies.has(entry.species) ||
         !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id) ||
-        !optional(entry.death, death => entry.species === 'human' && record(death) && text(death.cause) &&
-          between(death.at, 0, at + 1e-8) && nonNegative(death.age) && list(death.logs, text, 10))) return false
+        !optional(entry.death, death => remainsSpecies.has(String(entry.species)) && record(death) && text(death.cause) &&
+          between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
+          list(death.logs, text, 10))) return false
     archived.set(entry.id, entry.species)
     return true
   })
@@ -318,6 +321,7 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
           !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
           occupiedIds.has(part.id) || archived.has(part.id)) return false
       if (!optional(part.cooked, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
+          !optional(part.decay, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
           !optional(part.fireStone, flag => flag === true && part.kind === 'stone') ||
           !optional(part.lit, flag => flag === true && part.kind === 'branch') ||
           !optional(part.species, species => part.kind === 'hide' && isAnimalSpecies(species)) ||
@@ -487,7 +491,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
   if (!optional(value.forestRecruits, recruits => entities(recruits, entry =>
     text(entry.species) && treeSpecies.has(entry.species) && nonNegative(entry.bornAt) &&
     optional(entry.stoppedAt, time => finite(entry.bornAt) && between(time, entry.bornAt, elapsedSeconds)) &&
-    positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), 24))) return false
+    positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), Math.max(24, width * height)))) return false
   const plantedCells = new Set<number>()
   if (!optional(value.nativePines, pines => list(pines, pine => {
     if (!record(pine) || !inside(pine) || !finite(pine.x) || !finite(pine.y) ||

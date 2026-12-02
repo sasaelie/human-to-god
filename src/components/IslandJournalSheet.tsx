@@ -27,19 +27,19 @@ function islandDate(at: number): string {
   return `${formatWorldYear(worldAgeYears(at))} · ${seasons[seasonAt(at)]} · ${seconds.format(at)} s`
 }
 
-function HumanDeaths({ archive, onInspect }: Pick<JournalProps, 'archive' | 'onInspect'>) {
+function RecordedDeaths({ archive, onInspect }: Pick<JournalProps, 'archive' | 'onInspect'>) {
   const [limit, setLimit] = useState(30)
   const recent: FamilyRecord[] = []
   for (let i = (archive?.length ?? 0) - 1; archive && i >= 0 && recent.length <= limit; i--) {
-    if (archive[i].species === 'human') recent.push(archive[i])
+    if (archive[i].species === 'human' || archive[i].death) recent.push(archive[i])
   }
-  if (!recent.length) return <p className="obs-empty">Aucun décès humain enregistré.</p>
+  if (!recent.length) return <p className="obs-empty">Aucun décès enregistré.</p>
   return <><ol className="island-journal-list">
-    {recent.slice(0, limit).map(person => <li key={person.id} data-category="human">
+    {recent.slice(0, limit).map(person => <li key={person.id} data-category={person.species === 'human' ? 'human' : 'nature'}>
       <BookOpenText size={16} aria-hidden="true" />
       <div>
         <p className="island-journal-meta"><strong>{person.label}</strong>{person.death && <time dateTime={`PT${person.death.at.toFixed(2)}S`}>{islandDate(person.death.at)}</time>}</p>
-        <p>{person.death ? `A succombé ${person.death.cause} à ${formatIndividualAge(person.death.age)}.` : 'Cause du décès inconnue dans cette archive.'}</p>
+        <p>{person.death ? `A succombé ${person.death.cause}${person.death.age === undefined ? '' : ` à ${formatIndividualAge(person.death.age)}`}.` : 'Cause du décès inconnue dans cette archive.'}</p>
         <button type="button" className="island-journal-person" onClick={() => onInspect(person.id)}><ScanEye size={14} aria-hidden="true" />Voir son journal et sa famille</button>
       </div>
     </li>)}
@@ -73,8 +73,8 @@ export function IslandJournalSheet({ entries, humans, archive, onInspect, onClos
           <button type="button" key={id} aria-pressed={id === filter} onClick={() => setFilter(id)}>{label}</button>
         ))}
       </div>
-      <section className="obs-scroll island-journal-content" aria-label={filter === 'death' ? 'Décès humains' : 'Événements récents'} tabIndex={0}>
-        {filter === 'death' ? <HumanDeaths archive={archive} onInspect={onInspect} /> : rows.length === 0 ? <p className="obs-empty">{filter === 'prayer' ? 'Aucune prière dans les événements récents.' : filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
+      <section className="obs-scroll island-journal-content" aria-label={filter === 'death' ? 'Décès' : 'Événements récents'} tabIndex={0}>
+        {filter === 'death' ? <RecordedDeaths archive={archive} onInspect={onInspect} /> : rows.length === 0 ? <p className="obs-empty">{filter === 'prayer' ? 'Aucune prière dans les événements récents.' : filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
           ? 'Aucun événement dans cette catégorie.' : 'Aucun événement consigné pour le moment.'}</p> :
           <ol className="island-journal-list">
             {rows.map(({ entry, newborn, key }) => {

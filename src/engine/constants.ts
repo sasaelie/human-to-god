@@ -6,6 +6,9 @@ export const DECISION_SECONDS = 1
 export const PHYSIOLOGY = {
   hungerPerSecond: 0.18,
   actionEnergyPerSecond: 0.8,
+  fatigueThreshold: 35,
+  minimumExertion: 0.4,
+  restingHealthPerSecond: 0.1,
   sleepEnergyPerSecond: 1.6,
   starvationDamagePerSecond: 0.7,
   walkSpeed: 2.4,
@@ -55,6 +58,7 @@ export const WILDLIFE = {
   biteCooldown: 3,
   biteDamage: 25,
   maxDodgeChance: 0.25,
+  huntAttemptEnergy: 2,
   huntBaseChance: 0.15,
   huntStrengthWeight: 0.5,
   huntSpeedWeight: 0.3,

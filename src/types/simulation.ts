@@ -93,7 +93,9 @@ export interface HumanLanguage {
 }
 
 export interface SpatialMemory extends Position {
-  kind: 'food' | 'danger' | 'water' | 'coldRelief' | 'coldStress' | 'heatRelief' | 'heatStress'
+  kind: 'food' | 'danger' | 'water' | 'ingestionRisk' | 'coldRelief' | 'coldStress' | 'heatRelief' | 'heatStress'
+  /** Identifies what was consumed here when the memory records an adverse ingestion. */
+  consumedKind?: BerryKind | WaterKind
   timestamp: number
   /** Air temperature felt at this location when thermal evidence was formed. */
   observedAir?: number
@@ -170,6 +172,7 @@ export interface Human extends Entity {
   mealKnowledge?: Partial<Record<'raw' | 'cooked', Knowledge>>
   restKnowledge?: Knowledge
   restStartEnergy?: number
+  restingHealthGained?: number
   restStartContext?: NeuralContext
   /** The brain supplies the intent; physiology resolves effort, motion and sleep. */
   activity?: 'idle' | 'acting' | 'sleeping'
@@ -196,6 +199,7 @@ export type Animal = Entity & {
     reaction: 'hesitate' | 'circle' | 'retreat'
     towardHumanId?: string
   }
+  hunger?: number
   /** An untouched animal has full health. */
   health?: number
   motion?: AnimalMotion
@@ -211,7 +215,7 @@ export type Animal = Entity & {
   logs?: string[]
 } & (
   | { kind: 'prey'; species: PreySpecies }
-  | { kind: 'predator'; species: PredatorSpecies; hunger?: number }
+  | { kind: 'predator'; species: PredatorSpecies }
 )
 
 export interface Remains extends Position {
@@ -304,8 +308,8 @@ export interface FamilyRecord {
   species: 'human' | Animal['species'] | BerryKind | TreeSpecies
   parentIds: [string, string] | null
   generation: number
-  /** Human death and final individual journal. Older archives only retain the family identity. */
-  death?: { cause: string; at: number; age: number; logs: string[] }
+  /** Recorded deaths retain their cause and final journal. Some older animals have no recorded age. */
+  death?: { cause: string; at: number; age?: number; logs: string[] }
 }
 
 export const treeSpeciesKinds = ['oak', 'alder', 'pine'] as const

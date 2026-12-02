@@ -1,4 +1,4 @@
-import type { Biome, ForestRecruit, Position, TreeHarvest, TreeSize, TreeSpecies, World, WorldEventSink } from '../types/simulation'
+import type { Biome, ForestRecruit, IslandId, Position, TreeHarvest, TreeSize, TreeSpecies, World, WorldEventSink } from '../types/simulation'
 import { nextSerial } from './entityIds'
 import { SEASON_SECONDS } from './climate'
 import { isBurned } from './burnScars'
@@ -23,7 +23,7 @@ export type LandscapeMark = ForestTree | (Shape & { model: 'grass' | 'boulders' 
 
 const year = 4 * SEASON_SECONDS
 const maturity = 2 * year
-const maxRecruits = 24
+const rootSpacing = 1.8
 export const MAX_TREE_BRANCH_KG = 12
 const pollenRange = 12
 const stressRange = 8
@@ -423,12 +423,25 @@ export function releaseTreeStress(world: World, cell: number): void {
   }
 }
 
-function spring(world: World, cycle: number, at: number, emit?: WorldEventSink): void {
-  const trees = forestTrees(world)
-  const stressed = new Set((world.forestStress ?? []).filter(signal => at < signal.at + stressDuration).map(signal => signal.toId))
-  const adults = trees.filter(tree => !stressed.has(tree.id) && hasMatureCrown(world, tree, at))
+/** Living roots compete for space. A dead trunk still physically occupies its own cell. */
+function hasRootSpace(world: World, spot: Position): boolean {
+  const view = forestView(world)
+  const cell = rootCell(world, spot)
+  if (view.roots.has(cell)) return false
+  const island = world.tiles[cell].island
+  for (let y = Math.max(0, Math.floor(spot.y - rootSpacing)); y <= Math.min(world.height - 1, Math.floor(spot.y + rootSpacing)); y++) {
+    for (let x = Math.max(0, Math.floor(spot.x - rootSpacing)); x <= Math.min(world.width - 1, Math.floor(spot.x + rootSpacing)); x++) {
+      const nearbyCell = y * world.width + x
+      if (world.tiles[nearbyCell].island !== island) continue
+      const roots = view.roots.get(nearbyCell)
+      if (roots?.some(tree => alive(world, tree) && Math.hypot(tree.x - spot.x, tree.y - spot.y) < rootSpacing)) return false
+    }
+  }
+  return true
+}
+
+function pollinateIsland(world: World, adults: ForestTree[], random: () => number, cycle: number, at: number, emit?: WorldEventSink): void {
   if (adults.length < 2) return
-  const random = new SeededRandom(world.seed ^ Math.imul(cycle + 1, 0x85ebca6b)).next
   const start = Math.floor(random() * adults.length)
   for (let offset = 0; offset < adults.length; offset++) {
     const donor = adults[(start + offset) % adults.length]
@@ -441,19 +454,34 @@ function spring(world: World, cycle: number, at: number, emit?: WorldEventSink):
     if (pollen.length > 12) pollen.splice(0, pollen.length - 12)
     emit?.({ kind: 'transmission', from: { x: donor.x, y: donor.y }, to: { x: recipient.x, y: recipient.y } })
 
-    if ((world.forestRecruits?.length ?? 0) >= maxRecruits) return
     for (let trial = 0; trial < 12; trial++) {
       const angle = random() * Math.PI * 2, reach = 2 + random() * 3
       const spot = { x: recipient.x + Math.cos(angle) * reach, y: recipient.y + Math.sin(angle) * reach }
-      if (!fertileGround(world, recipient, spot) || trees.some(tree => Math.hypot(tree.x - spot.x, tree.y - spot.y) < 1.8)) continue
+      if (!fertileGround(world, recipient, spot) || !hasRootSpace(world, spot)) continue
       const recruits = world.forestRecruits ??= []
-      const id = `tree-young-${cycle + 1}`
-      recruits.push({ ...spot, id, species: recipient.species, generation: Math.max(recipient.generation, donor.generation) + 1,
-        bornAt: at, parentIds: [recipient.id, donor.id] })
+      const serial = nextSerial(recruits, 'tree-young-', cycle + 1)
+      if (!Number.isSafeInteger(serial)) return
+      recruits.push({ ...spot, id: `tree-young-${serial}`, species: recipient.species,
+        generation: Math.max(recipient.generation, donor.generation) + 1, bornAt: at, parentIds: [recipient.id, donor.id] })
       recordIslandEvent(world, 'nature', `Un jeune ${treeSpeciesNames[recipient.species].toLocaleLowerCase('fr-FR')} a germé après la pollinisation de ${treeLabel(recipient)} par ${treeLabel(donor)}.`)
       break
     }
     return
+  }
+}
+
+function spring(world: World, cycle: number, at: number, emit?: WorldEventSink): void {
+  const stressed = new Set((world.forestStress ?? []).filter(signal => at < signal.at + stressDuration).map(signal => signal.toId))
+  const adults: Record<IslandId, ForestTree[]> = { main: [], northwest: [], southeast: [] }
+  for (const tree of forestTrees(world)) {
+    const island = world.tiles[rootCell(world, tree)]?.island
+    if (island && !stressed.has(tree.id) && hasMatureCrown(world, tree, at)) adults[island].push(tree)
+  }
+  const islands = ['main', 'northwest', 'southeast'] as const
+  for (const [index, island] of islands.entries()) {
+    // Each island's pollen draw is repeatable and independent of trees on other islands.
+    const random = new SeededRandom(world.seed ^ Math.imul(cycle + 1, 0x85ebca6b) ^ Math.imul(index, 0x9e3779b1)).next
+    pollinateIsland(world, adults[island], random, cycle, at, emit)
   }
 }
 
@@ -474,7 +502,7 @@ function freezeLegacySnags(world: World): void {
   }
 }
 
-/** One wind-pollination opportunity in midspring, independent of display, speed and frame grouping. */
+/** One wind-pollination opportunity per island in midspring, independent of display, speed and frame grouping. */
 export function updateForest(world: World, dt: number, emit?: WorldEventSink): void {
   if (!(dt > 0) || !Number.isFinite(dt)) return
   freezeLegacySnags(world)

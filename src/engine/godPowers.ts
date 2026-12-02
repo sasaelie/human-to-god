@@ -86,7 +86,8 @@ function directSmite(world: World, impact: Position, target?: Entity): GodResult
   } else if (target.kind === 'prey' || target.kind === 'predator') {
     message = `La foudre a tué le ${animalNames[target.species].toLocaleLowerCase('fr-FR')}.`
     world.animals.splice(world.animals.indexOf(target), 1)
-    leaveRemains(world, target)
+    target.health = 0
+    leaveRemains(world, target, 'sous la foudre')
   } else {
     message = 'Le buisson a disparu sous la foudre.'
     world.nextResourceId ??= nextSerial(world.resources, 'resource-')

@@ -20,7 +20,7 @@ function regroup(view: AgentPerception, escape: AgentDecision | undefined): Agen
   for (const tie of view.cooperation.ties) {
     if (tie.trust < 0.14) continue
     const peer = view.nearby.find(candidate => candidate.kind === 'human' && candidate.id === tie.id)
-    if (!peer || range(view, peer) < 1.5) continue
+    if (!peer || peer.directPathBlocked || range(view, peer) < 1.5) continue
     const dx = peer.x - view.x, dy = peer.y - view.y
     if (dx * escape.direction.x + dy * escape.direction.y <= 0) continue
     let best = 0
@@ -48,7 +48,7 @@ export function collectiveChoice(view: AgentPerception, escape: AgentDecision | 
     if (random() < sociability * (0.25 + 0.65 * sight.strength)) return { type: 'warnPeer', targetId: peer.id }
   }
   if (view.energy >= 2 && (state?.nextDisplayAt ?? 0) <= view.time) {
-    const wolf = view.nearby.find(entity => entity.kind === 'predator' && range(view, entity) <= DISPLAY_RANGE)
+    const wolf = view.nearby.find(entity => entity.kind === 'predator' && !entity.directPathBlocked && range(view, entity) <= DISPLAY_RANGE)
     if (wolf) {
       let leader: PerceivedEntity | undefined
       let leaderTrust = 0

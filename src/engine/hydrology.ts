@@ -2,6 +2,7 @@ import { worldCaves } from './caves'
 import { cellAt, isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
+import { canSeeAcrossRelief } from './sight'
 
 const offsets = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const
 const ocean = (tile: Tile) => tile.biome === 'shallow_water' || tile.biome === 'deep_water'
@@ -184,7 +185,7 @@ export function addSpring(world: World, point: Position): boolean {
   return true
 }
 
-export interface DrinkSite extends Position { kind: WaterKind }
+export interface DrinkSite extends Position { kind: WaterKind; directPathBlocked?: true }
 const span = 8
 const binAt = (cols: number, x: number, y: number) => Math.floor(y / span) * cols + Math.floor(x / span)
 interface WaterIndex {
@@ -235,7 +236,7 @@ function waveBins(world: World, front: number[], cols: number): Map<number, numb
   return bins
 }
 
-/** Each result locates an actual water tile. Impassable water is observed from its near bank. */
+/** Prefer a visible drinking site on the near bank. If only a far site is visible, report its blocked approach. */
 export function nearbyDrinkSites(world: World, position: Position, radius: number): DrinkSite[] {
   if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
       position.x < 0 || position.x >= world.width || position.y < 0 || position.y >= world.height) return []
@@ -244,22 +245,25 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
   const maxX = Math.min(index.cols - 1, Math.floor((position.x + radius) / span))
   const minY = Math.max(0, Math.floor((position.y - radius) / span))
   const maxY = Math.min(index.rows - 1, Math.floor((position.y + radius) / span))
-  const nearest = { fresh_water: radius ** 2, salt_water: radius ** 2 }
-  let fresh: DrinkSite | undefined, salt: DrinkSite | undefined
+  const sites: Partial<Record<WaterKind, { site: DrinkSite; squared: number }>> = {}
+  const limit = radius * radius
   const consider = (site: DrinkSite) => {
     const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy
-    if (squared > nearest[site.kind]) return
+    const prior = sites[site.kind]
+    if (squared > limit || (prior && !prior.site.directPathBlocked && squared > prior.squared)) return
+    if (!canSeeAcrossRelief(world, position, site)) return
     let destination: Position = site
     const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
     if (!walkable(tile)) {
-      // Stop the visibility ray on land just before it first enters this water tile.
+      // Drink from the near edge of a lake or deep sea tile without trying to stand in it.
       const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
       destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
     }
-    if (traversableFraction(world, position, destination, walkable) !== 1) return
-    nearest[site.kind] = squared
-    if (site.kind === 'fresh_water') fresh = site
-    else salt = site
+    if (traversableFraction(world, position, destination, walkable) === 1) {
+      sites[site.kind] = { site, squared }
+    } else if (!prior || (prior.site.directPathBlocked && squared <= prior.squared)) {
+      sites[site.kind] = { site: { ...site, directPathBlocked: true }, squared }
+    }
   }
   for (let by = minY; by <= maxY; by++) {
     for (let bx = minX; bx <= maxX; bx++) {
@@ -288,8 +292,8 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
       if (cell !== candidates[i - 1]) consider({ kind: 'salt_water', x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 })
     }
   }
-  const sites: DrinkSite[] = []
-  if (fresh) sites.push({ ...fresh })
-  if (salt) sites.push({ ...salt })
-  return sites
+  const result: DrinkSite[] = []
+  if (sites.fresh_water) result.push({ ...sites.fresh_water.site })
+  if (sites.salt_water) result.push({ ...sites.salt_water.site })
+  return result
 }

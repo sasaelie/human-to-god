@@ -1,3 +1,4 @@
+import { applyInjury } from '../bodyHealth'
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth, type Climate } from '../climate'
 import { RESOURCES } from '../constants'
@@ -234,7 +235,7 @@ export function eatBerryPortion(human: Human, kind: BerryKind): void {
     human.hunger = Math.max(0, human.hunger - RESOURCES.safeHungerRelief)
     human.energy = Math.min(100, human.energy + RESOURCES.safeEnergyGain)
   } else {
-    human.health = Math.max(0, human.health - RESOURCES.toxicDamage)
+    applyInjury(human, RESOURCES.toxicDamage)
     if (human.health === 0) human.fatalInjury = 'à l’ingestion d’une baie toxique'
     human.slowRemaining = Math.max(human.slowRemaining, RESOURCES.toxicSlowSeconds)
   }

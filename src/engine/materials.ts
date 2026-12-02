@@ -1,3 +1,4 @@
+import { FRESH_DECAY_LIMIT } from './organicDecay'
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome } from '../types/materials'
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
@@ -51,6 +52,7 @@ export function materialLabel(object: MaterialObject): string {
     if (part.fireStone) return 'pierre à feu'
     if (part.lit) return 'branche enflammée'
     if (part.kind === 'meat') {
+      if ((part.decay ?? 0) >= FRESH_DECAY_LIMIT) return 'viande avariée'
       if ((part.cooked ?? 0) >= 1) return 'viande cuite'
       return (part.cooked ?? 0) > 0 ? 'viande partiellement cuite' : 'viande crue'
     }

@@ -346,7 +346,8 @@ test('un louveteau près de sa proie rejoint son parent puis chasse dès sa matu
   pup.breedingReserve = 0.1
   updateWildlife(world, 0.05, () => 0.5)
   assert.ok(!world.animals.includes(prey))
-  assert.equal(pup.breedingReserve, 0.85)
+  assert.ok(pup.hunger !== undefined && pup.hunger < 55, 'sa capture l’a nourri')
+  assert.equal(pup.breedingReserve, 0.1, 'l’énergie du lapin a été entièrement absorbée par sa faim')
 })
 
 for (const [species, years] of [['rabbit', 6], ['deer', 16], ['wolf', 12]] as const) {

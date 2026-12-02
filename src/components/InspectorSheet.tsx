@@ -74,6 +74,7 @@ const memoryTopics = {
   heatRelief: { name: 'Chaleur atténuée', icon: Sun, colour: '#ecce85' },
   heatStress: { name: 'Chaleur accentuée', icon: Sun, colour: '#e5a078' },
   food: { name: 'Nourriture', icon: Sprout, colour: '#a8c99b' },
+  ingestionRisk: { name: 'Ingestion nocive à cet endroit', icon: Cherry, colour: '#c59be5' },
   danger: { name: 'Danger', icon: Shield, colour: '#e9a08d' },
   water: { name: 'Point d’eau', icon: Droplet, colour: '#8bdfcd' },
 } satisfies Record<SpatialMemory['kind'], { name: string; icon: LucideIcon; colour: string }>

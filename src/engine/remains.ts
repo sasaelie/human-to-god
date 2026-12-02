@@ -4,13 +4,14 @@ import type { VisibleHide } from './brain/AgentBrain'
 import { availableCarryMass, dropMaterialsAtDeath, hideMassKg, materialMass, materialReach, wearableSpecies, type MaterialVicinity } from './materials'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
-import { archiveDeath } from './family'
+import { archiveDeath, individualLabel } from './family'
 import { logHuman, recordIslandEvent } from './islandJournal'
 import { completedAgeMonths, completedAgeYears, formatAgeYears } from './time'
 
-export const FRESH_DECAY_LIMIT = 0.32
+import { advanceDecay, decayStep, FRESH_DECAY_LIMIT } from './organicDecay'
+
+export { FRESH_DECAY_LIMIT }
 export { BONES_DECAY_START } from './constants'
-const temperateLifetimeSeconds = 120
 
 export function decayStage(decay: number): 'fresh' | 'decaying' | 'bones' {
   if (decay < FRESH_DECAY_LIMIT) return 'fresh'
@@ -92,7 +93,14 @@ export function leaveRemains(world: World, entity: Animal | Human, cause?: strin
     dropMaterialsAtDeath(world, entity)
     remains.push({ ...atDeath, species: 'human', name: entity.name })
   } else {
-    archiveDeath(world, entity)
+    if (cause) {
+      const ending = `a succombé ${cause}.`
+      const logs = [...(entity.logs ?? []).slice(-5), `A succombé ${cause}.`]
+      archiveDeath(world, entity, { cause, at, age: entity.age, logs })
+      recordIslandEvent(world, 'nature', `${individualLabel(entity)} ${ending}`, undefined, at)
+    } else {
+      archiveDeath(world, entity)
+    }
     remains.push({ ...atDeath, species: entity.species })
     world.nextAnimalId = reserveSerial(world.nextAnimalId ?? 1, entity.id, 'animal-')
   }
@@ -102,15 +110,12 @@ export function leaveRemains(world: World, entity: Animal | Human, cause?: strin
 export function updateRemains(world: World, seconds: number, temperature: number): void {
   const remains = world.remains
   if (!remains?.length || !Number.isFinite(seconds) || seconds <= 0) return
-  const temperatureFactor = Math.max(0.3, Math.min(1.55, 1 + (temperature - 15) * 0.03))
-  const progress = seconds * temperatureFactor / temperateLifetimeSeconds
+  const progress = decayStep(seconds, temperature)
   const first = settledAnimalCount(remains)
   let kept = first
   for (let i = first; i < remains.length; i++) {
     const body = remains[i]
-    body.decay = Math.min(1, body.decay + progress)
-    // At a constant 15 °C, 2,400 fixed ticks sum to slightly below 1 in binary floating point.
-    if (body.decay >= 1 - 1e-12) body.decay = 1
+    body.decay = advanceDecay(body.decay, progress)
     if (body.decay < 1 || body.species !== 'human') remains[kept++] = body
   }
   remains.length = kept

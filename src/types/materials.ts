@@ -25,6 +25,8 @@ export interface MaterialPart {
   fireStone?: true
   lit?: true
   cooked?: number
+  /** Decomposition inherited from the source animal; follows this piece through handling. */
+  decay?: number
 }
 
 export interface MaterialObject {

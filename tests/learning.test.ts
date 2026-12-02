@@ -1,12 +1,15 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import type { AgentBrain, AgentPerception, Experience } from '../src/engine/brain/AgentBrain'
+import type { AgentBrain, AgentDecision, AgentPerception, Experience } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
+import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
+import { effectiveSpeed } from '../src/engine/humanLife'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SeededRandom } from '../src/engine/random'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
+import { applyDecision, learnFromRest, perceive } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import type { BerryKind, Human, Position, World } from '../src/types/simulation'
 
@@ -70,7 +73,7 @@ test('réutiliser les distances et préférences conserve les choix et les tirag
   }
 })
 
-function assertAcquiredAvoidance(kind: 'berry_toxic' | 'predator', trained: Human): void {
+function assertAcquiredAvoidance(kind: 'predator', trained: Human): void {
   assert.ok(trained.knowledge[kind].value < 0)
   assert.ok(trained.knowledge[kind].confidence > 0)
   // Present a new specimen on the opposite side. Only the acquired knowledge differs:
@@ -78,7 +81,7 @@ function assertAcquiredAvoidance(kind: 'berry_toxic' | 'predator', trained: Huma
   const naive = encounter(kind, -4, 'new-specimen')
   const replay = structuredClone(naive)
   replay.humans[0].knowledge = structuredClone(trained.knowledge)
-  const target = naive.resources[0] ?? naive.animals[0]
+  const target = naive.animals[0]
   assert.ok(changeInDistance(naive, target) < 0, 'avant le contact, l’humain approche')
   assert.ok(changeInDistance(replay, target) > 0, 'après le contact, il s’éloigne du nouveau spécimen')
 }
@@ -104,7 +107,18 @@ test('le cerveau par défaut goûte une baie pourpre et apprend à éviter les a
   assert.ok(plant.regrowthRemaining > 0, 'une baie a réellement été récoltée')
   assert.equal(human.health, 70, 'effet physique de l’ingestion')
   assert.deepEqual(human.knowledge.berry_safe, { value: 0, confidence: 0 })
-  assertAcquiredAvoidance('berry_toxic', human)
+  assert.ok(human.knowledge.berry_toxic.value < 0 && human.knowledge.berry_toxic.confidence > 0)
+  assert.ok(human.spatialMemory.some(memory => memory.kind === 'ingestionRisk' && memory.consumedKind === 'berry_toxic'))
+  assert.ok(!human.spatialMemory.some(memory => memory.kind === 'danger'))
+  const next = encounter('berry_toxic', 0.75, 'buisson-voisin')
+  const adult = next.humans[0]
+  adult.knowledge = structuredClone(human.knowledge)
+  const brain = new LocalLearningBrain()
+  for (const draw of [0, 0.5, 0.99]) {
+    const decision = brain.decide(perceive(next, adult), () => draw)
+    assert.ok(decision.type !== 'interact' || decision.targetId !== next.resources[0].id)
+    assert.ok(decision.type !== 'move' || decision.reason !== 'avoid')
+  }
 })
 
 test('une morsure réelle apprend à la victime à fuir un autre loup', () => {
@@ -245,4 +259,91 @@ test('un humain découvre seul, après une chasse réussie, qu’une proie le no
   assert.equal(world.animals.length, 0)
   assert.ok(human.knowledge.prey.value > 0 && human.knowledge.prey.confidence > 0)
   assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.category === 'human'))
+})
+
+test('un humain assoiffé boit près d’un buisson nocif connu mais interrompt ce geste devant un prédateur reconnu', () => {
+  const world = encounter('berry_toxic', 0.75)
+  const human = world.humans[0], brain = new NeuralLearningBrain()
+  const bank = Math.floor(human.y) * world.width + Math.floor(human.x) - 1
+  world.tiles[bank].freshwater = 'spring'
+  human.thirst = 100
+  const water = perceive(world, human).nearby.find(entity => entity.kind === 'fresh_water')
+  assert.ok(water?.inReach)
+  applyDecision(world, human, { type: 'interact', targetId: water.id }, brain, controlledDraw)
+  applyDecision(world, human, { type: 'interact', targetId: world.resources[0].id }, brain, controlledDraw)
+  world.resources[0].regrowthRemaining = 0
+  human.thirst = 100
+  const choose = () => brain.decide(perceive(world, human), () => 0)
+  const decision = choose()
+  assert.deepEqual(decision, { type: 'interact', targetId: water.id })
+  applyDecision(world, human, decision, brain, controlledDraw)
+  assert.equal(human.thirst, 60)
+  human.thirst = 100
+  human.knowledge.predator = { value: -1, confidence: 1 }
+  world.animals.push({ id: 'animal-99', kind: 'predator', species: 'wolf', x: human.x + 1, y: human.y })
+  const escape = choose()
+  assert.ok(escape.type === 'move' && escape.reason === 'avoid')
+})
+
+test('la fatigue limite la marche et la chasse, et l’énergie revient pendant le repos', () => {
+  const world = encounter('berry_safe', 3)
+  const human = world.humans[0]
+  human.age = 25
+  const next = structuredClone(world), rested = next.humans[0]
+  const start = human.x
+  const walk: AgentDecision = { type: 'move', direction: { x: 1, y: 0 }, reason: 'explore' }
+  const route: AgentBrain = { decide: () => walk, learn: previous => ({ ...previous }) }
+  human.energy = 0
+  rested.energy = 100
+  new SimulationEngine(world, route).advance(1)
+  new SimulationEngine(next, route).advance(1)
+  assert.ok(human.x > start && human.x - start < (rested.x - start) / 2)
+  const rabbit = { id: 'rabbit', kind: 'prey', species: 'rabbit', x: human.x, y: human.y } as const
+  world.animals = [rabbit]
+  assert.equal(tryHuntPrey(world, human, rabbit, () => 0), false)
+  assert.equal(world.animals.length, 1)
+  const tiredSpeed = effectiveSpeed(human)
+  human.activity = 'sleeping'
+  updatePhysiology(world, 4, controlledDraw)
+  assert.ok(effectiveSpeed(human) > tiredSpeed)
+  const energy = human.energy
+  assert.ok(tryHuntPrey(world, human, rabbit, () => 0))
+  assert.ok(human.energy < energy)
+})
+
+test('une blessure récupère progressivement au repos si le corps est hydraté, nourri et à l’abri des agressions', () => {
+  const world = encounter('berry_safe', 4)
+  const human = world.humans[0]
+  Object.assign(human, { health: 64.5, hunger: 10, thirst: 10, activity: 'sleeping' })
+  const dry = structuredClone(world), bitten = structuredClone(world)
+  dry.humans[0].thirst = 100
+  const mild = { temperature: 18, season: 'summer', weather: 'clear', windKph: 0, relativeHumidity: 50 } as const
+  updatePhysiology(world, 10, controlledDraw, mild)
+  updatePhysiology(dry, 10, controlledDraw, mild)
+  updatePhysiology(bitten, 10, controlledDraw, mild, [{ humanId: human.id, predatorId: 'wolf', damage: 1 }])
+  assert.ok(human.health > 65 && human.health < 66)
+  assert.ok(dry.humans[0].health < 64.5)
+  assert.equal(bitten.humans[0].health, 64.5)
+  human.health = 99.95
+  updatePhysiology(world, 10, controlledDraw, mild)
+  assert.equal(human.health, 100)
+})
+
+test('la récupération réellement éprouvée pendant le sommeil change le choix d’un blessé même si son énergie est pleine', () => {
+  const world = encounter('berry_safe', 4)
+  world.resources = []
+  const human = world.humans[0], brain = new LocalLearningBrain()
+  Object.assign(human, { health: 25, hunger: 10, thirst: 10, energy: 100 })
+  const mild = { temperature: 18, season: 'summer', weather: 'clear', windKph: 0, relativeHumidity: 50 } as const
+  assert.notEqual(brain.decide(perceive(world, human), () => 0.99).type, 'sleep')
+  for (let i = 0; i < 4; i++) {
+    applyDecision(world, human, { type: 'sleep' }, brain, controlledDraw)
+    updatePhysiology(world, 1, controlledDraw, mild)
+    learnFromRest(world, human, brain)
+  }
+  assert.ok((human.restKnowledge?.healthRelief ?? 0) > 0)
+  assert.equal(human.restKnowledge?.energyRelief ?? 0, 0)
+  const observed = { ...perceive(world, human), isSleeping: false }
+  assert.equal(brain.decide(observed, () => 0.99).type, 'sleep')
+  assert.notEqual(brain.decide({ ...observed, health: 100 }, () => 0.99).type, 'sleep')
 })

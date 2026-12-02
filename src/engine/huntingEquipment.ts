@@ -1,3 +1,4 @@
+import { applyInjury } from './bodyHealth'
 import { materialKinds, type ImplementPractice, type MaterialKind, type MaterialObject, type MaterialOpportunity, type MaterialPart } from '../types/materials'
 import type { Animal, Human, World } from '../types/simulation'
 import { effectiveStrength } from './humanLife'
@@ -143,11 +144,10 @@ export function defendWithImplement(world: World, human: Human, animal: Animal, 
   human.activity = 'acting'
   const landed = random() < Math.min(0.95, 0.25 + 0.24 * strength + 0.16 * familiarity(human, object.parts))
   const harm = landed ? (8 + 30 * strength) * quality : 0
-  const oldHealth = animal.health ?? 100
-  animal.health = Math.max(0, oldHealth - harm)
-  rememberUse(human, object, harm > 0 ? Math.min(1, harm / 18) : -0.3)
+  const loss = applyInjury(animal, harm)
+  rememberUse(human, object, loss > 0 ? Math.min(1, loss / 18) : -0.3)
   if (animal.health === 0) {
-    leaveRemains(world, animal, 'blessures lors d’une défense')
+    leaveRemains(world, animal, 'des suites de blessures lors d’une défense')
     world.animals.splice(world.animals.indexOf(animal), 1)
   }
   const outcome = animal.health === 0 ? 'L’animal a succombé.' : harm > 0 ? 'L’animal est blessé.' : 'L’animal a échappé au geste.'

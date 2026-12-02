@@ -20,13 +20,19 @@ function physicalCapacity(human: HumanAge): number {
   return 1 - 0.55 * decline
 }
 
+/** Fatigue reduces the force and speed available now, without changing inherited traits. */
+function exertion(human: Human): number {
+  const reserve = Math.max(0, Math.min(1, human.energy / PHYSIOLOGY.fatigueThreshold))
+  return PHYSIOLOGY.minimumExertion + (1 - PHYSIOLOGY.minimumExertion) * reserve
+}
+
 export function effectiveStrength(human: Human): number {
   const divineStrength = human.illuminatedAtAge === undefined ? 0 : 1
-  return physicalCapacity(human) * (human.dna.strength + divineStrength)
+  return physicalCapacity(human) * (human.dna.strength + divineStrength) * exertion(human)
 }
 
 export function effectiveSpeed(human: Human): number {
-  return physicalCapacity(human) * human.dna.speed
+  return physicalCapacity(human) * human.dna.speed * exertion(human)
 }
 
 export function liftingCapacity(human: Human): number {

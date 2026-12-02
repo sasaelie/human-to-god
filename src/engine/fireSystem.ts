@@ -1,8 +1,7 @@
-import { HEARTH_BURN_KG_PER_SECOND } from './hearth'
-import { rememberAnimalBurn } from './animalFire'
+import { HEARTH_BURN_KG_PER_SECOND, type BurningTip } from './hearth'
+import { finishFireStep, startFlameContact, type FlameInterval } from './flameContact'
 import { isFlooded } from './disasterTerrain'
 import type { FireCell, Position, Tile, World } from '../types/simulation'
-import { logHuman, remember } from './brain/cognitiveMemory'
 import { isBurned, markBurned } from './burnScars'
 import { climateOf, fuelWetnessAt } from './climate'
 import { reserveSerial } from './entityIds'
@@ -10,9 +9,9 @@ import { archiveDeath } from './family'
 import { releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
 import { depositMaterial } from './materials'
 import { recordIslandEvent } from './islandJournal'
-import { leaveRemains } from './remains'
 
 export { isBurned } from './burnScars'
+export { finishFireStep } from './flameContact'
 
 const maxActive = 96
 const fuelPerSecond = 0.1
@@ -84,23 +83,7 @@ export function extinguishAtSpring(world: World, point: Position): void {
   recordIslandEvent(world, 'nature', fires.length ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
 }
 
-function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerousPulse: ReadonlySet<number>): void {
-  for (const human of world.humans) {
-    const exposure = heat.get(cellOf(world, human))
-    if (!exposure || human.health <= 0) continue
-    human.health = Math.max(0, human.health - 12 * exposure)
-    if (human.health === 0) human.fatalInjury = 'aux brûlures de l’incendie'
-    const recent = human.spatialMemory.some(memory => memory.kind === 'danger' &&
-      world.elapsedSeconds - memory.timestamp < 5 && Math.hypot(memory.x - human.x, memory.y - human.y) < 1)
-    const injury = 'Les flammes lui ont brûlé la peau.'
-    if (!recent || !human.logs.includes(injury)) {
-      remember(human, { x: human.x, y: human.y, kind: 'danger', timestamp: world.elapsedSeconds, strength: 0.85 })
-      human.nextDecisionAt = world.elapsedSeconds
-      logHuman(human, injury)
-      recordIslandEvent(world, 'human', `${human.name} a été pris dans les flammes.`, human.id)
-    }
-  }
-
+function burnPlants(world: World, heat: ReadonlyMap<number, FlameInterval>): void {
   // Fire destroys the whole plant, including unripe shrubs; it cannot then regrow berries.
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const plant = world.resources[i]
@@ -110,51 +93,32 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
       archiveDeath(world, plant)
     }
   }
-  let casualties = 0
-  for (let i = world.animals.length - 1; i >= 0; i--) {
-    const animal = world.animals[i]
-    const cell = cellOf(world, animal)
-    const exposure = heat.get(cell)
-    if (!exposure) continue
-    const before = animal.health ?? 100
-    animal.health = Math.max(0, before - 12 * exposure)
-    rememberAnimalBurn(world, animal, before - animal.health)
-    if (animal.health === 0 || dangerousPulse.has(cell)) {
-      world.animals.splice(i, 1)
-      leaveRemains(world, animal)
-      casualties++
-    }
-  }
-  if (casualties) {
-    const message = casualties === 1 ? 'Un animal a péri dans l’incendie.' : `${casualties} animaux ont péri dans l’incendie.`
-    recordIslandEvent(world, 'nature', message)
-  }
 }
 
 /** Advance sparse burning cells. A newly ignited neighbour starts burning on the next tick. */
-export function updateFire(world: World, dt: number, random: () => number): void {
+export function beginFireStep(world: World, dt: number, random: () => number, tips: readonly BurningTip[] = []) {
   const fires = world.fires
-  if (!fires?.length || !Number.isFinite(dt) || dt <= 0) return
+  if (!Number.isFinite(dt) || dt <= 0) return
+  if (!fires?.length) return tips.length ? startFlameContact(world, dt, new Map(), tips) : undefined
   const priorCount = fires.length
   const priorScars = world.burnScars?.length ?? 0
   const weather = climateOf(world).weather
   const precipitation = weather === 'rain' ? 0.85 : weather === 'snow' ? 1.15 : 0
   let dampenedByGround = false
-  const heat = new Map<number, number>()
+  const heat = new Map<number, FlameInterval>()
   const pulses = new Set<number>()
   const wasHearthOnly = fires.every(fire => fire.hearth)
   let remaining = 0
   for (const fire of fires) {
-    if (!dryLand(world.tiles[fire.cell])) continue
+    if (!dryLand(world.tiles[fire.cell]) || isFlooded(world, fire.cell)) continue
     if (fire.hearth) {
-      if (isFlooded(world, fire.cell)) continue
       const duration = Math.min(dt, fire.fuel / HEARTH_BURN_KG_PER_SECOND)
       const consumed = HEARTH_BURN_KG_PER_SECOND * duration
       world.emittedMatterKg = (world.emittedMatterKg ?? 0) + consumed
       fire.fuel = Math.max(0, fire.fuel - consumed)
       const previous = fire.intensity
       fire.intensity = Math.min(1, fire.fuel / 0.045)
-      heat.set(fire.cell, duration * (previous + fire.intensity) / 2)
+      if (duration > 0) heat.set(fire.cell, { duration, intensity: (previous + fire.intensity) / 2, source: 'hearth' })
       if (fire.fuel > 1e-8) fires[remaining++] = fire
       continue
     }
@@ -165,13 +129,13 @@ export function updateFire(world: World, dt: number, random: () => number): void
     fire.fuel = Math.max(0, oldFuel - duration * fuelPerSecond)
     const intensity = damping ? oldIntensity - damping * duration : oldIntensity + duration * 0.55
     fire.intensity = Math.max(0, Math.min(1, intensity, fire.fuel * 6))
-    heat.set(fire.cell, duration * (oldIntensity + fire.intensity) / 2)
+    if (duration > 0) heat.set(fire.cell, { duration, intensity: (oldIntensity + fire.intensity) / 2, source: 'wildfire' })
     // Fuel thresholds produce occasional opportunities to spread without extra timers or per-tick rolls.
     if (!damping && fire.intensity >= 0.5 && Math.ceil(oldFuel * 8) > Math.ceil(fire.fuel * 8)) pulses.add(fire.cell)
     if (fire.intensity > 1e-8 && fire.fuel > 1e-8) fires[remaining++] = fire
   }
   fires.length = remaining
-  burnOccupants(world, heat, pulses)
+  burnPlants(world, heat)
 
   if (pulses.size && fires.length < maxActive) {
     const bushes = new Set(world.resources.map(plant => cellOf(world, plant)))
@@ -202,11 +166,18 @@ export function updateFire(world: World, dt: number, random: () => number): void
   if (!fires.length) {
     if (wasHearthOnly) {
       recordIslandEvent(world, 'nature', 'Le dernier feu de camp s’est éteint.')
-      return
+    } else {
+      const cause = precipitation ? 'Les précipitations ont éteint les derniers foyers.' :
+        dampenedByGround ? 'Le sol encore humide a étouffé les derniers foyers.' : 'Le feu s’est éteint après avoir épuisé son combustible.'
+      const total = scars === 1 ? 'Une parcelle reste brûlée.' : `L’archipel compte désormais ${scars} parcelles brûlées.`
+      recordIslandEvent(world, 'nature', `${cause} ${total}`)
     }
-    const cause = precipitation ? 'Les précipitations ont éteint les derniers foyers.' :
-      dampenedByGround ? 'Le sol encore humide a étouffé les derniers foyers.' : 'Le feu s’est éteint après avoir épuisé son combustible.'
-    const total = scars === 1 ? 'Une parcelle reste brûlée.' : `L’archipel compte désormais ${scars} parcelles brûlées.`
-    recordIslandEvent(world, 'nature', `${cause} ${total}`)
   }
+  return startFlameContact(world, dt, heat, tips)
+}
+
+/** Standalone advance for callers whose occupants remain at their supplied positions. */
+export function updateFire(world: World, dt: number, random: () => number): void {
+  const step = beginFireStep(world, dt, random)
+  if (step) finishFireStep(world, step)
 }

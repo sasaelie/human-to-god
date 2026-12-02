@@ -1,3 +1,4 @@
+import { FRESH_DECAY_LIMIT } from '../engine/organicDecay'
 import { useId } from 'react'
 import { Box, Droplets } from 'lucide-react'
 import { brineConcentration, describeComposition } from '../engine/chemistry'
@@ -91,6 +92,7 @@ function ObjectDetails({ subject, onOpen }: { subject: ReturnType<typeof materia
         return <li key={part.id}><strong>{materialNames[part.kind]} · {mass(part.mass)}</strong>
           {part.fireStone && <p>Pierre à feu · peut servir à l’allumage.</p>}
           {part.lit && <p>La branche brûle.</p>}
+          {part.kind === 'meat' && <p>{(part.decay ?? 0) >= FRESH_DECAY_LIMIT ? 'Viande avariée' : 'Viande comestible'} · décomposition {percentage(part.decay ?? 0)}</p>}
           {part.kind === 'meat' && <p>Cuisson · {(part.cooked ?? 0) >= 1 ? 'Cuite' : part.cooked ? `${percentage(part.cooked)} de la cuisson` : 'Crue'}</p>}
           {part.species && <p>Espèce d’origine · {animalNames[part.species]}</p>}
           <p>Origine · {origin?.text ?? 'Non consignée'}</p>

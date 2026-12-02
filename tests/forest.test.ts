@@ -8,6 +8,7 @@ import { generateWorld } from '../src/engine/mapGenerator'
 
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { canopyCoverAt } from '../src/engine/exposure'
+import { isValidWorld } from '../src/storage/validateWorld'
 
 const year = 4 * SEASON_SECONDS
 const blossom = SEASON_SECONDS / 2
@@ -46,11 +47,13 @@ test('le pollen, les deux parents, la maturation et les IDs de semis persistent 
   world.elapsedSeconds = blossom
   const seedling = world.forestRecruits?.[0]
   assert.ok(seedling)
-  assert.equal(forestTrees(world).length, initialTreeCount + 1)
+  const firstCrop = world.forestRecruits!
+  assert.ok(firstCrop.length <= world.islands.length)
+  assert.equal(forestTrees(world).length, initialTreeCount + firstCrop.length)
   assert.notEqual(forestRevision(world), before)
   const observation = inspectTree(world, seedling.id)
   assert.equal(observation?.stage, 'sapling')
-  const pollen = world.forestPollen?.at(-1)
+  const pollen = world.forestPollen?.find(trace => seedling.parentIds.includes(trace.fromId) && seedling.parentIds.includes(trace.toId))
   assert.ok(pollen && pollen.fromId !== pollen.toId)
   assert.deepEqual(seedling.parentIds, [pollen.toId, pollen.fromId])
   for (const id of seedling.parentIds) {
@@ -67,9 +70,11 @@ test('le pollen, les deux parents, la maturation et les IDs de semis persistent 
     world.elapsedSeconds = i * year + blossom - 0.05
     updateForest(world, 0.05)
   }
-  assert.equal(world.forestRecruits?.length, 24)
+  const recruits = world.forestRecruits!
+  assert.ok(recruits.length > 24)
   assert.equal(world.forestPollen?.length, 12)
-  assert.equal(new Set(world.forestRecruits?.map(child => child.id)).size, 24)
+  assert.equal(new Set(recruits.map(child => child.id)).size, recruits.length)
+  assert.equal(new Set(recruits.map(child => Math.floor(child.y) * world.width + Math.floor(child.x))).size, recruits.length)
 })
 
 function grove() {
@@ -273,4 +278,50 @@ test('les pins sauvages poussent en paires identifiées sur une carte neuve ; le
   assert.deepEqual(forestTrees(structuredClone(world)), forestTrees(world))
   world.elapsedSeconds = 55 * year
   assert.ok(pines.every(pine => inspectTree(world, pine.id)?.size === 'giant'))
+})
+
+test('un bosquet saturé et 24 troncs morts laissent se renouveler les îlots voisins après sauvegarde', () => {
+  const width = 75, height = 17
+  const ids = ['main', 'northwest', 'southeast'] as const
+  const clear: World = {
+    ...meadow(), width, height, elapsedSeconds: blossom - 0.05,
+    islands: ids.map((id, i) => ({ id, name: id, x: i * 25 + 10.5, y: 8.5 })),
+    tiles: Array.from({ length: width * height }, (_, cell) => {
+      const col = cell % width
+      if (col % 25 === 24) return { island: null, biome: 'deep_water', elevation: -1 }
+      return { island: ids[Math.floor(col / 25)], biome: 'grass', elevation: 0.3 }
+    }),
+    nativePines: ids.flatMap((_, i) => [{ x: i * 25 + 10.5, y: 8.5 }, { x: i * 25 + 13.5, y: 8.5 }]),
+  }
+  const crowded = structuredClone(clear)
+  // Two mature pines can exchange pollen on the main island, but every fertile cell already has a root.
+  for (const tile of crowded.tiles) if (tile.island === 'main') tile.biome = 'rock'
+  for (const x of [10, 13]) crowded.tiles[8 * width + x].biome = 'grass'
+  crowded.forestRecruits = Array.from({ length: 24 }, (_, i) => ({
+    id: `tree-young-${90 + i}`, x: i + .5, y: .5, species: 'pine', generation: 2,
+    bornAt: 0, stoppedAt: 1, parentIds: ['tree-native-pine-1', 'tree-native-pine-2'],
+  }))
+  const oldIds = crowded.forestRecruits.map(tree => tree.id)
+  assert.ok(isValidWorld(crowded))
+  for (const world of [clear, crowded]) {
+    updateForest(world, 0.05)
+    world.elapsedSeconds += 0.05
+  }
+  const islandOffspring = (world: World) => (world.forestRecruits ?? []).filter(tree => tree.x >= 25)
+    .map(({ x, y, species, parentIds, bornAt }) => ({ x, y, species, parentIds, bornAt }))
+  assert.equal(clear.forestRecruits?.length, 3)
+  assert.equal(crowded.forestRecruits.length, 26)
+  assert.deepEqual(islandOffspring(crowded), islandOffspring(clear))
+  assert.deepEqual(crowded.forestRecruits.slice(0, 24).map(tree => tree.id), oldIds)
+  assert.equal(new Set(crowded.forestRecruits.map(tree => tree.id)).size, 26)
+  assert.equal(inspectTree(crowded, oldIds[0])?.stage, 'dead')
+  assert.deepEqual(inspectTree(crowded, 'tree-native-pine-1')?.children, oldIds)
+  assert.ok(isValidWorld(crowded))
+  const restored = structuredClone(crowded)
+  for (const world of [crowded, restored]) {
+    world.elapsedSeconds += year - 0.05
+    updateForest(world, 0.05)
+  }
+  assert.deepEqual(restored.forestRecruits, crowded.forestRecruits)
+  assert.deepEqual(restored.forestPollen, crowded.forestPollen)
 })
