@@ -44,11 +44,19 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
         ? `Je connais le moyen de m’abriter. ${materialThoughts[decision.action.gesture]}`
         : `Moins de pluie atteignait ma peau la dernière fois. ${materialThoughts[decision.action.gesture]}`
       return materialThoughts[decision.action.gesture]
+    case 'placeVentilatedWood': return 'Je vais essayer de poser le bois là où je respirais mieux.'
     case 'cutMeat': return 'Je vais essayer de prélever un morceau sur cette dépouille.'
     case 'placeByFire': return 'Je vais poser ce morceau près des flammes.'
     case 'eatMeat': return view.meals?.portions.find(p => p.id === decision.targetId)?.stage === 'cooked'
       ? 'Je vais goûter ce morceau de viande cuite.' : 'Je vais goûter ce morceau de viande crue.'
     case 'move': {
+      if (decision.reason === 'followPrint') return view.senses?.trailValue && view.senses.trailValue > 0
+        ? 'Des marques comme celles-ci m’ont déjà mené vers un animal. Je vais suivre leur direction.'
+        : 'Ces marques vont dans cette direction. Je vais voir où elles mènent.'
+      if (decision.reason === 'seekClearAir') return view.senses?.air?.recalled ? 'J’ai du mal à respirer. Je retourne là où cela s’était calmé.' :
+        'La fumée me gêne. Je vais essayer le côté où l’air est plus clair.'
+      if (decision.reason === 'seekRefuge') return view.senses?.refuge?.revealed ? 'Je vais essayer de garder ce foyer entre le loup et moi.' : 'Le loup approche. Je retourne près du foyer où j’en ai vu un hésiter.'
+      if (decision.reason === 'seekWoodSite') return 'J’emporte le bois vers l’endroit où je respirais mieux.'
       if (decision.reason === 'seekCookingFire') return 'Je vais approcher ce morceau des flammes.'
       if (decision.reason === 'seekHide') return decision.purpose ?
         `${motive} Je vais vers la peau que j’aperçois.` : 'Je vais examiner la peau que j’aperçois.'
@@ -90,7 +98,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     case 'storeBerry': return 'Je vais mettre une baie dans mon panier.'
     case 'eatStored': return 'Je vais goûter la baie que j’ai gardée.'
     case 'discardStored': return 'Je vais vider mon panier.'
-    case 'idle': return decision.reason === 'mealCooking' ? 'Je vais attendre près du morceau qui chauffe.'
+    case 'idle': return decision.reason === 'guardHearth' ? (view.senses?.refuge?.revealed ? 'Je surveille le loup près du foyer.' : 'Le loup est proche. Je vais rester près du feu où j’en ai vu un hésiter.') : decision.reason === 'mealCooking' ? 'Je vais attendre près du morceau qui chauffe.'
       : decision.reason === 'thermalRelief'
       ? 'Je vais rester ici un moment. Dans ces conditions, je me suis déjà senti mieux.'
       : 'Je reste ici pour le moment.'

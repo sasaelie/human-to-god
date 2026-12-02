@@ -299,6 +299,30 @@ const responseLabels = {
   helped: 'A éprouvé un effet favorable sur place.', hurt: 'A éprouvé un effet défavorable sur place.', neutral: 'A essayé sans ressentir de changement.',
 } satisfies Record<GuideResponse,string>
 
+function SensoryLessons({ human }: { human: Human }) {
+  const m = human.sensoryMemory
+  if (!m) return null
+  const labels = { hoof: 'Sabots', pads: 'Coussinets', longFeet: 'Pattes allongées', webbed: 'Pattes palmées' }
+  const lines: string[] = []
+  for (const shape of ['hoof', 'pads', 'longFeet', 'webbed'] as const) {
+    for (const edge of ['sharp', 'worn'] as const) {
+      const result = m.tracks?.[shape]?.[edge]
+      if (result === undefined) continue
+      lines.push(labels[shape] + (edge === 'sharp' ? ' · marque nette' : ' · marque usée') +
+        (result > 0 ? ' · piste jugée prometteuse.' : result < 0 ? ' · piste jugée peu prometteuse.' : ' · résultat incertain.'))
+    }
+  }
+  const place = (p: { x: number; y: number }) => 'x ' + coordinate.format(p.x) + ', y ' + coordinate.format(p.y)
+  if (m.refuge) lines.push('Foyer en ' + place(m.refuge) +
+    (m.refuge.trust > 0 ? ' · sécurité espérée face au loup.' : ' · sécurité mise en doute.'))
+  if (m.breath?.choking) lines.push('Air irritant mémorisé en ' + place(m.breath.choking) + '.')
+  if (m.breath?.clearer) lines.push('Respiration plus facile en ' + place(m.breath.clearer) + '.')
+  if (!lines.length) return null
+  return <section><h3>Indices et lieux éprouvés</h3>
+    <ul className="breeding-reasons">{lines.map(line => <li key={line}>{line}</li>)}</ul>
+  </section>
+}
+
 function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
   const { short, medium, long } = neuralMemoryCounts(memory, at)
@@ -324,6 +348,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      <SensoryLessons human={human} />
       {human.apparitionMemory && <section>
         <h3>Rencontres avec les apparitions</h3>
         {human.apparitionMemory.fright && <p className="obs-memory-example"><strong>Silhouette inquiétante aperçue</strong>
@@ -364,6 +389,7 @@ function Journal({ logs }: { logs: string[] }) {
 
 interface NearbyClimate {
   inCave?: boolean
+  smoke?: number
   localDegrees: number
   airHumidity: number
   moisture: number
@@ -380,10 +406,12 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
   return <section className="natural-details obs-thermal">
     <h3>Ce que ressent {human.name}</h3>
     <p>{consequence} {magnitude > THERMAL_STRAIN_DAMAGE && 'Cette exposition menace sa santé.'}</p>
-    <dl><div><dt>Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div></dl>
+    <dl><div><dt>Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
+      {(human.smokeLoad ?? 0) > 0 && <div><dt>Irritation respiratoire</dt><dd>{percent(human.smokeLoad ?? 0)}</dd></div>}</dl>
     <h3>À cet endroit</h3>
     <dl>
       {nearbyClimate.inCave && <div><dt>Abri</dt><dd>Dans la grotte</dd></div>}
+      {nearbyClimate.inCave && <div><dt>Fumée dans l’air</dt><dd>{percent(nearbyClimate.smoke ?? 0)}</dd></div>}
       <div><dt>Température de l’air</dt><dd>{coordinate.format(nearbyClimate.localDegrees)} °C</dd></div>
       <div><dt>Humidité de l’air</dt><dd>{nearbyClimate.airHumidity} %</dd></div>
       <div><dt>Humidité du sol</dt><dd>{percent(nearbyClimate.moisture)}</dd></div>

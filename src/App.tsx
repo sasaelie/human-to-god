@@ -2,6 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { ApparitionInspector } from './components/ApparitionInspector'
+import { caveSmokeAt } from './engine/caveSmoke'
+import { windDirectionAt } from './engine/wind'
+import { directionName } from './renderer/sensoryIllustration'
 import { caveClimateTemperature, shelteredCave } from './engine/caves'
 import { canHarvestMeat } from './engine/cooking'
 import { cellAt } from './engine/disasterTerrain'
@@ -65,6 +68,7 @@ interface GameProps {
 
 function weatherReadings(world: World) {
   return {
+    windTowards: directionName(windDirectionAt(world.seed, world.elapsedSeconds)),
     moisture: Math.round((world.surfaceMoisture ?? 0) * 100) / 100,
     maxSnowCm: Math.round(Math.max(0, ...(world.groundClimate?.snowCm ?? [])) * 10) / 10,
   }
@@ -125,7 +129,8 @@ function Game({ simulation, restored, game }: GameProps) {
     if (watching.kind === 'landmark') {
       const subject = surveyLandmark(world, watching.site)
       if (subject) setObservation({ kind: 'landmark', subject })
-      else { closeObservation(); setNotice({ text: 'Le foyer s’est éteint.' }) }
+      else { closeObservation(); setNotice({ text: watching.site.kind === 'track' ? 'Cette empreinte s’est effacée ou a été recouverte.' :
+        watching.site.kind === 'hearth' ? 'Le foyer s’est éteint.' : 'L’observation de la grotte est terminée.' }) }
       return
     }
     if (watching.kind === 'stats') {
@@ -181,7 +186,8 @@ function Game({ simulation, restored, game }: GameProps) {
         )]
         setObservation({
           predictions,
-          nearbyClimate: { inCave, localDegrees: inCave ? caveClimateTemperature(outdoors) : outdoors, snowCm: inCave ? 0 : snowDepthAt(world, cell),
+          nearbyClimate: { inCave, smoke: inCave ? caveSmokeAt(world, human.x, human.y) : 0,
+            localDegrees: inCave ? caveClimateTemperature(outdoors) : outdoors, snowCm: inCave ? 0 : snowDepthAt(world, cell),
             moisture: soilMoistureAt(world, cell), airHumidity: next.relativeHumidity },
           kind: 'person', human: structuredClone(human), family: familyDetails(world, human.id, familyRecord(human)),
           canopyCover: canopyCoverAt(world, human.x, human.y), objectCover: materialShelterAt(world, human.x, human.y), at,
@@ -265,7 +271,8 @@ function Game({ simulation, restored, game }: GameProps) {
       refreshSnapshot()
       if (islandPanel === 'weather') {
         const readings = weatherReadings(world)
-        setGroundReadings(previous => previous.moisture === readings.moisture && previous.maxSnowCm === readings.maxSnowCm ? previous : readings)
+        setGroundReadings(previous => previous.moisture === readings.moisture && previous.maxSnowCm === readings.maxSnowCm &&
+          previous.windTowards === readings.windTowards ? previous : readings)
       }
       if (islandPanel === 'journal') {
         const entries = world.journal ?? []

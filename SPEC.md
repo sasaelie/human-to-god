@@ -49,6 +49,16 @@ Une dépouille animale fraîche peut fournir une portion de viande. Sur une mêm
 
 La stabilité thermique d’une cavité et l’effet énergétique de la cuisson inspirent ces lois. La température de référence, le nombre de places, les durées et les effets sur les jauges sont des paramètres de jeu. [National Park Service, climat des cavernes](https://www.nps.gov/cave/learn/nature/weather.htm) · [Carmody et al., PNAS, 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3228431/)
 
+## Feu, fumée, odeurs et empreintes
+
+Un animal peut percevoir un foyer, un incendie ou une branche enflammée, y compris lorsqu’elle est portée. L’espèce, l’intensité du signal, le relief, la faim, la fuite et les brûlures déjà subies influencent son mouvement. Le journal de l’animal conserve les réactions observables. Un humain qui voit personnellement un loup ralentir, reculer ou contourner un foyer pendant une poursuite peut retenir ce lieu. Une morsure subie près du même feu lui donne une raison de réviser ce souvenir. [Revue sur les réponses animales au feu](https://pubmed.ncbi.nlm.nih.gov/37349260/)
+
+Le vent transporte les odeurs. Un cerf peut écourter son broutage en sentant le passage récent d’un loup. Un renard affamé peut remonter l’odeur d’une carcasse et, s’il l’atteint, en manger la portion réellement disponible. La pluie atténue les marques. Le panneau météo donne la direction vers laquelle souffle le vent. [Étude expérimentale du broutage des cerfs](https://pmc.ncbi.nlm.nih.gov/articles/PMC8528536/)
+
+Dans une grotte, un feu ou une branche allumée alimente la fumée. À ventilation comparable, la fumée retenue augmente davantage avec un foyer placé au fond. Les occupants peuvent éprouver une irritation, perdre de la santé après une exposition prolongée et récupérer progressivement à l’air clair. Les fiches donnent l’état de l’air, y compris après l’extinction. La simulation utilise un volume d’air par grotte et un gradient entre l’entrée et le fond. Les délais et distances sont des paramètres du jeu. [Kedar et al., étude de la grotte du Lazaret](https://www.nature.com/articles/s41598-022-05517-z)
+
+Les déplacements des animaux impriment la neige et la boue. Un passage ultérieur peut recouvrir un pas. Les précipitations, les inondations et la fonte peuvent effacer les traces. Un habitant qui suit la direction d’une empreinte peut ensuite voir une proie ou perdre sa piste. Il retient les résultats selon la forme et l’état de la marque. La position actuelle de l’animal reste à découvrir.
+
 ## Eaux intérieures et saisons
 
 À la création de l’archipel, le relief de l’île principale détermine les eaux intérieures. Sources, rivière et lac contiennent de l’eau douce. Le littoral et le large contiennent de l’eau salée. Les rivières peu profondes sont franchissables. Un humain peut boire depuis la berge du lac. Les anciennes parties reçoivent ces eaux à la reprise et conservent leurs habitants et leurs acquis.

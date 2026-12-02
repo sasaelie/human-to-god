@@ -1,3 +1,4 @@
+import { assessSensoryExperience, beginTrail, noteBranchDeposit, perceiveSenses, placeRememberedWood, reviseHearthAfterBite } from '../brain/sensoryLearning'
 import { measuredKnowledgeFields } from '../../types/simulation'
 import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
 import { applyCollectiveDecision, collectivePerception } from '../collective'
@@ -36,7 +37,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekCookingFire'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekCookingFire', 'followPrint', 'seekClearAir', 'seekRefuge', 'seekWoodSite'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -126,9 +127,11 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const walkableDirections = directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction }))
   const materialOptions = materialOpportunities(world, human, surroundings, localShrubs)
   observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
+  const nearby = observations.map(match => match.percept)
   return {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
+    senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
     shelter: perceiveShelter(world, human, context.canopyCover ?? 0, materialOptions, surroundings.held, surroundings.ground),
@@ -162,7 +165,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
       prey: perceivedNourishment(human, 'prey', human.knowledge.prey), predator: { ...human.knowledge.predator }, human: { ...human.knowledge.human },
     },
     spatialMemory: human.spatialMemory.map(memory => ({ ...memory })),
-    nearby: observations.map(match => match.percept),
+    nearby,
     walkableDirections,
   }
 }
@@ -194,6 +197,7 @@ function reinforced(
 /** Attribute a perceptible bodily change to a visited place, with revisable, individual evidence. */
 export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext, emit?: WorldEventSink): void {
   const current = human.thermalLoad ?? 0
+  assessSensoryExperience(world, human)
   assessShelterTrial(world, human)
   const previous = human.previousThermalLoad
   human.previousThermalLoad = current
@@ -330,6 +334,9 @@ export function applyDecision(
   bites: readonly WildlifeBite[] = [], emit?: WorldEventSink, sensed?: NeuralContext,
 ): void {
   if (human.health <= 0 || !world.humans.includes(human)) return
+  if (human.sensoryMemory?.trial && !(decision?.type === 'move' && decision.reason === 'followPrint')) {
+    human.sensoryMemory.trial.finished = true
+  }
   delete human.restStartEnergy
   delete human.restStartContext
   const context = brain.observeOutcome ? sensed ?? senseContext(world, human) : undefined
@@ -363,6 +370,13 @@ export function applyDecision(
     if (!Number.isFinite(magnitude) || magnitude === 0) return
     const step = { x: direction.x / magnitude, y: direction.y / magnitude }
     if (!walkable(world, human, step)) return
+    if (decision.reason === 'followPrint') {
+      if (!decision.print || !beginTrail(world, human, decision.print)) return
+      const mark = human.sensoryMemory?.trial?.mark
+      if (!mark || step.x * Math.cos(mark.heading) + step.y * Math.sin(mark.heading) <= 0.35) return
+    }
+    if (decision.reason === 'seekRefuge') logHuman(human, human.sensoryMemory?.refuge ? 'Retourne vers le foyer allumé où le loup avait hésité.' : 'Essaie un repli vers le foyer grâce au savoir reçu par illumination.')
+    if (decision.reason === 'seekClearAir') logHuman(human, 'Quitte son emplacement pour mieux respirer.')
     if (decision.reason === 'seekCookingFire') {
       if (decision.fireCell === undefined || !world.objects?.some(piece => piece.location.kind === 'carried' &&
         piece.location.humanId === human.id && foodStage(piece) === 'raw')) return
@@ -393,6 +407,10 @@ export function applyDecision(
     return
   }
 
+  if (decision?.type === 'placeVentilatedWood') {
+    placeRememberedWood(world, human, decision.targetId)
+    return
+  }
   if (decision?.type === 'cutMeat' || decision?.type === 'placeByFire' || decision?.type === 'eatMeat') {
     const meal = resolveMeal(world, human, decision)
     if (!meal) return
@@ -414,6 +432,7 @@ export function applyDecision(
     const observed = applyMaterialAction(world, human, decision.action)
     if (!observed) return
     if (observed.success) recordShelterGesture(world, human, decision.action, coverBefore)
+    if (observed.success && observed.gesture === 'drop' && observed.material === 'branch') noteBranchDeposit(world, human, decision.action.targetId)
     if (observed.success && observed.gesture === 'wear') beginWornExposure(world, human)
     const { gesture, material, otherMaterial } = observed
     const previous = human.materialKnowledge?.find(practice => samePractice(practice, observed))
@@ -513,6 +532,7 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     const human = world.humans.find(candidate => candidate.id === bite.humanId)
     const wolf = world.animals.find(candidate => candidate.id === bite.predatorId && candidate.kind === 'predator')
     if (!human || !wolf) continue
+    if (wolf.species === 'wolf') reviseHearthAfterBite(world, human)
     // Neither damage nor interception changes these sensory inputs (health is an outcome, not an input).
     const context = brain.observeOutcome ? senseContext(world, human, temperature) : undefined
     if (bite.intercepted) {

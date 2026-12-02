@@ -12,6 +12,9 @@ import { updateDisasters } from './disasters'
 import { updateApparitions } from './divinePresence'
 import { climateOf, COLD_ALERT_C, DRY_AIR_RH, HEAT_ALERT_C, updateSurfaceMoisture } from './climate'
 import { updateChemistry } from './chemistry'
+import { updateCaveSmoke } from './caveSmoke'
+import { weatherTracks } from './tracks'
+import { observeHearthEncounters } from './brain/sensoryLearning'
 import { updateHearths } from './hearth'
 import { updateCooking } from './cooking'
 import { refreshCaveResidents } from './caves'
@@ -133,15 +136,18 @@ export class SimulationEngine {
       const climate = climateOf(this.world)
       updateRemains(this.world, TICK_SECONDS, climate.temperature)
       updateSurfaceMoisture(this.world, climate, TICK_SECONDS)
+      weatherTracks(this.world, climate, TICK_SECONDS)
       updateResources(this.world, TICK_SECONDS)
       updateForest(this.world, TICK_SECONDS, emit)
       updateMaterialGrowth(this.world, TICK_SECONDS)
       updateHearths(this.world, TICK_SECONDS)
+      updateCaveSmoke(this.world, TICK_SECONDS, climate)
       updateCooking(this.world, TICK_SECONDS)
       updateChemistry(this.world, TICK_SECONDS, climate)
       if (this.world.fires?.length) updateFire(this.world, TICK_SECONDS, this.random.next)
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate)
       refreshCaveResidents(this.world)
+      observeHearthEncounters(this.world)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
       if (bites.length) observeWolfBites(this.world, bites, this.brain, emit)
       let displayRequested = false

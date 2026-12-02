@@ -28,6 +28,7 @@ export type HideMotive = 'warmth' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly senses?: import('./sensoryLearning').LocalSenses
   readonly meals?: MealPerception
   readonly shelter?: import('./shelterLearning').ShelterPerception
   readonly id: string
@@ -85,13 +86,14 @@ export type CollectiveDecision =
 
 export type AgentDecision =
   | MealAction
+  | { type: 'placeVentilatedWood'; targetId: string }
   | CollectiveDecision
   | ToolDecision
   | { type: 'manipulate'; action: MaterialAction; purpose?: 'shelter' | HideMotive }
   | { type: 'followHint'; sourceId: string; direction?: Position }
-  | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' }
+  | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire'; fireCell?: number; targetId?: string; purpose?: HideMotive }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 

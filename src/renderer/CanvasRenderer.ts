@@ -1,4 +1,5 @@
 import type { Position, World } from '../types/simulation'
+import { drawCaveSmoke, drawTracks } from './sensoryIllustration'
 import { drawCaves } from './landmarkIllustration'
 import { forestRevision } from '../engine/forest'
 import type { MapBounds } from './camera'
@@ -209,12 +210,13 @@ export class CanvasRenderer {
     ctx.drawImage(this.surface, x - cache.left, y - cache.top, width, height, 0, 0, width, height)
     ctx.restore()
     this.groundWeather.draw(ctx)
+    const bounds = { left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY }
+    if (layers.entities) drawTracks(ctx, this.world, bounds, scale)
     if (layers.relief) drawCaves(ctx, this.world, scale)
-    const active = this.world.tsunamis?.length || this.world.fires?.length || this.world.fallingAsteroids?.length
-    const bounds = active ? { left: -e / scaleX, top: -f / scaleY, right: (width - e) / scaleX, bottom: (height - f) / scaleY } : undefined
-    if (bounds && this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)
+    if (this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)
     if (layers.entities) this.entities.draw(ctx, this.world, scale)
-    if (bounds && this.world.fires?.length) drawFire(ctx, this.world, scale, reducedMotion, bounds)
-    if (bounds && this.world.fallingAsteroids?.length) drawFallingAsteroids(ctx, this.world, scale, reducedMotion, bounds)
+    if (this.world.fires?.length) drawFire(ctx, this.world, scale, reducedMotion, bounds)
+    if (layers.relief) drawCaveSmoke(ctx, this.world, bounds, scale, reducedMotion)
+    if (this.world.fallingAsteroids?.length) drawFallingAsteroids(ctx, this.world, scale, reducedMotion, bounds)
   }
 }

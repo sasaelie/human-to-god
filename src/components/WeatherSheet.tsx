@@ -9,6 +9,7 @@ interface WeatherProps {
   climate: Climate
   moisture: number
   maxSnowCm: number
+  windTowards: string
   mode: WeatherControl
   onChange(mode: WeatherControl): void
   onClose(): void
@@ -23,7 +24,7 @@ const choices = [
     text: 'Le ciel reste dégagé et le sol sèche progressivement.' },
 ] as const
 
-export function WeatherSheet({ climate, moisture, maxSnowCm, mode, onChange, onClose }: WeatherProps) {
+export function WeatherSheet({ climate, moisture, maxSnowCm, windTowards, mode, onChange, onClose }: WeatherProps) {
   const title = useId()
   const current = describeClimate(climate)
   const WeatherIcon = current.icon
@@ -44,7 +45,7 @@ export function WeatherSheet({ climate, moisture, maxSnowCm, mode, onChange, onC
         <CloseObservation onClose={onClose} />
       </header>
       <dl className="island-weather-readings">
-        <div><dt><Wind size={16} aria-hidden="true" />Vent</dt><dd>{Math.round(climate.windKph)} km/h</dd></div>
+        <div><dt><Wind size={16} aria-hidden="true" />Vent</dt><dd>{climate.windKph > 0 ? Math.round(climate.windKph) + ' km/h vers ' + windTowards : 'Calme'}</dd></div>
         <div><dt><Droplets size={16} aria-hidden="true" />Humidité de l’air</dt><dd>{climate.relativeHumidity ?? '—'} %</dd></div>
         <div><dt><Snowflake size={16} aria-hidden="true" />Neige régionale maximale</dt><dd>{maxSnowCm.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} cm</dd></div>
         <div><dt><Sprout size={16} aria-hidden="true" />Humidité régionale du sol</dt><dd>{Math.round(moisture * 100)} %</dd></div>

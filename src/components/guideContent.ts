@@ -8,7 +8,7 @@ import { fauna } from '../engine/fauna'
 import { animalSpecies } from '../types/simulation'
 import { HYDRATION } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
-import { mapBiomes, mapEntities, mapGroundStates, mapLandmarks, mapMaterials, mapSignals, mapWaters } from './MapLegend'
+import { mapBiomes, mapEntities, mapGroundStates, mapLandmarks, mapMaterials, mapSensorySigns, mapSignals, mapWaters } from './MapLegend'
 
 export type GuideSectionId = 'pouvoirs' | 'carte' | 'observer' | 'partie'
 
@@ -104,6 +104,14 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Grottes et foyers',
         items: mapLandmarks.map(({ title, color, icon, text }) => ({ label: title, color, icon, text })),
+      },
+      {
+        title: 'Indices à observer',
+        items: [
+          ...mapSensorySigns.map(({title, icon, color, text}) => ({label: title, icon, color, text})),
+          { label: 'Odeurs et vent', icon: Compass, text: 'Dans Météo, le vent indique où se dirigent les odeurs. Ouvrez le journal d’un cerf ou d’un renard pour voir les réactions qu’il a réellement eues.' },
+          { label: 'Réactions au feu', icon: Flame, text: 'Touchez un animal et consultez son journal pour retrouver ses rencontres avec une flamme ou une torche. Une brûlure laisse un souvenir individuel.' },
+        ],
       },
       {
         title: 'État du sol',

@@ -87,7 +87,7 @@ export function advanceAnimalLife(world: World, seconds: number): void {
   world.animals.length = living
 }
 
-function logAnimal(animal: Animal, observation: string): void {
+export function logAnimal(animal: Animal, observation: string): void {
   const logs = animal.logs ??= []
   logs.push(observation)
   if (logs.length > 6) logs.shift()

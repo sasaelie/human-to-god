@@ -9,7 +9,7 @@ import { treeSpeciesNames } from '../engine/forest'
 import { fauna } from '../engine/fauna'
 import { animalSpecies, isAnimalSpecies, treeSpeciesKinds, type AnimalSpecies, type TreeSpecies } from '../types/simulation'
 import {
-  Bone, Beef,
+  Bone, Beef, CloudFog,
   BookOpen,
   Circle,
   CircleAlert,
@@ -72,6 +72,11 @@ export const mapWaters = [
 export const mapLandmarks = [
   { kind: 'cave', title: 'Grotte', icon: Mountain, color: '#b3b9a7', text: 'Repérez la voûte grise et son entrée sombre sur le calque Relief. Touchez la roche pour voir les places occupées par les humains et les animaux, ainsi que les objets et les aliments déposés.' },
   { kind: 'hearth', title: 'Foyer', icon: Flame, color: '#ffac50', text: 'Une flamme entre deux bûches marque un foyer. Les habitants peuvent s’y réchauffer et y cuire leur viande. Touchez le feu pour voir son combustible et son contenu.' },
+] as const
+
+export const mapSensorySigns = [
+  { title: 'Empreintes animales', icon: PawPrint, color: '#91aaa4', text: 'Zoomez sur la neige ou la boue pour voir les pas. Les doigts et les pointes des sabots indiquent le sens du passage. Les marques pâlissent en s’effaçant. Touchez-en une pour lire le sens et l’âge du passage.' },
+  { title: 'Fumée de grotte', icon: CloudFog, color: '#cdc8b8', text: 'Un panache gris au-dessus de l’entrée signale de la fumée dans la grotte. Touchez sa voûte pour comparer l’entrée et le fond.' },
 ] as const
 
 export const mapMaterials = [
@@ -230,6 +235,8 @@ export function MapLegend({ onGuide }: { onGuide: () => void }) {
                   </li>
                 ))}
             {tab === 'terrain' && mapLandmarks.map(({ title, kind }) => <li key={kind}><MaterialSwatch kind={kind} />{title}</li>)}
+            {tab === 'terrain' && mapSensorySigns.map(({title, icon: Icon, color}) =>
+              <li key={title}><Icon size={15} style={{color}} aria-hidden="true" />{title}</li>)}
           </ul>}
           {tab === 'water' && <p className="mx-3 mb-3 text-xs leading-relaxed text-[#c4d2cc]">
             Entrer dans une rivière ou un haut-fond mouille le corps. Dans la fiche d’un humain, suivez son humidité après sa sortie de l’eau.

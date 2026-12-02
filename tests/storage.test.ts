@@ -1728,3 +1728,39 @@ test('un foyer, une torche portée et la cuisson en cours reprennent à la même
   torch.parts[0].cooked = 0.4
   assert.equal(isValidWorld(world), false)
 })
+
+test('une reprise conserve les empreintes, les odeurs, les fumées et le souvenir d’une brûlure', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const person = world.humans[0], animal = world.animals[0]
+  const cave = worldCaves(world)[0]
+  assert.ok(cave)
+  Object.assign(person, { x: cave.x, y: cave.y, smokeLoad: 0.3 })
+  world.elapsedSeconds = 12
+  person.sensoryMemory = { tracks: { hoof: { sharp: 0.5, worn: -0.3 } }, refuge: { x: cave.x, y: cave.y, at: 9, trust: 0.6 } }
+  world.caveSmoke = { [cave.id]: 0.45 }
+  const point = { x: animal.x, y: animal.y }
+  world.tracks = [{ ...point, species: animal.species, surface: 'mud', heading: 0.4, at: 9, strength: 0.62 }]
+  world.wolfScents = [{ ...point, at: 10, strength: 0.5 }]
+  animal.fireInjury = { at: 8, strength: 0.75 }
+  animal.fireEncounter = { at: 11, ...point, cueId: 'torch-9', source: 'torch', reaction: 'retreat' }
+  const clock = { speed: 0, remainder: 0 } as const
+  await writer.save({ world, clock })
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.tracks, world.tracks)
+  assert.deepEqual(resumed.world.wolfScents, world.wolfScents)
+  assert.deepEqual(resumed.world.caveSmoke, world.caveSmoke)
+  assert.deepEqual(resumed.world.humans[0].smokeLoad, person.smokeLoad)
+  assert.deepEqual(resumed.world.humans[0].sensoryMemory, person.sensoryMemory)
+  assert.deepEqual(resumed.world.animals[0].fireEncounter, animal.fireEncounter)
+  assert.deepEqual(resumed.world.animals[0].fireInjury, animal.fireInjury)
+  assert.equal(new SimulationEngine(resumed.world, undefined, resumed.clock).advance(50), 0)
+  for (const candidate of [world, resumed.world]) new SimulationEngine(candidate).advance(1)
+  assert.deepEqual(resumed.world.tracks, world.tracks)
+  assert.deepEqual(resumed.world.wolfScents, world.wolfScents)
+  assert.deepEqual(resumed.world.caveSmoke, world.caveSmoke)
+  world.caveSmoke = { main: 2 }
+  assert.equal(isValidWorld(world), false)
+})

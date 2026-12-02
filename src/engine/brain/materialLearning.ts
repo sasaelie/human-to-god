@@ -3,7 +3,7 @@ import { practiceLimit, type MaterialPractice } from '../../types/materialPracti
 import type { Human, World } from '../../types/simulation'
 import { materialNames } from '../materials'
 import { logHuman } from '../islandJournal'
-import { terrainElevationAt } from '../disasterTerrain'
+import { canSeeAcrossRelief } from '../sight'
 
 type Pattern = Pick<MaterialPractice, 'gesture' | 'material' | 'otherMaterial'>
 
@@ -43,22 +43,6 @@ export function storePractice(human: Human, incoming: MaterialPractice): boolean
   return true
 }
 
-/** Trace the short eye-to-hands segment over the height field. Open water can be seen across. */
-function seesTrial(world: World, witness: Human, actor: Human, dx: number, dy: number): boolean {
-  const cell = (x: number, y: number) => Math.floor(y) * world.width + Math.floor(x)
-  const origin = cell(witness.x, witness.y), destination = cell(actor.x, actor.y)
-  if (!world.tiles[origin] || !world.tiles[destination]) return false
-  const steps = Math.ceil(4 * Math.max(Math.abs(dx), Math.abs(dy)))
-  // Eye/hand height as a fraction of this map's normalized relief, not a height in metres.
-  const eyes = terrainElevationAt(world, origin) + 0.06, hands = terrainElevationAt(world, destination) + 0.04
-  for (let i = 1; i < steps; i++) {
-    const along = i / steps
-    const index = cell(witness.x - dx * along, witness.y - dy * along)
-    if (index !== origin && index !== destination && terrainElevationAt(world, index) >= eyes + (hands - eyes) * along) return false
-  }
-  return true
-}
-
 /** Witnesses see movements and changes to materials. Only the actor felt the muscular effort. */
 export function observeMaterialTrial(world: World, actor: Human, outcome: MaterialOutcome, changed: boolean): void {
   if (outcome.gesture === 'wear' && outcome.material === 'hide' && outcome.success) {
@@ -78,7 +62,7 @@ function observeGesture(world: World, actor: Human, outcome: Pattern, changed: b
   for (const witness of world.humans) {
     if (witness === actor || witness.health <= 0 || witness.activity === 'sleeping') continue
     const dx = witness.x - actor.x, dy = witness.y - actor.y
-    if (dx * dx + dy * dy > 9 || !seesTrial(world, witness, actor, dx, dy)) continue
+    if (dx * dx + dy * dy > 9 || !canSeeAcrossRelief(world, witness, actor)) continue
     const known = witness.materialKnowledge?.find(entry => samePractice(entry, outcome))
     if (known?.source === 'experience' || (known?.confidence ?? 0) >= 0.55) continue
     const prior = known?.confidence ?? 0

@@ -59,9 +59,11 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
         avec au moins {number.format(breeding.minimumReserve * 100)} % de réserves chacun.
         {' '}{animal.kind === 'predator' ? 'Ce prédateur refait ses réserves en capturant une proie.' : 'Cet herbivore refait ses réserves en se nourrissant dans son habitat.'}</p>
     </section>
-    <section className="natural-details"><h3>Communication</h3>
+    <section className="natural-details"><h3>Journal de l’animal</h3>
+      {animal.fireInjury && <p>Dernière brûlure il y a {number.format(Math.max(0, at - animal.fireInjury.at))} s de simulation.</p>}
+      {(animal.smokeLoad ?? 0) > 0 && <p>Irritation respiratoire · {foragePercent.format(animal.smokeLoad ?? 0)}</p>}
       {animal.logs?.length ? <ol className="obs-journal">{animal.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol> :
-        <p>Aucun échange observé pour le moment.</p>}
+        <p>Aucun événement observé pour le moment.</p>}
     </section>
   </>
 }

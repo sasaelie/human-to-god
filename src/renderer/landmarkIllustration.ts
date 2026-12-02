@@ -3,7 +3,7 @@ import { worldCaves } from '../engine/caves'
 import { dot, ink, strokeInk } from './atlasInk'
 
 type Ink = CanvasRenderingContext2D
-export type LandmarkHit = { kind: 'cave'; id: string } | { kind: 'hearth'; cell: number }
+export type LandmarkHit = { kind: 'cave'; id: string } | { kind: 'hearth'; cell: number } | { kind: 'track'; x: number; y: number; at: number }
 
 // One unit of this illustration scales with the physical footprint of the cave.
 export function paintCave(ctx: Ink): void {

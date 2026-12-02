@@ -1,3 +1,5 @@
+import type { AnimalTrack } from './tracks'
+import type { SensoryMemory } from './sensoryMemory'
 import type { ApparitionMemory } from './apparitionMemory'
 import type { Cooperation } from './cooperation'
 import type { NeuralContext, NeuralMemory } from './neural'
@@ -105,6 +107,8 @@ interface Entity extends Position {
 }
 
 export interface Human extends Entity {
+  smokeLoad?: number
+  sensoryMemory?: SensoryMemory
   apparitionMemory?: ApparitionMemory
   kind: 'human'
   name: string
@@ -181,6 +185,15 @@ export interface AnimalMotion {
 }
 
 export type Animal = Entity & {
+  smokeLoad?: number
+  fireInjury?: { at: number; strength: number }
+  fireEncounter?: Position & {
+    at: number
+    cueId: string
+    source: 'hearth' | 'wildfire' | 'torch'
+    reaction: 'hesitate' | 'circle' | 'retreat'
+    towardHumanId?: string
+  }
   /** An untouched animal has full health. */
   health?: number
   motion?: AnimalMotion
@@ -352,6 +365,9 @@ export interface WaveGroundCell {
 
 export interface World {
   caveResidents?: Partial<Record<IslandId, string[]>>
+  caveSmoke?: Partial<Record<IslandId, number>>
+  wolfScents?: (Position & { at: number; strength: number })[]
+  tracks?: AnimalTrack[]
   fireStonesSeeded?: true
   /** Local departures from background climate after seawater crosses dry land. */
   waveGround?: { cells: WaveGroundCell[]; elapsed: number }

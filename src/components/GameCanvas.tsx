@@ -7,6 +7,7 @@ import { climateOf, type Climate } from '../engine/climate'
 import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, chargeAt, type ChargeMode, type ChargePress, type MapBounds, type MapView } from '../renderer/camera'
+import { pickTrack } from '../renderer/sensoryIllustration'
 import { pickCave, pickHearth } from '../renderer/landmarkIllustration'
 import { canHarvestMeat } from '../engine/cooking'
 import { groundDropPoint, pickBody, pickGroundMaterial, pickIllustration, type MapHit } from '../renderer/entityIllustration'
@@ -112,6 +113,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     let drawnBurnVersion: number | undefined
     let drawnForestVersion: number | undefined
     let hadFire = false
+    let hadCaveSmoke = false
     let hadDisaster = false
     let previewFrame = 0
 
@@ -153,6 +155,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       drawnBurnVersion = world.burnRevision ?? 0
       drawnForestVersion = forestRevision(world)
       hadFire = !!world.fires?.length
+      hadCaveSmoke = layers.relief && !!world.caveSmoke
       hadDisaster = !!(world.tsunamis?.length || world.fallingAsteroids?.length)
       const climate = climateOf(world)
       lastWeather = climate.weather
@@ -240,6 +243,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       refreshEntities() {
         if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0) ||
             drawnBurnVersion !== (world.burnRevision ?? 0) || drawnForestVersion !== forestRevision(world) || hadFire || world.fires?.length ||
+            hadCaveSmoke || (current.current.layers.relief && world.caveSmoke) ||
             hadDisaster || world.tsunamis?.length || world.fallingAsteroids?.length) {
           schedule()
           return
@@ -296,6 +300,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         hit.landmark = pickHearth(world, point, scale)
         if (!hit.landmark && layers.relief && !hit.entityId && !hit.objectId && !hit.remainsId && !hit.poolId) {
           hit.landmark = pickCave(world, point, scale)
+        }
+        if (!hit.landmark && layers.entities && !hit.entityId && !hit.objectId && !hit.remainsId && !hit.poolId && !hit.treeId) {
+          hit.landmark = pickTrack(world, point, scale)
         }
       }
       current.current.onTap?.(point, radius, hit, charge)

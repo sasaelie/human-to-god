@@ -1,4 +1,5 @@
 import { HEARTH_BURN_KG_PER_SECOND } from './hearth'
+import { rememberAnimalBurn } from './animalFire'
 import { isFlooded } from './disasterTerrain'
 import type { FireCell, Position, Tile, World } from '../types/simulation'
 import { logHuman, remember } from './brain/cognitiveMemory'
@@ -83,7 +84,7 @@ export function extinguishAtSpring(world: World, point: Position): void {
   recordIslandEvent(world, 'nature', fires.length ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
 }
 
-function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerousPulse: ReadonlySet<number>, hearthCells: ReadonlySet<number>): void {
+function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerousPulse: ReadonlySet<number>): void {
   for (const human of world.humans) {
     const exposure = heat.get(cellOf(world, human))
     if (!exposure || human.health <= 0) continue
@@ -113,8 +114,12 @@ function burnOccupants(world: World, heat: ReadonlyMap<number, number>, dangerou
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i]
     const cell = cellOf(world, animal)
-    if (hearthCells.has(cell)) animal.health = Math.max(0, (animal.health ?? 100) - 12 * (heat.get(cell) ?? 0))
-    if ((hearthCells.has(cell) && animal.health === 0) || dangerousPulse.has(cell)) {
+    const exposure = heat.get(cell)
+    if (!exposure) continue
+    const before = animal.health ?? 100
+    animal.health = Math.max(0, before - 12 * exposure)
+    rememberAnimalBurn(world, animal, before - animal.health)
+    if (animal.health === 0 || dangerousPulse.has(cell)) {
       world.animals.splice(i, 1)
       leaveRemains(world, animal)
       casualties++
@@ -137,7 +142,6 @@ export function updateFire(world: World, dt: number, random: () => number): void
   let dampenedByGround = false
   const heat = new Map<number, number>()
   const pulses = new Set<number>()
-  const hearthCells = new Set<number>()
   const wasHearthOnly = fires.every(fire => fire.hearth)
   let remaining = 0
   for (const fire of fires) {
@@ -151,7 +155,6 @@ export function updateFire(world: World, dt: number, random: () => number): void
       const previous = fire.intensity
       fire.intensity = Math.min(1, fire.fuel / 0.045)
       heat.set(fire.cell, duration * (previous + fire.intensity) / 2)
-      hearthCells.add(fire.cell)
       if (fire.fuel > 1e-8) fires[remaining++] = fire
       continue
     }
@@ -168,7 +171,7 @@ export function updateFire(world: World, dt: number, random: () => number): void
     if (fire.intensity > 1e-8 && fire.fuel > 1e-8) fires[remaining++] = fire
   }
   fires.length = remaining
-  burnOccupants(world, heat, pulses, hearthCells)
+  burnOccupants(world, heat, pulses)
 
   if (pulses.size && fires.length < maxActive) {
     const bushes = new Set(world.resources.map(plant => cellOf(world, plant)))

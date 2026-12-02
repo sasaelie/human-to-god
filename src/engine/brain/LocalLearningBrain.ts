@@ -1,3 +1,4 @@
+import { sensoryOptions } from './sensoryLearning'
 import { mealOptions } from '../cooking'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
@@ -177,6 +178,7 @@ function thermalOptions(view: AgentPerception): ToolOption[] {
 
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options = thermalOptions(view)
+  options.push(...sensoryOptions(view, appetite, (direction, reason) => steer(view, direction, reason)))
   if (view.anticipatedRelief) options.push({ decision: { type: 'move', reason: 'anticipateExposure',
     direction: view.anticipatedRelief.direction }, score: view.anticipatedRelief.score, trialWeight: 0 })
   const shelter = shelterChoice(view)
@@ -323,7 +325,10 @@ export class LocalLearningBrain implements AgentBrain {
   decide(view: AgentPerception, random: () => number): AgentDecision {
     const defense = chooseDefense(view, random)
     if (defense) return defense
-    const socialOrEscape = collectiveChoice(view, flee(view), random)
+    const refuge = view.senses?.refuge
+    const escape: AgentDecision | undefined = refuge ? (refuge.step
+      ? { type: 'move', direction: refuge.step, reason: 'seekRefuge' } : { type: 'idle', reason: 'guardHearth' }) : flee(view)
+    const socialOrEscape = collectiveChoice(view, escape, random)
     if (socialOrEscape) return socialOrEscape
 
     const { curiosity, caution } = view.dna

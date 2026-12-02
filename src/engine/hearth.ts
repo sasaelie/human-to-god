@@ -33,15 +33,20 @@ function startHearth(world: World, cell: number, wood: MaterialObject, objects: 
 
 const liveTorches = new WeakMap<World, MaterialObject[]>()
 
-/** Heat follows the real carrier or dropped object, and disappears with the flame. */
-export function torchHeatAt(world: World, position: Position & { id?: string }): number {
+/** Shared sparse inventory of branches burning during the current physics step. */
+export function burningBranches(world: World): readonly MaterialObject[] {
   let torches = liveTorches.get(world)
   if (!torches) {
     torches = world.objects?.filter(object => object.parts.some(part => part.lit)) ?? []
     liveTorches.set(world, torches)
   }
+  return torches
+}
+
+/** Heat follows the real carrier or dropped object, and disappears with the flame. */
+export function torchHeatAt(world: World, position: Position & { id?: string }): number {
   let heat = 0
-  for (const torch of torches) {
+  for (const torch of burningBranches(world)) {
     if (!torch.parts.some(part => part.lit)) continue
     if (torch.location.kind === 'carried' && torch.location.humanId === position.id) return 1
     const spot = materialPosition(world, torch)

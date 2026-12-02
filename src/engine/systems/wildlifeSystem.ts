@@ -1,6 +1,10 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, graze,
   islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood } from '../animalSociety'
+import { indexFlames, recordFireResponse, remainingBurnMemory, responseToFlames, type FlameIndex } from '../animalFire'
+import { advanceScents, scentResponse } from '../scent'
+import { clearerCaveAir } from '../caveSmoke'
+import { recordAnimalStep } from '../tracks'
 import { canEnterCave, caveOccupancy, settleCaveOccupant, shelteredCave, worldCaves } from '../caves'
 import { climateOf, COLD_ALERT_C, localAirTemperature, type WeatherConditions } from '../climate'
 import { PHYSIOLOGY, WILDLIFE } from '../constants'
@@ -47,19 +51,47 @@ function wanderHeading(motion: Motion, random: Random): number {
 
 function move(
   world: World, animal: Animal, island: IslandId, motion: Motion, heading: number, distance: number,
-): void {
-  if (distance <= 0) return
+  permits?: (point: Position) => boolean,
+): boolean {
+  if (distance <= 0) return false
   // A blocked direction slides along the coast before turning back inland.
   for (const turn of [0, 0.55, -0.55, 1.15, -1.15, 1.8, -1.8, Math.PI]) {
     const direction = heading + turn
     const next = { x: animal.x + Math.cos(direction) * distance, y: animal.y + Math.sin(direction) * distance }
-    if (!crossesLand(world, animal, next, island) || !canEnterCave(world, animal, next)) continue
+    if ((permits && !permits(next)) || !crossesLand(world, animal, next, island) || !canEnterCave(world, animal, next)) continue
+    recordAnimalStep(world, animal, next)
     animal.x = next.x
     animal.y = next.y
     settleCaveOccupant(world, animal)
     motion.heading = direction
-    return
+    return true
   }
+  return false
+}
+
+function reactToFire(
+  world: World, animal: Animal, island: IslandId, motion: Motion, flames: FlameIndex, heading: number,
+  dt: number, escaping = false, target?: Human | Animal,
+): boolean {
+  const answer = responseToFlames(world, animal, flames, heading, escaping)
+  if (!answer) return false
+  // At close quarters a very hungry, uninjured predator can still lunge past a small flame.
+  if (target && animal.kind === 'predator' && predatorHunger(animal) >= 92 && remainingBurnMemory(world, animal) < 0.18 &&
+      answer.cue.source !== 'wildfire' && withinReach(world, animal, target, island) &&
+      Math.hypot(answer.cue.x - animal.x, answer.cue.y - animal.y) > 0.7) return false
+  const toFire = (point: Position) => Math.hypot(answer.cue.x - point.x, answer.cue.y - point.y)
+  const before = toFire(animal)
+  const moved = answer.reaction !== 'hesitate' && move(world, animal, island, motion, answer.heading,
+    dt * (answer.reaction === 'retreat' || escaping ? WILDLIFE.preyFleeSpeed : WILDLIFE.patrolSpeed),
+    point => toFire(point) >= Math.min(before, answer.clearance) - 1e-8)
+  if (moved || answer.reaction === 'hesitate') recordFireResponse(world, animal, answer, target?.kind === 'human' ? target.id : undefined)
+  return true
+}
+
+function seekClearAir(world: World, animal: Animal, island: IslandId, motion: Motion, dt: number): boolean {
+  if ((animal.smokeLoad ?? 0) <= 0.14) return false
+  const air = clearerCaveAir(world, animal)
+  return !!air && move(world, animal, island, motion, Math.atan2(air.y, air.x), dt * WILDLIFE.patrolSpeed)
 }
 
 /** These den-using species may enter a nearby refuge in harsh weather during calm activity. */
@@ -120,7 +152,10 @@ export function updateWildlife(
   world: World, dt: number, random: Random, emit?: WorldEventSink, weather: WeatherConditions = climateOf(world),
 ): WildlifeBite[] {
   const bites: WildlifeBite[] = []
-  if (!world.animals.length || !Number.isFinite(dt) || dt <= 0) return bites
+  if (!Number.isFinite(dt) || dt <= 0) return bites
+  const scents = advanceScents(world, weather, dt)
+  if (!world.animals.length) return bites
+  const flames = indexFlames(world)
   if (world.foragePatches?.length && Math.floor((world.elapsedSeconds + 1e-8) / 60) !== Math.floor((world.elapsedSeconds + dt + 1e-8) / 60)) {
     pruneForage(world)
   }
@@ -147,6 +182,9 @@ export function updateWildlife(
     if (!adultSeconds) {
       const parent = predators.find(other => predator.parentIds?.includes(other.id) &&
         Math.hypot(predator.x - other.x, predator.y - other.y) < WILDLIFE.wolfSight && crossesLand(world, predator, other, island))
+      const heading = parent ? Math.atan2(parent.y - predator.y, parent.x - predator.x) : motion.heading
+      if (reactToFire(world, predator, island, motion, flames, heading, dt) ||
+          seekClearAir(world, predator, island, motion, dt)) continue
       if (parent) {
         const distance = Math.hypot(parent.x - predator.x, parent.y - predator.y)
         if (distance > 1) move(world, predator, island, motion, Math.atan2(parent.y - predator.y, parent.x - predator.x),
@@ -162,12 +200,28 @@ export function updateWildlife(
     if (human) {
       disturbed?.add(predator)
       const dx = predator.x - human.x, dy = predator.y - human.y
-      move(world, predator, island, motion, dx || dy ? Math.atan2(dy, dx) : motion.heading, adultSeconds * WILDLIFE.preyFleeSpeed)
+      const heading = dx || dy ? Math.atan2(dy, dx) : motion.heading
+      if (!reactToFire(world, predator, island, motion, flames, heading, adultSeconds, true)) {
+        move(world, predator, island, motion, heading, adultSeconds * WILDLIFE.preyFleeSpeed)
+      }
       continue
     }
     const seeking = predatorSeeksFood(predator)
     const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, captured, fox ? undefined : people) : undefined
+    const intent = target ?? (seeking ? predator.signal : undefined)
+    const headingToGoal = intent ? Math.atan2(intent.y - predator.y, intent.x - predator.x) : motion.heading
+    if (reactToFire(world, predator, island, motion, flames, headingToGoal, adultSeconds, false, target)) {
+      disturbed?.add(predator)
+      continue
+    }
     if (!target) {
+      if (seekClearAir(world, predator, island, motion, adultSeconds)) continue
+      const odor = fox && seeking && scentResponse(world, predator, scents)
+      if (odor) {
+        if (odor.heading !== undefined) move(world, predator, island, motion, odor.heading,
+          Math.min(odor.step, adultSeconds * WILDLIFE.patrolSpeed))
+        continue
+      }
       if (seeking && predator.signal?.kind === 'hunt') {
         const dx = predator.signal.x - predator.x, dy = predator.signal.y - predator.y
         move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
@@ -230,9 +284,21 @@ export function updateWildlife(
       const dx = animal.x - danger.x
       const dy = animal.y - danger.y
       const heading = dx === 0 && dy === 0 ? motion.heading : Math.atan2(dy, dx)
+      if (reactToFire(world, animal, island, motion, flames, heading, dt, true)) continue
       const onRock = animal.species === 'ibex' && world.tiles[Math.floor(animal.y) * world.width + Math.floor(animal.x)].biome === 'rock'
       move(world, animal, island, motion, heading, dt * WILDLIFE.preyFleeSpeed * (onRock ? 1.35 : 1))
     } else {
+      if (reactToFire(world, animal, island, motion, flames, motion.heading, dt) ||
+          seekClearAir(world, animal, island, motion, dt)) {
+        disturbed?.add(animal)
+        continue
+      }
+      const odor = animal.species === 'deer' && scentResponse(world, animal, scents)
+      if (odor && odor.heading !== undefined) {
+        disturbed?.add(animal)
+        move(world, animal, island, motion, odor.heading, dt * WILDLIFE.patrolSpeed)
+        continue
+      }
       if (seekColdShelter(world, weather, animal, island, motion, dt)) continue
       graze(world, animal, dt)
       const newHeading = motion.wanderRemaining <= 0

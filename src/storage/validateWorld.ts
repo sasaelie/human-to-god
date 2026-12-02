@@ -14,6 +14,10 @@ import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engi
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
 import { ILLUMINATION_YEARS } from '../engine/humanLife'
 import { validImplementMemory } from '../engine/huntingEquipment'
+import { validCaveSmoke } from '../engine/caveSmoke'
+import { validTracks } from '../engine/tracks'
+import { validWolfScents } from '../engine/scent'
+import { validSensoryMemory } from '../types/sensoryMemory'
 import { validCaveResidents } from '../engine/caves'
 import { validShelterMemory } from '../types/shelterMemory'
 import { PHYSIOLOGY } from '../engine/constants'
@@ -130,6 +134,8 @@ function validParents(parents: unknown, childId: unknown): boolean {
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
+  if (!optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
+      !validSensoryMemory(person.sensoryMemory, elapsedSeconds, point => inside({ ...point }))) return false
   if (!optional(person.apparitionMemory, memory => record(memory) &&
       optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&
       optional(memory.guide, sight => encounter(sight) && guideResponses.some(response => response === sight.response)) &&
@@ -193,7 +199,13 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
     optional(person.restStartEnergy, gauge) && optional(person.restKnowledge, knowledge)
 }
 
-function animal(entry: Fields, inside: (point: Fields) => boolean): boolean {
+function animal(entry: Fields, inside: (point: Fields) => boolean, now: number): boolean {
+  if (!optional(entry.smokeLoad, dose => between(dose, 0, 1)) ||
+      !optional(entry.fireInjury, injury => record(injury) && between(injury.at, 0, now) && between(injury.strength, 0, 1)) ||
+      !optional(entry.fireEncounter, sight => record(sight) && inside(sight) && between(sight.at, 0, now) && text(sight.cueId) &&
+        (sight.source === 'hearth' || sight.source === 'wildfire' || sight.source === 'torch') &&
+        (sight.reaction === 'hesitate' || sight.reaction === 'circle' || sight.reaction === 'retreat') &&
+        optional(sight.towardHumanId, text))) return false
   const speciesMatches = (entry.kind === 'prey' && isPreySpecies(entry.species)) ||
     (entry.kind === 'predator' && isPredatorSpecies(entry.species))
   if (!speciesMatches || !optional(entry.health, health => gauge(health) && health !== 0) ||
@@ -426,6 +438,8 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
 
   const inside = (point: Fields) => finite(point.x) && point.x >= 0 && point.x < width &&
     finite(point.y) && point.y >= 0 && point.y < height
+  if (!validCaveSmoke(value.caveSmoke) || !validTracks(value.tracks, width, height, elapsedSeconds) ||
+      !validWolfScents(value.wolfScents, elapsedSeconds, inside)) return false
   const ids = new Set<string>()
   const archived = new Map<string, string>()
   if (!optional(value.familyArchive, entries => validFamilyArchive(entries, archived, nextHumanId, elapsedSeconds)) ||
@@ -513,7 +527,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds) || !validHumanSerial(entry.id, nextHumanId)) return false
     if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry)
     return true
-  }) && entities(value.animals, entry => animal(entry, inside)) && entities(value.resources, resource) &&
+  }) && entities(value.animals, entry => animal(entry, inside, elapsedSeconds)) && entities(value.resources, resource) &&
     validObjects(value, inside, livingHumans, ids, archived) && validBrine(value, inside)
 }
 
