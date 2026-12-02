@@ -119,12 +119,14 @@ export function initializeFireStones(world: World): void {
 }
 
 /** Reconstruct one initial stock for each island without consuming an ecological random draw. */
-export function initializeMaterials(world: World, surveyIsletStreams = false): void {
+export function initializeMaterials(world: World): void {
   if (world.objects !== undefined && !world.materialStockPending) return
   // Rebuilding the initial stock also restores the mineral properties of its stones.
   delete world.fireStonesSeeded
   world.objects ??= []
   delete world.materialStockPending
+  // Only natural islet streams create river tiles. A player can add isolated springs to an older map.
+  const surveyIsletStreams = world.tiles.some(tile => tile.island !== null && tile.island !== 'main' && tile.freshwater === 'river')
   const random = new SeededRandom(world.seed ^ 0x78a2dc35).next
   type Sample = { seen: number; sites: { x: number; y: number; sourceId?: string }[] }
   const groups = new Map<string, Sample>()

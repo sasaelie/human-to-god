@@ -281,7 +281,7 @@ export function generateWorld(
   }
   world.nextAnimalId = animals.length + 1
   initializeNativePines(world)
-  initializeMaterials(world, true)
+  initializeMaterials(world)
   initializeChemistry(world)
   initializeIslandPlants(world, layout)
   return world

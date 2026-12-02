@@ -22,6 +22,28 @@ export function initializeIslandPlants(world: World, layout: 'landscape' | 'port
     const tile = world.tiles[cell]
     return tile?.island === island && (tile.biome === 'grass' || tile.biome === 'forest') && !tile.freshwater && !isBurned(world, cell)
   }
+  const cellOf = (point: Position) => Math.floor(point.y) * world.width + Math.floor(point.x)
+  // The main founders predate the watershed. Move only those whose original ground was flooded.
+  const flooded = world.resources.filter(plant => !isDryIslandTile(world.tiles[cellOf(plant)]))
+  if (flooded.length) {
+    const occupied = new Set([...world.humans, ...world.animals, ...world.resources].map(cellOf))
+    for (const plant of flooded) {
+      const island = world.tiles[cellOf(plant)]?.island
+      if (!island) continue
+      let nearest: Position | undefined, best = Infinity
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < columns; col++) {
+          const cell = index(col, row)
+          if (occupied.has(cell) || !suitable(cell, island)) continue
+          const point = position(col, row), distance = (point.x - plant.x) ** 2 + (point.y - plant.y) ** 2
+          if (distance < best) { best = distance; nearest = point }
+        }
+      }
+      if (!nearest) continue
+      Object.assign(plant, nearest)
+      occupied.add(cellOf(nearest))
+    }
+  }
   const pairs = new Map<Islet, Pair>()
   const area = { northwest: 0, southeast: 0 }, viable = { northwest: 0, southeast: 0 }
   // Sample complete pairs in the same geographic order in both map orientations.

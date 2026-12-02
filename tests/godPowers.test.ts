@@ -177,9 +177,15 @@ test('les deux îlots générés accueillent humains, faune, baies et sources', 
   for (const id of ['northwest', 'southeast'] as const) {
     const island = world.islands.find(candidate => candidate.id === id)
     assert.ok(island)
-    const point = { x: Math.floor(island.x) + 0.5, y: Math.floor(island.y) + 0.5 }
-    const index = Math.floor(point.y) * world.width + Math.floor(point.x)
-    assert.equal(world.tiles[index].island, id)
+    // The islet may already have a stream through its centre. Choose two neighbouring dry cells.
+    const index = world.tiles.findIndex((tile, cell) => {
+      const east = world.tiles[cell + 1]
+      return tile.island === id && !tile.freshwater && cell % world.width < world.width - 1 &&
+        east?.island === id && !east.freshwater &&
+        !world.resources.some(plant => Math.floor(plant.y) * world.width + Math.floor(plant.x) === cell)
+    })
+    assert.ok(index >= 0)
+    const point = { x: index % world.width + 0.5, y: Math.floor(index / world.width) + 0.5 }
     const founder = at(engine, 'spawn_human', point)
     assert.ok(founder.ok && founder.humanId)
     assert.equal(at(engine, 'inspect', point).humanId, founder.humanId)

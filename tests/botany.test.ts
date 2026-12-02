@@ -177,6 +177,11 @@ test('percevoir et cueillir exigent la même portion mûre, émergée et intacte
     assert.equal(harvestBerry(world, human, bush.id), undefined)
 
     bush.regrowthRemaining = 0
+    world.brinePools = [{ id: 'basin', x: bush.x, y: bush.y, waterKg: 3, dissolvedSaltKg: 0.1, capacityKg: 30 }]
+    assert.equal(offered(), false)
+    assert.equal(harvestBerry(world, human, bush.id), undefined)
+    world.brinePools[0].waterKg = 0
+    assert.ok(canHarvestBerry(world, bush) && offered())
     assert.ok(addSpring(world, bush))
     assert.equal(offered(), false)
     assert.equal(harvestBerry(world, human, bush.id), undefined)

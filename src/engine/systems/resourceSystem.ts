@@ -1,11 +1,11 @@
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth, type Climate } from '../climate'
 import { RESOURCES } from '../constants'
-import { isFlooded } from '../disasterTerrain'
+import { cellAt } from '../disasterTerrain'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
 import { isBurned } from '../burnScars'
-import { isDryIslandTile } from '../hydrology'
+import { isDryIslandTile, isExposedGround } from '../hydrology'
 import { recordIslandEvent } from '../islandJournal'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
@@ -32,8 +32,8 @@ export function plantStage(plant: Resource, elapsed: number): 'seed' | 'sapling'
 /** A ripe portion is accessible only while its shrub stands on dry, unburned land. */
 export function canHarvestBerry(world: World, bush: Resource): boolean {
   if (plantStage(bush, world.elapsedSeconds) !== 'ripe') return false
-  const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
-  return isDryIslandTile(world.tiles[cell]) && !isBurned(world, cell) && !isFlooded(world, cell)
+  const cell = cellAt(world, bush)
+  return isExposedGround(world, cell) && !isBurned(world, cell)
 }
 
 const seedOffsets = [[3, 0], [3, 2], [1, 3], [-2, 3], [-3, 1], [-3, -2], [0, -3], [2, -3]] as const

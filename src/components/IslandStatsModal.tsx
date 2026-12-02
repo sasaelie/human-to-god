@@ -32,7 +32,7 @@ function IslandResources({ rows }: { rows: IslandResourceStats[] }) {
           </dl>
         </div>
         <div>
-          <h4>Objets libres au sol</h4>
+          <h4>Objets libres sur terre ferme</h4>
           <dl className="obs-holders">
             <div><dt>Branches entières, éteintes</dt><dd className="obs-number">{selected.branches}</dd></div>
             <div><dt>Fibres</dt><dd className="obs-number">{selected.fibres}</dd></div>

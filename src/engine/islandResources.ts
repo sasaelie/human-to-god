@@ -1,6 +1,6 @@
 import type { IslandResourceStats, Tile, World } from '../types/simulation'
 import { cellAt, isFlooded, seaCell } from './disasterTerrain'
-import { isDryIslandTile } from './hydrology'
+import { isExposedGround } from './hydrology'
 import { canHarvestBerry } from './systems/resourceSystem'
 
 const springIndex = new WeakMap<Tile[], { version?: number; cells: number[] }>()
@@ -43,7 +43,7 @@ export function islandResources(world: World): IslandResourceStats[] {
     const cell = cellAt(world, location)
     const tile = world.tiles[cell]
     const row = tile?.island && byIsland.get(tile.island)
-    if (!row || !isDryIslandTile(tile) || isFlooded(world, cell)) continue
+    if (!row || !isExposedGround(world, cell)) continue
     if (part.kind === 'branch' && !part.lit) row.branches++
     else if (part.kind === 'fiber') row.fibres++
     else if (part.kind === 'stone' && part.fireStone) row.fireStones++

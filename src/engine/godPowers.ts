@@ -10,7 +10,7 @@ import { inspectTree, plantTree, stopTreeGrowth } from './forest'
 import { materialLabel, moveGroundObject } from './materials'
 import { placeMeatFromRemains } from './cooking'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
-import { addSpring, isDryIslandTile } from './hydrology'
+import { addSpring, isDryIslandTile, isExposedGround } from './hydrology'
 import { createFounder } from './mapGenerator'
 import { leaveRemains } from './remains'
 import { applyLanguageCommand, revealFrench, type LanguageCommand } from './language'
@@ -178,8 +178,7 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
   if (command.power === 'move_object') {
     const object = world.objects?.find(item => item.id === command.targetId)
     const cell = cellAt(world, command.point)
-    const inPool = world.brinePools?.some(pool => pool.waterKg > 0 && cellAt(world, pool) === cell)
-    if (!isDryIslandTile(world.tiles[cell]) || isFlooded(world, cell) || inPool) {
+    if (!isExposedGround(world, cell)) {
       return { ok: false, message: 'Touchez un sol émergé pour y déposer l’objet.' }
     }
     if (!object) {

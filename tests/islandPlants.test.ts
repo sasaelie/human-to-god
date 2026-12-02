@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { initializeIslandPlants } from '../src/engine/islandPlants'
 import { generateWorld } from '../src/engine/mapGenerator'
-import { updateResources } from '../src/engine/systems/resourceSystem'
+import { canHarvestBerry, harvestBerry, updateResources } from '../src/engine/systems/resourceSystem'
 import type { Position, World } from '../src/types/simulation'
 
 function patchOn(world: World, island: string) {
@@ -51,4 +51,23 @@ test('des surfaces isolées par de l’eau ou sans terre fertile ne reçoivent a
   initializeIslandPlants(world, 'landscape')
   assert.equal(world.resources.length, 0)
   assert.equal(world.randomState, 47)
+})
+
+test('la rivière de la graine 42091 laisse chaque arbuste fondateur distinct et réellement récoltable dans les deux orientations', () => {
+  const horizontal = generateWorld(42091), vertical = generateWorld(42091, 'portrait')
+  assert.deepEqual(vertical.resources, horizontal.resources.map(plant => ({ ...plant, x: plant.y, y: plant.x })))
+  for (const world of [horizontal, vertical]) {
+    const occupied = new Set<number>()
+    for (const plant of world.resources) {
+      const cell = Math.floor(plant.y) * world.width + Math.floor(plant.x), tile = world.tiles[cell]
+      assert.equal(tile.freshwater, undefined)
+      assert.ok(tile.biome === 'grass' || tile.biome === 'forest')
+      assert.equal(occupied.has(cell), false)
+      occupied.add(cell)
+      assert.ok(canHarvestBerry(world, plant), plant.id)
+      const human = world.humans[0]
+      Object.assign(human, { x: plant.x, y: plant.y })
+      assert.equal(harvestBerry(world, human, plant.id), plant.kind)
+    }
+  }
 })

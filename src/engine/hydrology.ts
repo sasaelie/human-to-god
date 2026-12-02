@@ -1,5 +1,5 @@
 import { worldCaves } from './caves'
-import { isFlooded } from './disasterTerrain'
+import { cellAt, isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
 
@@ -10,6 +10,12 @@ const walkable = (tile: Tile) => tile.biome !== 'deep_water' && tile.freshwater 
 
 export function isDryIslandTile(tile: Tile | undefined): boolean {
   return tile !== undefined && tile.island !== null && !ocean(tile) && !tile.freshwater
+}
+
+/** Ground exposed to the air, including a coastal pool only after it dries out. */
+export function isExposedGround(world: World, cell: number): boolean {
+  return isDryIslandTile(world.tiles[cell]) && !isFlooded(world, cell) &&
+    !world.brinePools?.some(pool => pool.waterKg > 0 && cellAt(world, pool) === cell)
 }
 
 function variation(index: number, seed: number): number {

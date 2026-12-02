@@ -88,4 +88,8 @@ test('le stock au sol suit le déplacement des pièces libres et entières', () 
   whole.location = { kind: 'ground', x: 12.5, y: .5 }
   assert.equal(islandResources(world)[0].branches, 0)
   assert.equal(islandResources(world)[1].branches, 1)
+  world.brinePools = [{ id: 'brine-1', x: 12.5, y: .5, waterKg: 4, dissolvedSaltKg: .1, capacityKg: 6 }]
+  assert.equal(islandResources(world)[1].branches, 0)
+  world.brinePools[0].waterKg = 0
+  assert.equal(islandResources(world)[1].branches, 1)
 })
