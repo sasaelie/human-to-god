@@ -2,13 +2,15 @@ import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity,
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth } from './climate'
+import { cellAt, isFlooded } from './disasterTerrain'
 import { BONES_DECAY_START } from './constants'
 import { liftingCapacity } from './humanLife'
-import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource } from './forest'
+import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource, type ForestTree } from './forest'
 import { availableShrubFiber, harvestShrubFiber } from './systems/resourceSystem'
 import { SeededRandom } from './random'
 import { traversableFraction } from './terrainMovement'
 
+const islandIds = ['main', 'northwest', 'southeast'] as const
 export const MATERIAL_PART_LIMIT = 6
 export const MATERIAL_HAND_LIMIT = 2
 export const MAX_PART_MASS = 50
@@ -148,7 +150,7 @@ export function initializeMaterials(world: World): void {
     const island = world.tiles[Math.floor(tree.y) * world.width + Math.floor(tree.x)].island
     if (island) sample(island, 'branch', tree, tree.id)
   }
-  for (const island of ['main', 'northwest', 'southeast'] as const) {
+  for (const island of islandIds) {
     for (const kind of ['stone', 'branch', 'fiber'] as const) {
       for (const site of groups.get(`${island}:${kind}`)?.sites ?? []) {
         const mass = Math.round(materialProperties[kind].mass * (0.65 + 0.70 * random()) * 1000) / 1000
@@ -162,7 +164,51 @@ export function initializeMaterials(world: World): void {
   for (const human of world.humans) if (human.hide) equipNewHide(world, human, human.hide)
 }
 
-/** Windfall and plant growth are new biomass, separate from anything moved or dropped by a person. */
+// Underlying terrain is stable. Water, scars and seasonal climate are checked at the actual site.
+const fiberHabitats = new WeakMap<World['tiles'], Record<IslandId, number[]>>()
+function fiberCellsByIsland(world: World): Record<IslandId, number[]> {
+  const cached = fiberHabitats.get(world.tiles)
+  if (cached) return cached
+  const cells: Record<IslandId, number[]> = { main: [], northwest: [], southeast: [] }
+  for (let cell = 0; cell < world.tiles.length; cell++) {
+    const tile = world.tiles[cell]
+    if (tile.island && (tile.biome === 'grass' || tile.biome === 'forest')) cells[tile.island].push(cell)
+  }
+  fiberHabitats.set(world.tiles, cells)
+  return cells
+}
+
+const looseLimitPerIsland = 64
+type RenewingStock = { branch: Position[]; fiber: Position[] }
+function looseStocks(world: World): Record<IslandId, RenewingStock> {
+  const stocks: Record<IslandId, RenewingStock> = {
+    main: { branch: [], fiber: [] }, northwest: { branch: [], fiber: [] }, southeast: { branch: [], fiber: [] },
+  }
+  for (const { parts, location } of world.objects ?? []) {
+    if (location.kind !== 'ground' || parts.length !== 1) continue
+    const kind = parts[0].kind
+    if (kind !== 'branch' && kind !== 'fiber') continue
+    const island = world.tiles[cellAt(world, location)]?.island
+    if (island && stocks[island][kind].length < looseLimitPerIsland) stocks[island][kind].push(location)
+  }
+  return stocks
+}
+
+const nearbyStock = (stock: Position[], point: Position) =>
+  stock.some(other => (other.x - point.x) ** 2 + (other.y - point.y) ** 2 < 2.25)
+
+// A seeded starting point and evenly spaced trials cover different parts of the island without replacement.
+function trySites<T>(sites: readonly T[], draw: number, produce: (site: T) => boolean): void {
+  if (!sites.length) return
+  const trials = Math.min(24, sites.length)
+  const start = Math.floor(draw * sites.length)
+  for (let trial = 0; trial < trials; trial++) {
+    const index = (start + Math.floor(trial * sites.length / trials)) % sites.length
+    if (produce(sites[index])) return
+  }
+}
+
+/** Windfall and plant growth draw on local habitat once per island and seasonal pulse. */
 export function updateMaterialGrowth(world: World, seconds: number): void {
   if (!world.objects || !(seconds > 0) || !Number.isFinite(seconds)) return
   const seasonAt = (at: number) => Math.floor((at + 1e-8) / SEASON_SECONDS - 0.5)
@@ -173,32 +219,34 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
     const windfall = climate.windKph >= 25
     const growth = climate.season === 'spring' || climate.season === 'summer'
     if (!windfall && !growth) continue
-    const random = new SeededRandom(world.seed ^ Math.imul(season + 1, 0x10ee3a5b)).next
-    const stock = world.objects.filter(object => object.location.kind === 'ground' && object.parts.length === 1)
-    const canProduce = (kind: 'branch' | 'fiber', point: Position) => {
-      let total = 0
-      for (const object of stock) {
-        if (object.location.kind !== 'ground' || object.parts[0].kind !== kind) continue
-        if (++total >= 64 || (object.location.x - point.x) ** 2 + (object.location.y - point.y) ** 2 < 2.25) return false
-      }
-      return true
-    }
+    const stock = looseStocks(world)
+    const fiberCells = growth ? fiberCellsByIsland(world) : undefined
+    const trees: Record<IslandId, ForestTree[]> = { main: [], northwest: [], southeast: [] }
     if (windfall) {
-      const trees = forestTrees(world)
-      const tree = trees[Math.floor(random() * trees.length)]
-      if (tree && hasMatureCrown(world, tree) && canProduce('branch', tree)) {
-        const mass = materialProperties.branch.mass
-        depositMaterial(world, 'branch', tree, mass, tree.id, () => harvestTreeBranch(world, tree.id, mass))
+      for (const tree of forestTrees(world)) {
+        const island = world.tiles[cellAt(world, tree)]?.island
+        if (island) trees[island].push(tree)
       }
     }
-    if (growth) {
-      for (let trial = 0; trial < 24; trial++) {
-        const cell = Math.floor(random() * world.tiles.length), tile = world.tiles[cell]
-        if (!tile.island || tile.freshwater || (tile.biome !== 'grass' && tile.biome !== 'forest') ||
-            isBurned(world, cell) || !supportsFiberGrowth(world, cell, climate)) continue
-        const spot = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
-        if (canProduce('fiber', spot)) depositMaterial(world, 'fiber', spot, undefined, `terrain-${cell}`)
-        break
+    const random = new SeededRandom(world.seed ^ Math.imul(season + 1, 0x10ee3a5b)).next
+    for (const island of islandIds) {
+      // Always reserve both draws, even on a barren or saturated island.
+      const treeDraw = random(), fiberDraw = random()
+      const local = stock[island]
+      if (windfall && local.branch.length < looseLimitPerIsland) {
+        trySites(trees[island], treeDraw, tree => {
+          if (!hasMatureCrown(world, tree) || isFlooded(world, cellAt(world, tree)) || nearbyStock(local.branch, tree)) return false
+          const mass = materialProperties.branch.mass
+          return !!depositMaterial(world, 'branch', tree, mass, tree.id, () => harvestTreeBranch(world, tree.id, mass))
+        })
+      }
+      if (fiberCells && local.fiber.length < looseLimitPerIsland) {
+        trySites(fiberCells[island], fiberDraw, cell => {
+          if (isBurned(world, cell) || !supportsFiberGrowth(world, cell, climate)) return false
+          const spot = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
+          if (nearbyStock(local.fiber, spot)) return false
+          return !!depositMaterial(world, 'fiber', spot, undefined, `terrain-${cell}`)
+        })
       }
     }
   }

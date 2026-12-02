@@ -203,7 +203,14 @@ test('vent et pousse saisonnière produisent de nouveaux débris en quantité li
     const before = world.objects.length
     updateMaterialGrowth(world, 0.05)
     const additions = world.objects.slice(before)
-    assert.ok(additions.length <= 2)
+    const sources = new Set<string>()
+    for (const object of additions) {
+      assert.ok(object.location.kind === 'ground')
+      const cell = Math.floor(object.location.y) * world.width + Math.floor(object.location.x)
+      const key = `${world.tiles[cell].island}:${object.parts[0].kind}`
+      assert.ok(!sources.has(key), 'au plus une branche et une fibre par île et par saison')
+      sources.add(key)
+    }
     if (weather.windKph < 25) { calm = true; assert.ok(additions.every(object => object.parts[0].kind !== 'branch')) }
     if (weather.season === 'spring' || weather.season === 'summer') rainlessSpring ||= additions.some(object => object.parts[0].kind === 'fiber')
     else assert.ok(additions.every(object => object.parts[0].kind !== 'fiber'))

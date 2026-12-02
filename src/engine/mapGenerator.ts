@@ -1,4 +1,5 @@
 import { initializeChemistry } from './chemistry'
+import { initializeIslandPlants } from './islandPlants'
 import type {
   Animal,
   Human,
@@ -281,5 +282,6 @@ export function generateWorld(
   initializeNativePines(world)
   initializeMaterials(world)
   initializeChemistry(world)
+  initializeIslandPlants(world, layout)
   return world
 }
