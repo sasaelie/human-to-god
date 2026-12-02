@@ -71,6 +71,7 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
   for (const entity of view.nearby) {
     // A harmful ingestion changes willingness to eat or drink. Flight responds to an external threat.
     if (entity.kind !== 'predator' && entity.kind !== 'human') continue
+    if (!considerRememberedSites && entity.directPathBlocked) continue
     const knowledge = view.knowledge[entity.kind]
     assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
   }

@@ -283,6 +283,15 @@ test('un humain assoiffé boit près d’un buisson nocif connu mais interrompt 
   world.animals.push({ id: 'animal-99', kind: 'predator', species: 'wolf', x: human.x + 1, y: human.y })
   const escape = choose()
   assert.ok(escape.type === 'move' && escape.reason === 'avoid')
+  const wolf = world.animals[0]
+  wolf.x += 2
+  const channel = Math.floor(human.x) + 1
+  for (let y = 0; y < world.height; y++) {
+    world.tiles[y * world.width + channel] = { island: null, biome: 'deep_water', elevation: -1 }
+  }
+  const visibleWolf = perceive(world, human).nearby.find(entity => entity.id === wolf.id)
+  assert.ok(visibleWolf?.directPathBlocked)
+  assert.deepEqual(choose(), { type: 'interact', targetId: water.id })
 })
 
 test('la fatigue limite la marche et la chasse, et l’énergie revient pendant le repos', () => {
