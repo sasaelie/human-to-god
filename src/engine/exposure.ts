@@ -132,6 +132,7 @@ function radiantHeat(world: World, cell: number): number {
   if (!field || field.at !== world.elapsedSeconds || field.fires !== fires) {
     field = { at: world.elapsedSeconds, fires, heat: new Map() }
     for (const flame of fires) {
+      if (flame.fuel <= 0 || flame.intensity <= 0) continue
       const fx = flame.cell % world.width, fy = Math.floor(flame.cell / world.width)
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
@@ -146,6 +147,12 @@ function radiantHeat(world: World, cell: number): number {
     radiantFields.set(world, field)
   }
   return field.heat.get(cell) ?? 0
+}
+
+/** Radiant warmth shared by all bodies; flame contact is resolved separately. */
+export function flameWarmthAt(world: World, spot: Position & { id?: string }): number {
+  const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
+  return radiantHeat(world, cell) + 12 * torchHeatAt(world, spot)
 }
 
 export function isWadingAt(world: World, cell: number): boolean {
@@ -187,7 +194,7 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
   const clothing = human.hide ? 3.5 : 0
   const work = human.moveDirection && human.activity === 'acting' ? 2 : 0
-  const warmth = radiantHeat(world, cell) + 12 * torchHeatAt(world, human)
+  const warmth = flameWarmthAt(world, human)
   const exchange = air + sunlight + work + warmth + 5 * humidity * hotAir
     - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)
   // Within reach of a fueled hearth the cold load stops accumulating, even in a winter storm.

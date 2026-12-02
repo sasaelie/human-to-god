@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { formatIslandDate, readIslandClock } from '../src/components/worldDate'
+import { formatIslandDate, formatIslandDuration, readIslandClock } from '../src/components/worldDate'
 
 test('l’horloge du HUD avance dès le premier jour et change de jour et d’année à minuit', () => {
   const calendar = { version: 2, legacyUntil: 0 } as const
@@ -18,4 +18,13 @@ test('la date affichée pour une ancienne observation conserve son année après
   assert.deepEqual(readIslandClock(100, calendar), { years: 2, day: 1, hour: 0 })
   assert.deepEqual(readIslandClock(220, calendar), { years: 2, day: 2, hour: 0 })
   assert.notEqual(formatIslandDate(50, calendar), formatIslandDate(50, { version: 2, legacyUntil: 0 }))
+})
+
+test('le délai de reproduction se lit en années, jours et heures de l’île', () => {
+  assert.equal(formatIslandDuration(78_840), '1 an et 292 jours')
+  assert.equal(formatIslandDuration(87_720), '2 ans et 1 jour')
+  assert.equal(formatIslandDuration(365), '3 jours et 1 h')
+  assert.equal(formatIslandDuration(10), '2 h')
+  assert.equal(formatIslandDuration(4.95), 'moins d’une heure')
+  assert.equal(formatIslandDuration(0), '0 h')
 })

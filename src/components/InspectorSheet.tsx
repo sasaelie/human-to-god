@@ -20,7 +20,7 @@ import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
-import { formatIslandDate } from './worldDate'
+import { formatIslandDate, formatIslandDuration } from './worldDate'
 import { FamilyPanel } from './FamilyPanel'
 import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
@@ -537,9 +537,9 @@ function InspectorContent({
                   {human.cooperation.lastFollow && <p>Dernière personne suivie · {contacts[human.cooperation.lastFollow.leaderId] ?? human.cooperation.lastFollow.leaderId}, il y a {coordinate.format(Math.max(0, at - human.cooperation.lastFollow.at))} s simulées.</p>}
                 </section>}
                 <section className="natural-details"><h3>Reproduction</h3>
-                  <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou une grotte pleine peuvent interrompre la rencontre. Après la naissance, chacun attend {PHYSIOLOGY.reproductionCooldown} secondes simulées.</p>
+                  <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou une grotte pleine peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
-                  {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {Math.ceil(human.reproductionCooldown)} s</p>}
+                  {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
               </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <Journal logs={human.logs} />
           )}

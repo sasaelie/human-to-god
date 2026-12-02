@@ -10,7 +10,7 @@ import { availableBones } from '../engine/materials'
 import { animalHunger, predatorSeeksFood, predatorSeeksGame, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { mass } from './MaterialInspector'
 import { hasReachedAge } from '../engine/time'
-import { formatIslandDate } from './worldDate'
+import { formatIslandDate, formatIslandDuration } from './worldDate'
 import { formatIndividualAge } from './formatIndividualAge'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
@@ -60,7 +60,7 @@ function AnimalDetails({ animal, breeding, at, grazing, calendar }: Extract<Natu
         <div><dt>Âge</dt><dd>{formatIndividualAge(age)} · {adult ? 'Adulte' : 'Juvénile'}</dd></div>
         <div><dt>Date d’observation</dt><dd>{formatIslandDate(at, calendar)}</dd></div>
         <div><dt>Réserves de reproduction</dt><dd>{reserve} %</dd></div>
-        {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Délai restant</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
+        {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Délai restant</dt><dd>{formatIslandDuration(animal.reproductionCooldown ?? 0)}</dd></div>}
         {breeding.island && <div><dt>Population de l’espèce sur l’île</dt><dd>{breeding.population} / {breeding.capacity}</dd></div>}
       </dl>
       <p>La maturité arrive à {formatIndividualAge(breeding.minimumAge)}.

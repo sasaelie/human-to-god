@@ -134,3 +134,16 @@ test('la même journée réellement jouée à ×1 et ×50 conserve les actions e
   assert.deepEqual(fast.world.familyArchive, first.world.familyArchive)
   assert.ok(first.world.animals[0].logs?.some(line => line.includes('boire de l’eau douce')))
 })
+
+test('un même foyer réchauffe un animal transi et aggrave la chaleur d’un autre sans brûlure de contact', () => {
+  function after(temperature: number, lit: boolean) {
+    const deer = herbivore(), world = meadow(deer)
+    if (lit) world.fires = [{ cell: 5 * world.width + 8, fuel: 1, intensity: 1, hearth: true }]
+    advanceAnimalLife(world, 10, { ...mild, temperature })
+    assert.equal(deer.health ?? 100, 100)
+    return deer
+  }
+  assert.ok(after(-15, true).thermalLoad! > after(-15, false).thermalLoad!)
+  assert.ok(after(25, true).thermalLoad! > after(25, false).thermalLoad!)
+  assert.ok(after(25, true).thirst! > after(25, false).thirst!)
+})

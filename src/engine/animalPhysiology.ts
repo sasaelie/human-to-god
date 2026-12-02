@@ -2,7 +2,7 @@ import type { Animal, IslandId, Position, World } from '../types/simulation'
 import { applyInjury } from './bodyHealth'
 import { caveClimateTemperature, shelteredCave } from './caves'
 import { localAirTemperature, snowDepthAt, type WeatherConditions } from './climate'
-import { canopyCoverAt } from './exposure'
+import { canopyCoverAt, flameWarmthAt } from './exposure'
 import { nearbyDrinkSites } from './hydrology'
 import { SECONDS_PER_DAY } from './worldUnits'
 
@@ -34,6 +34,7 @@ export function animalThermalTarget(world: World, animal: Animal, climate: Weath
     const chill = (outside < 10 ? (climate.windKph ?? 0) * 0.1 : 0) + (climate.weather === 'rain' ? 3 : 0)
     operative += (sun - chill) * exposure - Math.min(4, snowDepthAt(world, cell) / 8)
   }
+  operative += flameWarmthAt(world, point)
   const p = profiles[animal.species]
   return limit(6 * (Math.max(0, operative - p.warm) - Math.max(0, p.cold - operative)), -100, 100)
 }
