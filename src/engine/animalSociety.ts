@@ -4,7 +4,9 @@ import { nextSerial } from './entityIds'
 import { individualLabel } from './family'
 import { animalSpecies, isPredatorSpecies } from '../types/simulation'
 import { takeForage } from './forage'
-import { applyInjury } from './bodyHealth'
+import { advanceAnimalBody, animalEnergy, animalThirst } from './animalPhysiology'
+import { climateOf, type WeatherConditions } from './climate'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 import { hasRoomForNewborn, settleCaveOccupant } from './caves'
 import { canSeeAcrossRelief } from './sight'
 import { fauna, habitatArea, inAnimalHabitat } from './fauna'
@@ -14,12 +16,12 @@ import { traversableFraction } from './terrainMovement'
 import { hasReachedAge, remainingSeconds } from './time'
 
 const lifeHistory = {
-  rabbit: { maturity: 0.5, lifespan: 6, cooldown: 55, habitatPerAnimal: 14, maxPopulation: 32, signalRange: 7 },
-  deer: { maturity: 1.5, lifespan: 16, cooldown: 90, habitatPerAnimal: 35, maxPopulation: 18, signalRange: 9 },
-  ibex: { maturity: 2, lifespan: 16, cooldown: 95, habitatPerAnimal: 12, maxPopulation: 14, signalRange: 9 },
-  beaver: { maturity: 2, lifespan: 14, cooldown: 85, habitatPerAnimal: 5, maxPopulation: 12, signalRange: 6 },
-  fox: { maturity: 1, lifespan: 9, cooldown: 85, habitatPerAnimal: 75, maxPopulation: 8, signalRange: 7 },
-  wolf: { maturity: 2, lifespan: 12, cooldown: 110, habitatPerAnimal: 90, maxPopulation: 8, signalRange: 11 },
+  rabbit: { maturity: 0.5, lifespan: 6, cooldownYears: 1.1, habitatPerAnimal: 14, maxPopulation: 32, signalRange: 7 },
+  deer: { maturity: 1.5, lifespan: 16, cooldownYears: 1.8, habitatPerAnimal: 35, maxPopulation: 18, signalRange: 9 },
+  ibex: { maturity: 2, lifespan: 16, cooldownYears: 1.9, habitatPerAnimal: 12, maxPopulation: 14, signalRange: 9 },
+  beaver: { maturity: 2, lifespan: 14, cooldownYears: 1.7, habitatPerAnimal: 5, maxPopulation: 12, signalRange: 6 },
+  fox: { maturity: 1, lifespan: 9, cooldownYears: 1.7, habitatPerAnimal: 75, maxPopulation: 8, signalRange: 7 },
+  wolf: { maturity: 2, lifespan: 12, cooldownYears: 2.2, habitatPerAnimal: 90, maxPopulation: 8, signalRange: 11 },
 } as const
 const breedingCost = 0.75
 const pairRange = 2.8
@@ -27,14 +29,12 @@ type Species = Animal['species']
 type Predator = Extract<Animal, { kind: 'predator' }>
 
 export const PREDATOR_FEEDING = {
-  initialHunger: 60, huntThreshold: 55, hungerPerSecond: 0.44, extraChaseHungerPerSecond: 0.12,
+  initialHunger: 60, huntThreshold: 55, hungerPerSecond: 52.8 / SECONDS_PER_DAY, extraChaseHungerPerSecond: 14.4 / SECONDS_PER_DAY,
   mealRelief: { rabbit: 35, deer: 75, ibex: 65, beaver: 45, human: 75 },
 } as const
 // Hunger points and seconds are simulation units. Grazing and a kill both debit a finite source.
 const grazingEnergy = 100
 const predatorReserveEnergy = 20
-const grazerHungerPerSecond = 0.5
-const starvationDamagePerSecond = 1.8
 const acuteHunger = 85
 
 export function animalHunger(animal: Animal): number {
@@ -46,6 +46,8 @@ export function predatorHunger(animal: Predator): number { return animalHunger(a
 export function feedAnimal(animal: Animal, energy: number): void {
   if (!Number.isFinite(energy) || energy <= 0) return
   const hunger = animalHunger(animal)
+  // Moist vegetation and flesh contribute dietary water only when the animal actually eats.
+  animal.thirst = Math.max(0, animalThirst(animal) - energy * (animal.kind === 'prey' ? 0.22 : 0.18))
   const used = Math.min(energy, hunger)
   animal.hunger = hunger - used
   const surplus = energy - used
@@ -101,26 +103,18 @@ export function closestVisible(
   return closest
 }
 
-export function advanceAnimalLife(world: World, seconds: number): void {
+export function advanceAnimalLife(world: World, seconds: number, weather: WeatherConditions = climateOf(world)): void {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   let living = 0
   for (const animal of world.animals) {
     const age = animal.age ?? maturityAge(animal.species)
     const lifespan = lifeHistory[animal.species].lifespan
     const toOldAge = Math.max(0, (lifespan - age) / PHYSIOLOGY.yearsPerSecond)
-    const hunger = animalHunger(animal)
-    const rate = animal.kind === 'predator' ? PREDATOR_FEEDING.hungerPerSecond : grazerHungerPerSecond
-    const toEmpty = (100 - hunger) / rate
-    const toStarvationDeath = toEmpty + (animal.health ?? 100) / starvationDamagePerSecond
-    const lived = Math.min(seconds, toOldAge, toStarvationDeath)
+    const { lived, cause } = advanceAnimalBody(world, animal, animalHunger(animal), Math.min(seconds, toOldAge), weather)
     animal.age = age + lived * PHYSIOLOGY.yearsPerSecond
-    animal.hunger = Math.min(100, hunger + rate * lived)
-    const starvationDeath = toStarvationDeath <= lived
-    if (starvationDeath) applyInjury(animal, animal.health ?? 100)
-    else if (lived > toEmpty) applyInjury(animal, (lived - toEmpty) * starvationDamagePerSecond)
-    if (starvationDeath || hasReachedAge(animal.age, lifespan)) {
+    if (cause || hasReachedAge(animal.age, lifespan)) {
       animal.health = 0
-      leaveRemains(world, animal, starvationDeath ? 'de faim' : 'de vieillesse', world.elapsedSeconds + lived)
+      leaveRemains(world, animal, cause ?? 'de vieillesse', world.elapsedSeconds + lived)
       continue
     }
     if (animal.reproductionCooldown) animal.reproductionCooldown = remainingSeconds(animal.reproductionCooldown, seconds)
@@ -199,7 +193,8 @@ function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | '
   if (!hasReachedAge(animal.age ?? maturity, maturity)) return 'young'
   if (animal.reproductionCooldown) return 'recovering'
   if ((animal.breedingReserve ?? 1) < breedingCost) return 'reserve'
-  if (animalHunger(animal) >= acuteHunger || (animal.health ?? 100) <= 35 || (animal.smokeLoad ?? 0) > 0.14) return 'condition'
+  if (animalHunger(animal) >= acuteHunger || (animal.health ?? 100) <= 35 || animalThirst(animal) >= 85 || animalEnergy(animal) <= 15 ||
+      Math.abs(animal.thermalLoad ?? 0) >= 55 || (animal.smokeLoad ?? 0) > 0.14) return 'condition'
   if (animal.signal) return 'signal'
 }
 
@@ -246,7 +241,7 @@ const barrierText = {
   young: 'est encore trop jeune.',
   recovering: 'doit attendre la fin de son délai de reproduction.',
   reserve: 'doit reconstituer ses réserves.',
-  condition: 'a trop faim ou est trop affaibli pour se reproduire.',
+  condition: 'est trop affaibli pour se reproduire dans son état actuel.',
   signal: 'répond à un signal d’alarme ou de chasse.',
 }
 
@@ -335,7 +330,7 @@ function giveBirth(world: World, first: Animal, second: Animal, site: Position, 
   world.nextAnimalId = serial + 1
   for (const parent of [first, second]) {
     parent.breedingReserve = (parent.breedingReserve ?? 1) - breedingCost
-    parent.reproductionCooldown = lifeHistory[parent.species].cooldown
+    parent.reproductionCooldown = lifeHistory[parent.species].cooldownYears * SECONDS_PER_YEAR
     logAnimal(parent, `Son petit ${individualLabel(child)} est né.`)
   }
   const parentsText = `${individualLabel(first)} et ${individualLabel(second)}`

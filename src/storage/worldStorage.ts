@@ -3,7 +3,8 @@ import { initializeHydrology } from '../engine/hydrology'
 import { ensureWaterKnowledge } from '../engine/brain/waterKnowledge'
 import { HYDRATION, TICK_SECONDS } from '../engine/constants'
 import type { SimulationClock, Tile, World } from '../types/simulation'
-import { simulationSpeeds } from '../types/simulation'
+import { isAnimalSpecies, simulationSpeeds } from '../types/simulation'
+import { LEGACY_SECONDS_PER_YEAR, SECONDS_PER_YEAR } from '../engine/worldUnits'
 import { isValidWorld } from './validateWorld'
 
 export interface WorldSnapshot {
@@ -126,6 +127,27 @@ function restoreRecordedRevelations(world: World): void {
   }
 }
 
+function restoreV1BirthIntervals(world: World): void {
+  // A v1 founder had up to 11 engine seconds of initial dispersion. After a birth this timer represented biological time.
+  const knownAnimalParents = new Set<string>()
+  for (const animal of world.animals) for (const id of animal.parentIds ?? []) knownAnimalParents.add(id)
+  for (const record of world.familyArchive ?? []) {
+    if (isAnimalSpecies(record.species)) for (const id of record.parentIds ?? []) knownAnimalParents.add(id)
+  }
+  const inNewSeconds = (remaining: number): number => {
+    const converted = remaining * (SECONDS_PER_YEAR / LEGACY_SECONDS_PER_YEAR)
+    if (!Number.isFinite(converted)) throw new UnreadableSaveError('Le délai de reproduction enregistré est invalide.')
+    return converted
+  }
+  for (const human of world.humans) {
+    if (human.reproductionCooldown > 0) human.reproductionCooldown = inNewSeconds(human.reproductionCooldown)
+  }
+  for (const animal of world.animals) {
+    const remaining = animal.reproductionCooldown ?? 0
+    if (remaining > 0 && (remaining > 11 || knownAnimalParents.has(animal.id))) animal.reproductionCooldown = inNewSeconds(remaining)
+  }
+}
+
 function restore(state: unknown, terrain: unknown): StoredWorld {
   if (!record(state) || !record(terrain)) throw new UnreadableSaveError()
   if (state.version !== 1 && state.version !== 2) throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
@@ -142,6 +164,7 @@ function restore(state: unknown, terrain: unknown): StoredWorld {
     ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
   }
   if (!isValidWorld(world)) throw new UnreadableSaveError()
+  if (state.version === 1) restoreV1BirthIntervals(world)
   restoreRecordedRevelations(world)
   const restored: StoredWorld = { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
   if (Object.hasOwn(state, 'remainingReplayMs') || Object.hasOwn(state, 'awaitingReplayChoice')) {

@@ -237,7 +237,7 @@ function waveBins(world: World, front: number[], cols: number): Map<number, numb
 }
 
 /** Prefer a visible drinking site on the near bank. If only a far site is visible, report its blocked approach. */
-export function nearbyDrinkSites(world: World, position: Position, radius: number): DrinkSite[] {
+export function nearbyDrinkSites(world: World, position: Position, radius: number, canApproach: (tile: Tile) => boolean = walkable): DrinkSite[] {
   if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
       position.x < 0 || position.x >= world.width || position.y < 0 || position.y >= world.height) return []
   const index = indexFor(world)
@@ -259,7 +259,7 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
       const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
       destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
     }
-    if (traversableFraction(world, position, destination, walkable) === 1) {
+    if (traversableFraction(world, position, destination, canApproach) === 1) {
       sites[site.kind] = { site, squared }
     } else if (!prior || (prior.site.directPathBlocked && squared <= prior.squared)) {
       sites[site.kind] = { site: { ...site, directPathBlocked: true }, squared }

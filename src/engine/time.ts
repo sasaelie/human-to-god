@@ -1,10 +1,9 @@
 import type { World } from '../types/simulation'
 import { TICK_SECONDS } from './constants'
-import { DAYS_PER_YEAR, SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
+import { DAYS_PER_YEAR, LEGACY_SECONDS_PER_YEAR, SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 
 export const YEARS_BEFORE_PRESENT_AT_START = 2_500_000
 export const SIMULATED_SECONDS_PER_YEAR = SECONDS_PER_YEAR
-const legacySecondsPerYear = 50
 
 const years = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 
@@ -21,7 +20,7 @@ export function calendarSeconds(elapsedSeconds: number): number {
 function calendarTime(at: number, calendar?: World['calendar']): number {
   const elapsed = calendarSeconds(at)
   const legacy = Math.min(elapsed, calendarSeconds(calendar?.legacyUntil ?? 0))
-  return legacy * (SECONDS_PER_YEAR / legacySecondsPerYear) + (elapsed - legacy)
+  return legacy * (SECONDS_PER_YEAR / LEGACY_SECONDS_PER_YEAR) + (elapsed - legacy)
 }
 
 export function worldYearsAt(world: Pick<World, 'elapsedSeconds' | 'calendar'>, at = world.elapsedSeconds): number {
@@ -31,8 +30,8 @@ export function worldYearsAt(world: Pick<World, 'elapsedSeconds' | 'calendar'>, 
 /** Translate a calendar event (such as the start of spring) back to the engine clock. */
 export function elapsedAtWorldYear(world: Pick<World, 'calendar'>, year: number): number {
   const legacy = calendarSeconds(world.calendar?.legacyUntil ?? 0)
-  const yearsBeforeChange = legacy / legacySecondsPerYear
-  if (year <= yearsBeforeChange) return Math.max(0, year) * legacySecondsPerYear
+  const yearsBeforeChange = legacy / LEGACY_SECONDS_PER_YEAR
+  if (year <= yearsBeforeChange) return Math.max(0, year) * LEGACY_SECONDS_PER_YEAR
   return legacy + (year - yearsBeforeChange) * SECONDS_PER_YEAR
 }
 

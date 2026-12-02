@@ -1,12 +1,14 @@
 import { useId, useState } from 'react'
 import { CalendarDays, ChartNoAxesCombined, Dna, GitBranch, Hourglass, Library, PawPrint, Rabbit, Sprout, UsersRound } from 'lucide-react'
 import type { IslandResourceStats, WorldStats } from '../types/simulation'
+import type { IslandClock } from './worldDate'
 import { practicalKinds } from '../engine/teaching'
 import { formatAgeYears, formatWorldYear } from '../engine/time'
 import { CloseObservation, describeTopic, knowledgeTopics, ObservationDialog, topicKeys, TraitProfile, waterTopics } from './InspectorSheet'
 
 interface StatsProps {
   stats: WorldStats
+  clock: IslandClock
   onClose(): void
 }
 
@@ -44,7 +46,7 @@ function IslandResources({ rows }: { rows: IslandResourceStats[] }) {
   )
 }
 
-export function IslandStatsModal({ stats, onClose }: StatsProps) {
+export function IslandStatsModal({ stats, clock, onClose }: StatsProps) {
   const title = useId()
   const ecology = [
     { name: 'Proies', count: stats.prey, icon: Rabbit },
@@ -71,6 +73,7 @@ export function IslandStatsModal({ stats, onClose }: StatsProps) {
           <div><dt><GitBranch size={16} aria-hidden="true" />Génération maximale</dt><dd>{stats.maxGeneration}</dd></div>
         </dl>
         <dl className="obs-world-calendar">
+          <div><dt><CalendarDays size={16} aria-hidden="true" />Jour de l’année</dt><dd>{clock.day} sur 365 · {clock.hour} h</dd></div>
           <div><dt><Hourglass size={16} aria-hidden="true" />Âge du monde</dt><dd>{formatAgeYears(stats.ageYears)}</dd></div>
           <div><dt><CalendarDays size={16} aria-hidden="true" />Année atteinte</dt><dd>{formatWorldYear(stats.ageYears)}</dd></div>
         </dl>

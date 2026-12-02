@@ -12,6 +12,12 @@
   white-space: nowrap;
 }
 .god-world-date__age { color: #b7c8c0; }
+@media (min-width: 1101px) and (max-width: 1439px) {
+  .god-world-date__era { display: none; }
+}
+@media (max-width: 359px) {
+  .god-world-date { font-size: .64rem; }
+}
 .obs-world-calendar { margin: 0 0 14px; color: #c4d2cb; font-size: .79rem; }
 .obs-world-calendar > div, .obs-world-calendar dt { display: flex; align-items: center; gap: 7px; }
 .obs-world-calendar > div { justify-content: space-between; padding-block: 4px; }

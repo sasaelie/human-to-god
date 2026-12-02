@@ -4,6 +4,8 @@ import type { AgentDecision } from '../src/engine/brain/AgentBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { prepareNeuralPrediction } from '../src/engine/brain/neuralMemory'
 import type { WeatherConditions } from '../src/engine/climate'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
+import { worldCaves } from '../src/engine/caves'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { learnFromExposure, perceive, senseContext } from '../src/engine/systems/interactionSystem'
@@ -25,7 +27,7 @@ function clearing() {
   world.plantedTrees = []
   world.forestRecruits = [{ id: 'tree-young-1', species: 'oak', x: 4.5, y: 4.5, bornAt: 0,
     parentIds: ['tree-1', 'tree-2'], generation: 2 }]
-  world.elapsedSeconds = 120
+  world.elapsedSeconds = 2 * SECONDS_PER_YEAR
   world.humans.length = 1
   const human = world.humans[0]
   Object.assign(human, { x: 11.5, y: 4.5, activity: 'idle', energy: 90, hunger: 10, thirst: 10 })
@@ -97,7 +99,11 @@ test('sans déplacement ni savoir imposés, les habitants de plusieurs cartes m�
   let worldsRevisiting = 0
   for (const seed of [7, 11, 42]) {
     const world = generateWorld(seed)
+    world.elapsedSeconds = SECONDS_PER_YEAR * 0.875
     world.humans.length = 1
+    const cave = worldCaves(world).find(site => site.id === 'main')
+    assert.ok(cave)
+    Object.assign(world.humans[0], { x: cave.x, y: cave.y, thermalLoad: -60 })
     world.resources = []
     world.animals = []
     let arrived = false, felt = false
@@ -118,8 +124,8 @@ test('sans déplacement ni savoir imposés, les habitants de plusieurs cartes m�
         return choice
       },
     })
-    // Four complete game years give early relief sites another winter and summer in which to matter.
-    engine.advance(200)
+    // Start in midwinter and let the resident encounter the local conditions without a lesson.
+    engine.advance(2 * SECONDS_PER_DAY)
     assert.ok(felt)
     if (arrived) worldsRevisiting++
   }

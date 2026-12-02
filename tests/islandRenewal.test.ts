@@ -65,6 +65,24 @@ test('entasser les branches et les fibres sur la grande île ne change ni les so
   }
 })
 
+test('la première pousse saisonnière après migration respecte la phase déjà entamée', () => {
+  const world = threeIslands()
+  const legacyUntil = 53.125 // Year 1.0625, halfway to the midspring pulse.
+  world.calendar = { version: 2, legacyUntil }
+  world.elapsedSeconds = legacyUntil
+  world.weatherControl = 'wet'
+  const remaining = SEASON_SECONDS / 4
+  updateMaterialGrowth(world, remaining - 0.05)
+  assert.equal(world.objects!.length, 0)
+  world.elapsedSeconds += remaining - 0.05
+  updateMaterialGrowth(world, 0.05)
+  assert.ok(world.objects!.some(object => object.parts[0].kind === 'fiber'))
+  world.elapsedSeconds += 0.05
+  const restored = structuredClone(world)
+  updateMaterialGrowth(restored, 0.05)
+  assert.deepEqual(restored.objects, world.objects)
+})
+
 test('ramasser puis recharger après la saison ne recrée pas une pièce avant le prochain passage', () => {
   const world = threeIslands()
   const at = warmWindyPulse(world)

@@ -1,6 +1,6 @@
 import type { Biome, ForestRecruit, IslandId, Position, TreeHarvest, TreeSize, TreeSpecies, World, WorldEventSink } from '../types/simulation'
 import { nextSerial } from './entityIds'
-import { SEASON_SECONDS } from './climate'
+import { elapsedAtWorldYear, worldYearsAt } from './time'
 import { isBurned } from './burnScars'
 import { recordIslandEvent } from './islandJournal'
 import { SeededRandom } from './random'
@@ -21,8 +21,7 @@ export interface ForestTree extends Shape {
 }
 export type LandscapeMark = ForestTree | (Shape & { model: 'grass' | 'boulders' | 'ridge' })
 
-const year = 4 * SEASON_SECONDS
-const maturity = 2 * year
+const maturityYears = 2
 const rootSpacing = 1.8
 export const MAX_TREE_BRANCH_KG = 12
 const pollenRange = 12
@@ -122,15 +121,17 @@ function forestView(world: World): ForestView {
   view.revision++
   const marks = [...view.original]
   let nextGrowth = Infinity
-  function grownShape(species: TreeSpecies, ageSeconds: number, legacySeedling: boolean, stoppedAt?: number) {
+  function grownShape(species: TreeSpecies, birthYear: number, legacySeedling: boolean, stoppedAt?: number) {
     const shape = stature[species]
-    const age = Math.max(0, ageSeconds / year)
+    const age = Math.max(0, worldYearsAt(world, stoppedAt ?? world.elapsedSeconds) - birthYear) + 1e-10
     const giant = shape.yearsToGiant
     // Rebuild atlas geometry only when a growth threshold is crossed, including the second-year crown.
-    const milestones = [1, 2, giant / 3, 2 * giant / 3, giant]
-    const next = milestones.find(boundary => boundary * year > ageSeconds + 1e-8)
-    if (next !== undefined && stoppedAt === undefined) nextGrowth = Math.min(nextGrowth, world.elapsedSeconds + next * year - ageSeconds)
-    const size: TreeSize = ageSeconds + 1e-8 < maturity ? 'sapling' : ageSeconds + 1e-8 < giant * year ? 'adult' : 'giant'
+    const milestones = [1, maturityYears, giant / 3, 2 * giant / 3, giant]
+    const next = milestones.find(boundary => boundary > age)
+    if (next !== undefined && stoppedAt === undefined) {
+      nextGrowth = Math.min(nextGrowth, elapsedAtWorldYear(world, birthYear + next))
+    }
+    const size: TreeSize = age < maturityYears ? 'sapling' : age < giant ? 'adult' : 'giant'
     if (size === 'sapling') {
       const height = age < 1 ? 1.8 : 2.4
       return { size, width: height, height }
@@ -143,18 +144,22 @@ function forestView(world: World): ForestView {
   }
   for (const [index, pine] of (world.nativePines ?? []).entries()) {
     // Founders arrive already adult. The midpoint of a game age band is a seed-independent convention.
-    const ageAtStart = (index % 2 === 0 ? 6 : 12) * year
+    const ageAtStart = index % 2 === 0 ? 6 : 12
     marks.push({ ...pine, id: `tree-native-pine-${index + 1}`, species: 'pine', model: 'pine', origin: 'wild',
       generation: 1, parentIds: null, bornAt: null, maturesAt: 0,
-      ...grownShape('pine', ageAtStart + (pine.stoppedAt ?? world.elapsedSeconds), false, pine.stoppedAt) })
+      ...grownShape('pine', -ageAtStart, false, pine.stoppedAt) })
   }
-  for (const tree of recruits ?? []) marks.push({ ...tree, model: tree.species, origin: 'seed',
-    maturesAt: tree.bornAt + maturity, ...grownShape(tree.species, (tree.stoppedAt ?? world.elapsedSeconds) - tree.bornAt, true, tree.stoppedAt) })
+  for (const tree of recruits ?? []) {
+    const birthYear = worldYearsAt(world, tree.bornAt)
+    marks.push({ ...tree, model: tree.species, origin: 'seed', maturesAt: elapsedAtWorldYear(world, birthYear + maturityYears),
+      ...grownShape(tree.species, birthYear, true, tree.stoppedAt) })
+  }
   for (const tree of planted ?? []) {
-    const initialYears = tree.size === 'sapling' ? 0 : tree.size === 'adult' ? 2 : stature[tree.species].yearsToGiant
+    const initialYears = tree.size === 'sapling' ? 0 : tree.size === 'adult' ? maturityYears : stature[tree.species].yearsToGiant
+    const plantingYear = worldYearsAt(world, tree.plantedAt)
     marks.push({ ...tree, model: tree.species, origin: 'divine', generation: 1, parentIds: null, bornAt: tree.plantedAt,
-      maturesAt: tree.plantedAt + (tree.size === 'sapling' ? maturity : 0),
-      ...grownShape(tree.species, initialYears * year + (tree.stoppedAt ?? world.elapsedSeconds) - tree.plantedAt, false, tree.stoppedAt) })
+      maturesAt: tree.size === 'sapling' ? elapsedAtWorldYear(world, plantingYear + maturityYears) : tree.plantedAt,
+      ...grownShape(tree.species, plantingYear - initialYears, false, tree.stoppedAt) })
   }
   if (count || planted?.length || world.nativePines?.length) marks.sort((a, b) => a.y - b.y)
   view.nextGrowth = nextGrowth
@@ -266,7 +271,8 @@ function availableBranchKg(world: World, tree: ForestTree): number {
   const harvest = harvestRecord(world, tree.id)
   if (!harvest || !capacity) return capacity
   const habitat = tree.species === 'alder' && nearInlandWater(world, tree) ? 1.5 : 1
-  const recovered = stature[tree.species].recoveryKg * habitat * Math.max(0, world.elapsedSeconds - harvest.at) / year
+  const growingYears = Math.max(0, worldYearsAt(world) - worldYearsAt(world, harvest.at))
+  const recovered = stature[tree.species].recoveryKg * habitat * growingYears
   return Math.max(0, capacity - Math.max(0, harvest.removedKg - recovered))
 }
 
@@ -506,10 +512,10 @@ function freezeLegacySnags(world: World): void {
 export function updateForest(world: World, dt: number, emit?: WorldEventSink): void {
   if (!(dt > 0) || !Number.isFinite(dt)) return
   freezeLegacySnags(world)
-  const offset = SEASON_SECONDS / 2
-  const cycleAt = (time: number) => Math.floor((time - offset + 1e-8) / year)
+  const midspring = 1 / 8
+  const cycleAt = (time: number) => Math.floor(worldYearsAt(world, time) - midspring)
   const last = cycleAt(world.elapsedSeconds + dt)
   for (let cycle = cycleAt(world.elapsedSeconds) + 1; cycle <= last; cycle++) {
-    spring(world, cycle, cycle * year + offset, emit)
+    spring(world, cycle, elapsedAtWorldYear(world, cycle + midspring), emit)
   }
 }

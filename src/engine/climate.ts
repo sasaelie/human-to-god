@@ -1,7 +1,8 @@
 import type { WaveGroundCell, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { isFlooded, terrainElevationAt } from './disasterTerrain'
-import { calendarSeconds, SIMULATED_SECONDS_PER_YEAR } from './time'
+import { calendarSeconds, worldYearsAt } from './time'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 
 export interface Climate {
   season: 'spring' | 'summer' | 'autumn' | 'winter'
@@ -28,10 +29,9 @@ export const MAX_SNOW_CM = 120
 export const WAVE_GROUND_INTERVAL = 0.5
 const elevationCooling = [0, 2, 4.5] as const
 
-// An island year is one year of human ageing: currently 50 simulated seconds.
-export const SEASON_SECONDS = SIMULATED_SECONDS_PER_YEAR / 4
+export const SEASON_SECONDS = SECONDS_PER_YEAR / 4
 const seasons = ['spring', 'summer', 'autumn', 'winter'] as const
-const frontSeconds = SEASON_SECONDS / 2
+const frontSeconds = 3 * SECONDS_PER_DAY
 
 // Sample a weather front by date without consuming or saving any simulation randomness.
 function frontSample(seed: number, front: number): number {
@@ -41,16 +41,24 @@ function frontSample(seed: number, front: number): number {
   return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296
 }
 
-export function seasonAt(elapsedSeconds: number): Climate['season'] {
-  return seasons[Math.floor(calendarSeconds(elapsedSeconds) / SEASON_SECONDS) % seasons.length]
+export function seasonAt(elapsedSeconds: number, calendar?: World['calendar']): Climate['season'] {
+  const years = worldYearsAt({ elapsedSeconds, calendar })
+  return seasons[Math.floor(years * seasons.length) % seasons.length]
 }
 
-export function climateAt(seed: number, elapsedSeconds: number): IslandClimate {
-  // Fronts use continuous physical time; only the named season is a calendar boundary.
-  const time = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0
-  const phase = (time % SIMULATED_SECONDS_PER_YEAR) / SIMULATED_SECONDS_PER_YEAR
-  const season = seasonAt(time)
-  const frontTime = time / frontSeconds
+/** Keep the weather at a legacy save's date. New fronts take several days to pass. */
+export function weatherFrontAt(elapsedSeconds: number, calendar?: World['calendar']): number {
+  const time = calendarSeconds(elapsedSeconds)
+  const legacyEnd = Math.min(time, calendar?.legacyUntil ?? 0)
+  const priorFronts = legacyEnd > 0 ? 8 * worldYearsAt({ elapsedSeconds: legacyEnd, calendar }) : 0
+  return priorFronts + (time - legacyEnd) / frontSeconds
+}
+
+export function climateAt(seed: number, elapsedSeconds: number, calendar?: World['calendar']): IslandClimate {
+  const years = worldYearsAt({ elapsedSeconds, calendar })
+  const phase = years % 1
+  const season = seasons[Math.floor(years * seasons.length) % seasons.length]
+  const frontTime = weatherFrontAt(elapsedSeconds, calendar)
   const front = Math.floor(frontTime)
   const fraction = frontTime - front
   const blend = fraction * fraction * (3 - 2 * fraction)
@@ -73,8 +81,8 @@ export function climateAt(seed: number, elapsedSeconds: number): IslandClimate {
 }
 
 /** Divine control changes precipitation. The seasonal temperature still governs its phase. */
-export function climateOf(world: Pick<World, 'seed' | 'elapsedSeconds' | 'weatherControl'>, at = world.elapsedSeconds): IslandClimate {
-  const climate = climateAt(world.seed, at)
+export function climateOf(world: Pick<World, 'seed' | 'elapsedSeconds' | 'weatherControl' | 'calendar'>, at = world.elapsedSeconds): IslandClimate {
+  const climate = climateAt(world.seed, at, world.calendar)
   if (world.weatherControl === 'dry') climate.weather = 'clear'
   if (world.weatherControl === 'wet') {
     climate.weather = climate.temperature <= SNOW_THRESHOLD_C ? 'snow' : 'rain'

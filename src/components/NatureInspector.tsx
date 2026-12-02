@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { Bone, Leaf, PawPrint } from 'lucide-react'
-import type { Animal, FamilyRecord, Remains, Resource } from '../types/simulation'
+import type { Animal, FamilyRecord, Remains, Resource, World } from '../types/simulation'
 import { treeSizeNames, type TreeDetails } from '../engine/forest'
 import { fauna } from '../engine/fauna'
 import { plantStage, SHRUB_STRESS_SECONDS } from '../engine/systems/resourceSystem'
@@ -9,7 +9,8 @@ import { decayStage } from '../engine/remains'
 import { availableBones } from '../engine/materials'
 import { animalHunger, predatorSeeksFood, predatorSeeksGame, type AnimalBreedingDetails } from '../engine/animalSociety'
 import { mass } from './MaterialInspector'
-import { formatWorldYear, hasReachedAge, worldAgeYears } from '../engine/time'
+import { hasReachedAge } from '../engine/time'
+import { formatIslandDate } from './worldDate'
 import { formatIndividualAge } from './formatIndividualAge'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
@@ -23,15 +24,22 @@ const stages = { fresh: 'Dépouille fraîche', decaying: 'En décomposition', bo
 const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 const foragePercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 })
 
-function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject, { kind: 'animal' }>) {
+function AnimalDetails({ animal, breeding, at, grazing, calendar }: Extract<NatureSubject, { kind: 'animal' }> & { calendar?: World['calendar'] }) {
   const age = animal.age ?? breeding.minimumAge
   const adult = hasReachedAge(age, breeding.minimumAge)
   const reserve = Math.floor((animal.breedingReserve ?? 1) * 100)
+  const strain = Math.round(animal.thermalLoad ?? 0)
+  const thermalDescription = strain < 0 ? `Refroidissement (−${-strain})` : strain > 0 ? `Surchauffe (+${strain})` : 'Confort (0)'
+  const activities = { drinking: 'Boit', resting: 'Se repose', sheltering: 'S’abrite' } as const
   return <>
     <section className="natural-details"><h3>Habitat et alimentation</h3>
       <dl><div><dt>Habitat</dt><dd>{fauna[animal.species].habitat}</dd></div>
         <div><dt>Santé</dt><dd>{number.format(animal.health ?? 100)} / 100</dd></div>
         <div><dt>Faim</dt><dd>{number.format(animalHunger(animal))} / 100</dd></div>
+        <div><dt>Soif</dt><dd>{number.format(animal.thirst ?? 20)} / 100</dd></div>
+        <div><dt>Énergie</dt><dd>{number.format(animal.energy ?? 90)} / 100</dd></div>
+        <div><dt>Stress thermique</dt><dd>{thermalDescription}</dd></div>
+        {animal.bodyActivity && <div><dt>Activité observée</dt><dd>{activities[animal.bodyActivity]}</dd></div>}
         {grazing && <>
           <div><dt>Fourrage sur cette case</dt><dd>{grazing.available > 0 && grazing.available < .0005 ? '< 0,1 %' : foragePercent.format(grazing.available)}</dd></div>
           <div><dt>Pâturage ici</dt><dd>{!grazing.habitat ? 'Hors de son habitat' : grazing.available === 0 ? 'Fourrage épuisé ou absent' :
@@ -50,7 +58,7 @@ function AnimalDetails({ animal, breeding, at, grazing }: Extract<NatureSubject,
       </> : <p>Les conditions sont réunies pour une naissance{breeding.partner ? ` avec ${breeding.partner}` : ''}.</p>}
       <dl>
         <div><dt>Âge</dt><dd>{formatIndividualAge(age)} · {adult ? 'Adulte' : 'Juvénile'}</dd></div>
-        <div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
+        <div><dt>Date d’observation</dt><dd>{formatIslandDate(at, calendar)}</dd></div>
         <div><dt>Réserves de reproduction</dt><dd>{reserve} %</dd></div>
         {(animal.reproductionCooldown ?? 0) > 0 && <div><dt>Délai restant</dt><dd>{Math.ceil(animal.reproductionCooldown ?? 0)} s</dd></div>}
         {breeding.island && <div><dt>Population de l’espèce sur l’île</dt><dd>{breeding.population} / {breeding.capacity}</dd></div>}
@@ -97,8 +105,8 @@ function ShrubDetails({ plant, at, fiberKg }: Extract<NatureSubject, { kind: 'sh
   </>
 }
 
-export function NatureInspector({ subject, family, onClose, onInspect }: {
-  subject: NatureSubject; family: FamilyDetails; onClose(): void; onInspect(id: string): void
+export function NatureInspector({ subject, calendar, family, onClose, onInspect }: {
+  subject: NatureSubject; calendar?: World['calendar']; family: FamilyDetails; onClose(): void; onInspect(id: string): void
 }) {
   const title = useId()
   let name: string, generation: number | undefined, eyebrow: string
@@ -110,7 +118,7 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
       generation = subject.animal.generation ?? 1
       eyebrow = 'Faune de l’archipel'
       Icon = PawPrint
-      details = <AnimalDetails {...subject} />
+      details = <AnimalDetails {...subject} calendar={calendar} />
       break
     case 'shrub':
       name = individualLabel(subject.plant)
@@ -130,7 +138,7 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
           <div><dt>Largeur de la couronne</dt><dd>{number.format(tree.crownWidth)} cases</dd></div>
           <div><dt>Branches disponibles</dt><dd>{mass(tree.branchMass)}</dd></div>
           <div><dt>Origine</dt><dd>{{ wild: 'Arbre sauvage fondateur', seed: 'Semis naturel', divine: 'Plantation divine' }[tree.origin]}</dd></div>
-          {tree.appearedAt !== null && <div><dt>Apparition</dt><dd>{formatWorldYear(worldAgeYears(tree.appearedAt))}</dd></div>}
+          {tree.appearedAt !== null && <div><dt>Apparition</dt><dd>{formatIslandDate(tree.appearedAt, calendar)}</dd></div>}
         </dl>
         <p>Au printemps, deux arbres adultes de la même espèce peuvent échanger du pollen et donner naissance à une pousse.</p>
         {tree.logs.length > 0 && <ol className="obs-journal">{tree.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
@@ -149,7 +157,7 @@ export function NatureInspector({ subject, family, onClose, onInspect }: {
             <dl>
               <div><dt>Cause du décès</dt><dd>A succombé {subject.record.death.cause}.</dd></div>
               {subject.record.death.age !== undefined && <div><dt>Âge au décès</dt><dd>{formatIndividualAge(subject.record.death.age)}</dd></div>}
-              <div><dt>Date du décès</dt><dd>{formatWorldYear(worldAgeYears(subject.record.death.at))}</dd></div>
+              <div><dt>Date du décès</dt><dd>{formatIslandDate(subject.record.death.at, calendar)}</dd></div>
             </dl>
             <ol className="obs-journal">{subject.record.death.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>
           </> : <p>Cette ancienne archive ne précise pas la cause du décès.</p>}

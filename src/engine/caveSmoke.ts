@@ -79,7 +79,7 @@ export function updateCaveSmoke(world: World, seconds: number, weather: WeatherC
     }
     // A crosswind exchanges less air through this south-facing mouth than an axial wind.
     const wind = Math.max(0, weather.windKph ?? 0)
-    const axial = wind > 0 ? Math.abs(windDirectionAt(world.seed, world.elapsedSeconds).y) : 0
+    const axial = wind > 0 ? Math.abs(windDirectionAt(world.seed, world.elapsedSeconds, world.calendar).y) : 0
     const ventilation = 0.028 + 0.0025 * wind * (0.3 + 0.7 * axial)
     const next: Rooms = {}
     let smoky = false

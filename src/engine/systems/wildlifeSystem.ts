@@ -1,7 +1,11 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
 import { advanceAnimalLife, animalHunger, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, feedAnimal, graze,
-  islandAt, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, predatorSeeksGame, provisionPup } from '../animalSociety'
+  islandAt, logAnimal, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, predatorSeeksGame, provisionPup } from '../animalSociety'
 import { indexFlames, recordFireResponse, remainingBurnMemory, responseToFlames, type FlameIndex } from '../animalFire'
+import { animalEnergy, animalThermalTarget, animalThirst, freshBank } from '../animalPhysiology'
+import { canopyCoverAt } from '../exposure'
+import { canSeeAcrossRelief } from '../sight'
+import { SECONDS_PER_DAY } from '../worldUnits'
 import { advanceScents, scentResponse } from '../scent'
 import { clearerCaveAir } from '../caveSmoke'
 import { recordAnimalStep } from '../tracks'
@@ -56,12 +60,15 @@ function move(
   permits?: (point: Position) => boolean,
 ): boolean {
   if (distance <= 0) return false
+  const stride = distance * (0.45 + 0.55 * Math.min(1, animalEnergy(animal) / 35))
   // A blocked direction slides along the coast before turning back inland.
   for (const turn of [0, 0.55, -0.55, 1.15, -1.15, 1.8, -1.8, Math.PI]) {
     const direction = heading + turn
-    const next = { x: animal.x + Math.cos(direction) * distance, y: animal.y + Math.sin(direction) * distance }
+    const next = { x: animal.x + Math.cos(direction) * stride, y: animal.y + Math.sin(direction) * stride }
     if ((permits && !permits(next)) || !crossesLand(world, animal, next, island) || !canEnterCave(world, animal, next)) continue
     recordAnimalStep(world, animal, next)
+    delete animal.bodyActivity
+    animal.energy = Math.max(0, animalEnergy(animal) - 0.15 * stride)
     animal.x = next.x
     animal.y = next.y
     settleCaveOccupant(world, animal)
@@ -83,6 +90,7 @@ function reactToFire(
       Math.hypot(answer.cue.x - animal.x, answer.cue.y - animal.y) > 0.7) return false
   const toFire = (point: Position) => Math.hypot(answer.cue.x - point.x, answer.cue.y - point.y)
   const before = toFire(animal)
+  delete animal.bodyActivity
   const moved = answer.reaction !== 'hesitate' && move(world, animal, island, motion, answer.heading,
     dt * (answer.reaction === 'retreat' || escaping ? WILDLIFE.preyFleeSpeed : WILDLIFE.patrolSpeed),
     point => toFire(point) >= Math.min(before, answer.clearance) - 1e-8)
@@ -110,6 +118,60 @@ function seekColdShelter(world: World, weather: WeatherConditions, animal: Anima
       !crossesLand(world, animal, cave, island)) return false
   move(world, animal, island, motion, Math.atan2(dy, dx), Math.min(distance, dt * WILDLIFE.patrolSpeed))
   return true
+}
+
+const refugeOffsets = [[2,0],[-2,0],[0,2],[0,-2],[2,2],[2,-2],[-2,2],[-2,-2]] as const
+
+function meetBodyNeeds(world: World, animal: Animal, island: IslandId, motion: Motion, weather: WeatherConditions, dt: number): boolean {
+  const prior = animal.bodyActivity
+  const thirst = animalThirst(animal)
+  if (thirst >= (prior === 'drinking' ? 18 : 58)) {
+    const bank = freshBank(world, animal, island)
+    if (bank) {
+      const dx = bank.x - animal.x, dy = bank.y - animal.y, distance = Math.hypot(dx, dy)
+      if (distance <= 0.65) {
+        if (prior !== 'drinking') logAnimal(animal, 'A commencé à boire de l’eau douce.')
+        animal.bodyActivity = 'drinking'
+        animal.thirst = Math.max(0, thirst - 5 * dt)
+        return true
+      }
+      if (move(world, animal, island, motion, Math.atan2(dy, dx), Math.min(distance, dt * WILDLIFE.patrolSpeed))) return true
+    }
+  }
+  const load = animal.thermalLoad ?? 0
+  if (Math.abs(load) >= (prior === 'sheltering' ? 12 : 25)) {
+    const direction = Math.sign(load)
+    const here = direction * animalThermalTarget(world, animal, weather)
+    if (here < 20 && (shelteredCave(world, animal) || canopyCoverAt(world, animal.x, animal.y) > 0.2)) {
+      if (prior !== 'sheltering') logAnimal(animal, load > 0 ? 'Se repose à l’abri de la chaleur.' : 'Se protège du froid à l’abri.')
+      animal.bodyActivity = 'sheltering'
+      animal.energy = Math.min(100, animalEnergy(animal) + 60 * dt / SECONDS_PER_DAY)
+      return true
+    }
+    let best = here - 2
+    let refuge: Position | undefined
+    const consider = (spot: Position) => {
+      if (!crossesLand(world, animal, spot, island) || !canEnterCave(world, animal, spot) || !canSeeAcrossRelief(world, animal, spot)) return
+      const score = direction * animalThermalTarget(world, animal, weather, spot)
+      if (score < best) { best = score; refuge = spot }
+    }
+    const den = worldCaves(world).find(cave => cave.id === island && Math.hypot(cave.x - animal.x, cave.y - animal.y) <= WILDLIFE.preySight)
+    if (den) consider(den)
+    for (const [dx, dy] of refugeOffsets) consider({ x: animal.x + dx, y: animal.y + dy })
+    if (refuge) {
+      const dx = refuge.x - animal.x, dy = refuge.y - animal.y
+      if (move(world, animal, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), dt * WILDLIFE.patrolSpeed))) return true
+    }
+  }
+  const energy = animalEnergy(animal)
+  if (energy <= (prior === 'resting' ? 75 : 28) && animalHunger(animal) < 85 && thirst < 85) {
+    if (prior !== 'resting') logAnimal(animal, 'S’est arrêté pour reprendre des forces.')
+    animal.bodyActivity = 'resting'
+    animal.energy = Math.min(100, energy + 160 * dt / SECONDS_PER_DAY)
+    return true
+  }
+  delete animal.bodyActivity
+  return false
 }
 
 /** Once per wander interval, look for a reachable patch on this bank or slope. */
@@ -165,7 +227,7 @@ export function updateWildlife(
   if (world.foragePatches?.length && Math.floor((world.elapsedSeconds + 1e-8) / 60) !== Math.floor((world.elapsedSeconds + dt + 1e-8) / 60)) {
     pruneForage(world)
   }
-  advanceAnimalLife(world, dt)
+  advanceAnimalLife(world, dt, weather)
   const disturbed = breedingDue(world, dt) ? new Set<Animal>() : undefined
   const captured = new Set<Animal | Human>()
   const predators = world.animals.filter(animal => animal.kind === 'predator')
@@ -191,6 +253,7 @@ export function updateWildlife(
       const heading = parent ? Math.atan2(parent.y - predator.y, parent.x - predator.x) : motion.heading
       if (reactToFire(world, predator, island, motion, flames, heading, dt) ||
           seekClearAir(world, predator, island, motion, dt)) continue
+      if (meetBodyNeeds(world, predator, island, motion, weather, dt)) continue
       const meal = predatorSeeksGame(predator) && scentResponse(world, predator, scents, !!parent)
       if (meal) {
         if (meal.heading !== undefined) move(world, predator, island, motion, meal.heading, Math.min(meal.step, dt * WILDLIFE.patrolSpeed))
@@ -226,7 +289,10 @@ export function updateWildlife(
       disturbed?.add(predator)
       continue
     }
-    if (seekClearAir(world, predator, island, motion, adultSeconds)) continue
+    if (seekClearAir(world, predator, island, motion, adultSeconds) || meetBodyNeeds(world, predator, island, motion, weather, adultSeconds)) {
+      disturbed?.add(predator)
+      continue
+    }
     const odor = seeking && scentResponse(world, predator, scents, !!target)
     if (odor) {
       if (odor.heading !== undefined) move(world, predator, island, motion, odor.heading, Math.min(odor.step, adultSeconds * WILDLIFE.patrolSpeed))
@@ -239,7 +305,7 @@ export function updateWildlife(
         move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
         continue
       }
-      if (!seeking && seekColdShelter(world, weather, predator, island, motion, adultSeconds)) continue
+      if (!seeking && animalThirst(predator) < 72 && seekColdShelter(world, weather, predator, island, motion, adultSeconds)) continue
       const changingHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)
       if (changingHeading) heading = courtshipHeading(world, predator, island, predators) ?? heading
@@ -311,8 +377,12 @@ export function updateWildlife(
         move(world, animal, island, motion, odor.heading, dt * WILDLIFE.patrolSpeed)
         continue
       }
+      if (meetBodyNeeds(world, animal, island, motion, weather, dt)) {
+        disturbed?.add(animal)
+        continue
+      }
       const hungry = animalHunger(animal) >= PREDATOR_FEEDING.huntThreshold
-      if (!hungry && seekColdShelter(world, weather, animal, island, motion, dt)) continue
+      if (!hungry && animalThirst(animal) < 72 && seekColdShelter(world, weather, animal, island, motion, dt)) continue
       const eaten = graze(world, animal, dt)
       const newHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)

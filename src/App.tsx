@@ -23,7 +23,7 @@ import { MapLegend } from './components/MapLegend'
 import { NavigationGuide } from './components/NavigationGuide'
 import type { GuideSectionId } from './components/guideContent'
 import { TopBar } from './components/TopBar'
-import { worldAgeYears } from './engine/time'
+import { readIslandClock } from './components/worldDate'
 import { isChargeablePower, type MapPower } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
@@ -68,7 +68,7 @@ interface GameProps {
 
 function weatherReadings(world: World) {
   return {
-    windTowards: directionName(windDirectionAt(world.seed, world.elapsedSeconds)),
+    windTowards: directionName(windDirectionAt(world.seed, world.elapsedSeconds, world.calendar)),
     moisture: Math.round((world.surfaceMoisture ?? 0) * 100) / 100,
     maxSnowCm: Math.round(Math.max(0, ...(world.groundClimate?.snowCm ?? [])) * 10) / 10,
   }
@@ -89,7 +89,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [choices, setChoices] = useState(initialChoices)
   const [climate, setClimate] = useState(() => climateOf(world))
   const [groundReadings, setGroundReadings] = useState(() => weatherReadings(world))
-  const [ageYears, setAgeYears] = useState(() => worldAgeYears(world.elapsedSeconds))
+  const [clock, setClock] = useState(() => readIslandClock(world.elapsedSeconds, world.calendar))
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -119,7 +119,8 @@ function Game({ simulation, restored, game }: GameProps) {
   // Sample the calendar and the observed individual together, including on an inspection between frames.
   const refreshSnapshot = useCallback(() => {
     const at = world.elapsedSeconds
-    setAgeYears(worldAgeYears(at))
+    const date = readIslandClock(at, world.calendar)
+    setClock(previous => previous.years === date.years && previous.day === date.day && previous.hour === date.hour ? previous : date)
     const next = climateOf(world, at)
     setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
       previous.temperature === next.temperature && previous.windKph === next.windKph &&
@@ -481,7 +482,7 @@ function Game({ simulation, restored, game }: GameProps) {
       <TopBar
         speed={speed}
         resumeSpeed={simulation.resumeSpeed}
-        ageYears={ageYears}
+        clock={clock}
         climate={climate}
         population={counts.humans}
         showSignals={showSignals}
@@ -572,7 +573,7 @@ function Game({ simulation, restored, game }: GameProps) {
           onChange={changeWeather} onClose={() => setIslandPanel(null)} />
       )}
       {islandPanel === 'journal' && (
-        <IslandJournalSheet entries={journalEntries} humans={world.humans} archive={world.familyArchive}
+        <IslandJournalSheet calendar={world.calendar} entries={journalEntries} humans={world.humans} archive={world.familyArchive}
           onInspect={inspectIndividual}
           onClose={() => setIslandPanel(null)} />
       )}
@@ -594,6 +595,7 @@ function Game({ simulation, restored, game }: GameProps) {
           objectCover={observation.objectCover}
           nearbyClimate={observation.nearbyClimate}
           at={observation.at}
+          calendar={world.calendar}
           family={observation.family}
           onInspect={inspectIndividual}
           onClose={closeObservation}
@@ -602,13 +604,13 @@ function Game({ simulation, restored, game }: GameProps) {
       )}
       {observation?.kind === 'nature' && (
         <NatureInspector key={target.current?.kind === 'nature' ? target.current.id : undefined}
-          subject={observation.subject} family={observation.family} onInspect={inspectIndividual} onClose={closeObservation} />
+          subject={observation.subject} calendar={world.calendar} family={observation.family} onInspect={inspectIndividual} onClose={closeObservation} />
       )}
       {observation?.kind === 'material' && <MaterialInspector
         key={observation.subject.kind === 'pool' ? observation.subject.pool.id : observation.subject.object.id}
         subject={observation.subject} onOpen={inspectMaterial} onClose={closeObservation} />}
       {observation?.kind === 'stats' && (
-        <IslandStatsModal stats={observation.stats} onClose={closeObservation} />
+        <IslandStatsModal stats={observation.stats} clock={clock} onClose={closeObservation} />
       )}
       {guideSection && (
         <NavigationGuide initialSection={guideSection} onClose={() => setGuideSection(null)}

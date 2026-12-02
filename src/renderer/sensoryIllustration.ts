@@ -90,7 +90,7 @@ export function caveSmokeReadings(world: World, cave: ReturnType<typeof worldCav
 /** Persistent cave air is sampled even after the last flame is extinguished. */
 export function drawCaveSmoke(ctx: CanvasRenderingContext2D, world: World, bounds: MapBounds, scale: number, reducedMotion: boolean): void {
   if (!world.caveSmoke) return
-  const wind = windDirectionAt(world.seed, world.elapsedSeconds)
+  const wind = windDirectionAt(world.seed, world.elapsedSeconds, world.calendar)
   const drift = Math.min(1, climateOf(world).windKph / 30)
   const time = reducedMotion ? 0 : world.elapsedSeconds
   for (const cave of worldCaves(world)) {

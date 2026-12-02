@@ -27,8 +27,11 @@ export function emptyKnowledge(): Human['knowledge'] {
 }
 
 function needs(human: Human, exposure: BodyExposure) {
-  const thirstRate = HYDRATION.thirstPerSecond * (1 + 2 * exposure.heat)
-  const hungerRate = PHYSIOLOGY.hungerPerSecond * (1 + 1.4 * exposure.cold)
+  const sleeping = human.activity === 'sleeping', active = human.activity === 'acting'
+  const waterUse = sleeping ? 0.8 : active ? 1.2 : 1
+  const foodUse = sleeping ? 5 / 6 : active ? 4 / 3 : 1
+  const thirstRate = HYDRATION.thirstPerSecond * waterUse * (1 + 2 * exposure.heat)
+  const hungerRate = PHYSIOLOGY.hungerPerSecond * foodUse * (1 + 1.4 * exposure.cold)
   const thirst = human.thirst ?? HYDRATION.initialThirst
   const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
   const timeToStarvation = Math.max(0, (100 - human.hunger) / hungerRate)
@@ -37,6 +40,15 @@ function needs(human: Human, exposure: BodyExposure) {
 
 function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, smokeLoss: number, safeToRecover: boolean): void {
   const { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation } = needs(human, exposure)
+  // This part of a rest can heal. A meal's benefit can run out partway through the same interval.
+  if (safeToRecover && human.health > 0 && human.health < 100 && exposure.healthLoss === 0 && smokeLoss === 0 &&
+      exposure.heat + exposure.cold < 0.25 && (human.smokeLoad ?? 0) < 0.1) {
+    const nourishedUntil = Math.min(seconds, (40 - human.hunger) / hungerRate, (40 - thirst) / thirstRate)
+    const recoverySeconds = Math.max(0, nourishedUntil - human.slowRemaining)
+    const recovered = Math.min(100 - human.health, recoverySeconds * PHYSIOLOGY.restingHealthPerSecond * exposure.restEfficiency)
+    human.health += recovered
+    if (recovered > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + recovered
+  }
   const dehydrationTime = Math.max(0, seconds - timeToDehydration)
   human.thirst = Math.min(100, thirst + seconds * thirstRate)
   const starvationTime = Math.max(0, seconds - timeToStarvation)
@@ -54,16 +66,10 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
   }
 
   if (human.activity === 'sleeping') {
-    // Recovery requires food, water, rest and tolerable air. It never revives a dead individual.
-    if (safeToRecover && human.health > 0 && human.health < 100 && injury === 0 && human.slowRemaining <= 0 &&
-        human.hunger < 40 && human.thirst < 40 && exposure.heat + exposure.cold < 0.25 && (human.smokeLoad ?? 0) < 0.1) {
-      const recovered = Math.min(100 - human.health, seconds * PHYSIOLOGY.restingHealthPerSecond * exposure.restEfficiency)
-      human.health += recovered
-      if (human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + recovered
-    }
     human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency * (1 - 0.6 * (human.smokeLoad ?? 0)))
-  } else if (human.activity === 'acting') {
-    human.energy = Math.max(0, human.energy - seconds * PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * (exposure.heat + exposure.cold)))
+  } else {
+    const effort = human.activity === 'acting' ? PHYSIOLOGY.actionEnergyPerSecond : PHYSIOLOGY.awakeEnergyPerSecond
+    human.energy = Math.max(0, human.energy - seconds * effort * (1 + 0.5 * (exposure.heat + exposure.cold)))
   }
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)

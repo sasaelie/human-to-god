@@ -2,7 +2,7 @@ import type { Animal, Position, World } from '../types/simulation'
 import { logAnimal, predatorHunger } from './animalSociety'
 import { burningBranches } from './hearth'
 import { canSeeAcrossRelief } from './sight'
-import { SIMULATED_SECONDS_PER_YEAR } from './time'
+import { worldYearsAt } from './time'
 
 type Encounter = NonNullable<Animal['fireEncounter']>
 type Flame = Position & { cueId: string; source: Encounter['source']; intensity: number }
@@ -16,7 +16,8 @@ const caution: Record<Animal['species'], number> = {
 export function remainingBurnMemory(world: World, animal: Animal): number {
   const injury = animal.fireInjury
   if (!injury) return 0
-  return injury.strength * Math.exp(-Math.max(0, world.elapsedSeconds - injury.at) / (4 * SIMULATED_SECONDS_PER_YEAR))
+  const yearsSinceBurn = worldYearsAt(world) - worldYearsAt(world, injury.at)
+  return injury.strength * Math.exp(-Math.max(0, yearsSinceBurn) / 4)
 }
 
 export function rememberAnimalBurn(world: World, animal: Animal, damage: number, spot: Position = animal, at = world.elapsedSeconds): void {

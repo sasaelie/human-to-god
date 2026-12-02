@@ -1,10 +1,10 @@
 import { useId, useState } from 'react'
 import { BookOpenText, Leaf, ScanEye, Sparkles, UsersRound } from 'lucide-react'
 import { seasonAt, type Climate } from '../engine/climate'
-import { formatWorldYear, worldAgeYears } from '../engine/time'
+import { formatIslandDate } from './worldDate'
 import { journalNewborn } from '../engine/islandJournal'
 import { archivedIndividual } from '../engine/family'
-import type { FamilyRecord, Human, IslandJournalEntry } from '../types/simulation'
+import type { FamilyRecord, Human, IslandJournalEntry, World } from '../types/simulation'
 import { formatIndividualAge } from './formatIndividualAge'
 import { CloseObservation, ObservationDialog } from './InspectorSheet'
 
@@ -12,6 +12,7 @@ interface JournalProps {
   entries: readonly IslandJournalEntry[]
   humans: readonly Human[]
   archive?: FamilyRecord[]
+  calendar?: World['calendar']
   onInspect(id: string, initialTab?: 'Paroles'): void
   onClose(): void
 }
@@ -23,11 +24,11 @@ const categories = {
 const seasons = { spring: 'printemps', summer: 'été', autumn: 'automne', winter: 'hiver' } satisfies Record<Climate['season'], string>
 const seconds = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
-function islandDate(at: number): string {
-  return `${formatWorldYear(worldAgeYears(at))} · ${seasons[seasonAt(at)]} · ${seconds.format(at)} s`
+function islandDate(at: number, calendar?: World['calendar']): string {
+  return `${formatIslandDate(at, calendar)} · ${seasons[seasonAt(at, calendar)]} · ${seconds.format(at)} s`
 }
 
-function RecordedDeaths({ archive, onInspect }: Pick<JournalProps, 'archive' | 'onInspect'>) {
+function RecordedDeaths({ archive, calendar, onInspect }: Pick<JournalProps, 'archive' | 'calendar' | 'onInspect'>) {
   const [limit, setLimit] = useState(30)
   const recent: FamilyRecord[] = []
   for (let i = (archive?.length ?? 0) - 1; archive && i >= 0 && recent.length <= limit; i--) {
@@ -38,7 +39,7 @@ function RecordedDeaths({ archive, onInspect }: Pick<JournalProps, 'archive' | '
     {recent.slice(0, limit).map(person => <li key={person.id} data-category={person.species === 'human' ? 'human' : 'nature'}>
       <BookOpenText size={16} aria-hidden="true" />
       <div>
-        <p className="island-journal-meta"><strong>{person.label}</strong>{person.death && <time dateTime={`PT${person.death.at.toFixed(2)}S`}>{islandDate(person.death.at)}</time>}</p>
+        <p className="island-journal-meta"><strong>{person.label}</strong>{person.death && <time dateTime={`PT${person.death.at.toFixed(2)}S`}>{islandDate(person.death.at, calendar)}</time>}</p>
         <p>{person.death ? `A succombé ${person.death.cause}${person.death.age === undefined ? '' : ` à ${formatIndividualAge(person.death.age)}`}.` : 'Cause du décès inconnue dans cette archive.'}</p>
         <button type="button" className="island-journal-person" onClick={() => onInspect(person.id)}><ScanEye size={14} aria-hidden="true" />Voir son journal et sa famille</button>
       </div>
@@ -46,7 +47,7 @@ function RecordedDeaths({ archive, onInspect }: Pick<JournalProps, 'archive' | '
   </ol>{recent.length > limit && <button type="button" className="island-journal-person" onClick={() => setLimit(limit + 30)}>Afficher les décès plus anciens</button>}</>
 }
 
-export function IslandJournalSheet({ entries, humans, archive, onInspect, onClose }: JournalProps) {
+export function IslandJournalSheet({ entries, humans, archive, calendar, onInspect, onClose }: JournalProps) {
   const title = useId()
   const [filter, setFilter] = useState<typeof filters[number][0]>('all')
   const living = new Map(humans.filter(person => person.health > 0).map(person => [person.id, person]))
@@ -74,7 +75,7 @@ export function IslandJournalSheet({ entries, humans, archive, onInspect, onClos
         ))}
       </div>
       <section className="obs-scroll island-journal-content" aria-label={filter === 'death' ? 'Décès' : 'Événements récents'} tabIndex={0}>
-        {filter === 'death' ? <RecordedDeaths archive={archive} onInspect={onInspect} /> : rows.length === 0 ? <p className="obs-empty">{filter === 'prayer' ? 'Aucune prière dans les événements récents.' : filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
+        {filter === 'death' ? <RecordedDeaths archive={archive} calendar={calendar} onInspect={onInspect} /> : rows.length === 0 ? <p className="obs-empty">{filter === 'prayer' ? 'Aucune prière dans les événements récents.' : filter === 'birth' ? 'Aucune naissance dans les événements récents.' : entries.length
           ? 'Aucun événement dans cette catégorie.' : 'Aucun événement consigné pour le moment.'}</p> :
           <ol className="island-journal-list">
             {rows.map(({ entry, newborn, key }) => {
@@ -86,7 +87,7 @@ export function IslandJournalSheet({ entries, humans, archive, onInspect, onClos
                   <Icon size={16} aria-hidden="true" />
                   <div>
                     <p className="island-journal-meta"><strong>{name}</strong>
-                      <time dateTime={`PT${entry.at.toFixed(2)}S`}>{islandDate(entry.at)}</time>
+                      <time dateTime={`PT${entry.at.toFixed(2)}S`}>{islandDate(entry.at, calendar)}</time>
                     </p>
                     <p>{entry.message}</p>
                     {newborn ? <button type="button" className="island-journal-person" onClick={() => onInspect(newborn)}>

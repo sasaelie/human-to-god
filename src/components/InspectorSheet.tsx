@@ -20,7 +20,7 @@ import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
-import { formatWorldYear, worldAgeYears } from '../engine/time'
+import { formatIslandDate } from './worldDate'
 import { FamilyPanel } from './FamilyPanel'
 import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
@@ -437,6 +437,7 @@ export interface HumanInspection {
   objectCover: number
   nearbyClimate: NearbyClimate
   at: number
+  calendar?: World['calendar']
   family: FamilyDetails
 }
 
@@ -450,7 +451,7 @@ interface InspectorProps extends HumanInspection {
 
 function InspectorContent({
   human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak,
-  canopyCover, objectCover, nearbyClimate, at, family, onInspect, onClose, onIlluminate,
+  canopyCover, objectCover, nearbyClimate, at, calendar, family, onInspect, onClose, onIlluminate,
 }: InspectorProps) {
   const id = useId()
   const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
@@ -520,7 +521,7 @@ function InspectorContent({
               </> :
               tab === 'Famille' ? <>
                 <section className="natural-details"><h3>Chronologie</h3>
-                  <dl><div><dt>Date d’observation</dt><dd>{formatWorldYear(worldAgeYears(at))}</dd></div>
+                  <dl><div><dt>Date d’observation</dt><dd>{formatIslandDate(at, calendar)}</dd></div>
                     {firstGeneration && <div><dt>Origine</dt><dd>Fondateur ou origine non enregistrée</dd></div>}
                   </dl>
                   {firstGeneration && <p>Les fondateurs et les humains créés par votre pouvoir arrivent déjà adultes.</p>}

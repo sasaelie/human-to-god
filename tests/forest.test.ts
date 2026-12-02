@@ -167,6 +167,34 @@ test('la création divine distingue espèces et tailles et vérifie le sol, l’
   assert.deepEqual(inspectTree(structuredClone(world), pine.plantId), crown)
 })
 
+test('les semis et les stocks traversent le changement de calendrier sans perdre les années déjà vécues', () => {
+  const world = meadow()
+  const at = 118.75
+  world.calendar = { version: 2, legacyUntil: at }
+  world.elapsedSeconds = at
+  world.nativePines = [{ x: 17.5, y: 8.5 }, { x: 20.5, y: 8.5 }]
+  world.forestRecruits = [{ id: 'tree-young-1', species: 'pine', generation: 2, x: 5.5, y: 4.5,
+    bornAt: 43.75, parentIds: ['tree-native-pine-1', 'tree-native-pine-2'] }]
+  const id = world.forestRecruits[0].id
+  assert.equal(inspectTree(world, id)?.stage, 'sapling')
+  const adult = 'tree-native-pine-1'
+  const original = treeBranchSource(world, adult)!.availableKg
+  world.treeHarvests = [{ treeId: adult, at: 68.75, removedKg: 1 }]
+  assert.ok(Math.abs(treeBranchSource(world, adult)!.availableKg - (original - 1 + 0.65)) < 1e-10)
+  world.elapsedSeconds = at + year / 2 - 0.05
+  assert.equal(inspectTree(world, id)?.stage, 'sapling')
+  world.elapsedSeconds += 0.05
+  assert.equal(inspectTree(world, id)?.stage, 'adult')
+  // 2.375 legacy years at migration. The next midspring comes at year 3.125.
+  world.elapsedSeconds = at + 0.75 * year - 0.05
+  updateForest(world, 0.05)
+  world.elapsedSeconds += 0.05
+  assert.ok(world.forestPollen?.some(pollen => pollen.at === world.elapsedSeconds))
+  const reloaded = structuredClone(world)
+  updateForest(reloaded, 0.05)
+  assert.deepEqual(reloaded.forestPollen, world.forestPollen)
+})
+
 test('une pousse créée gagne une couronne, se reproduit et devient un très grand pin', () => {
   const world = meadow(), engine = new SimulationEngine(world)
   const action = { power: 'spawn_tree' as const, radius: 1, treeSize: 'sapling' as const, treeSpecies: 'pine' as const }

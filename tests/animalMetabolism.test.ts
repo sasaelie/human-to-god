@@ -34,12 +34,12 @@ test('la dépense corporelle et la mort de faim progressent aussi pour un herbiv
     assert.equal(body.health, 2, 'le jeûne ne blesse pas avant épuisement')
     assert.ok(animalHunger(body) > 99 && animalHunger(body) < 100)
     world.elapsedSeconds++
-    advanceAnimalLife(world, 4)
+    advanceAnimalLife(world, 12)
     assert.equal(body.health, 0)
     assert.equal(world.animals.length, 0)
     assert.equal(world.remains?.[0].sourceId, body.id)
     const death = world.familyArchive?.find(record => record.id === body.id)?.death
-    assert.ok(death && death.cause === 'de faim' && death.at > 14 && death.at < 17)
+    assert.ok(death && death.cause === 'de faim' && death.at > 20 && death.at < 23)
     assert.ok(world.journal?.some(entry => entry.message.includes('de faim')))
     advanceAnimalLife(world, 10)
     assert.equal(world.remains?.length, 1)

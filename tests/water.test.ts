@@ -2,7 +2,9 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
-import { climateAt, SEASON_SECONDS } from '../src/engine/climate'
+import { climateAt, climateOf, seasonAt, SEASON_SECONDS } from '../src/engine/climate'
+import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
+import { windDirectionAt } from '../src/engine/wind'
 import { nearbyDrinkSites } from '../src/engine/hydrology'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -32,13 +34,31 @@ test('le calendrier donne quatre saisons, de la pluie et de la neige au froid, y
     assert.equal(climateAt(42, (season + 0.5) * SEASON_SECONDS).season, seasons[season % 4])
   }
   const seen = new Set<string>()
-  for (let seconds = 0; seconds < SEASON_SECONDS * 20; seconds += 0.5) {
+  for (let seconds = 0; seconds < SEASON_SECONDS * 20; seconds += SECONDS_PER_DAY / 2) {
     const current = climateAt(42, seconds)
     seen.add(current.weather)
     if (current.weather === 'snow') assert.ok(current.temperature <= 1)
     assert.deepEqual(current, climateAt(42, seconds))
   }
   assert.deepEqual([...seen].sort(), ['clear', 'rain', 'snow'])
+})
+
+test('la migration conserve la saison, le front et la direction du vent au moment de la sauvegarde', () => {
+  const at = 118.75 // Two years and three-eighths on the former 50-second calendar.
+  const calendar = { version: 2, legacyUntil: at } as const
+  const world = { seed: 42, elapsedSeconds: at, calendar }
+  assert.equal(seasonAt(43.75, calendar), 'winter')
+  assert.deepEqual(climateOf(world), {
+    season: 'summer', weather: 'rain', temperature: 26.3, windKph: 16, relativeHumidity: 83,
+  })
+  const wind = windDirectionAt(world.seed, at, calendar)
+  assert.ok(Math.abs(wind.x - 0.7579955533828896) < 1e-10)
+  assert.ok(Math.abs(wind.y + 0.6522597190167173) < 1e-10)
+  const autumn = at + SEASON_SECONDS / 2
+  assert.equal(seasonAt(autumn - 0.05, calendar), 'summer')
+  assert.equal(seasonAt(autumn, calendar), 'autumn')
+  assert.equal(climateAt(42, at + 3 * SECONDS_PER_DAY, calendar).season, 'summer')
+  assert.deepEqual(climateOf(structuredClone(world), autumn), climateAt(42, autumn, calendar))
 })
 
 function waterTrial() {

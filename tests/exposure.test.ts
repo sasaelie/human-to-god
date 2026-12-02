@@ -7,6 +7,7 @@ import { markBurned } from '../src/engine/burnScars'
 import { climateAt, climateOf, SEASON_SECONDS, type Climate } from '../src/engine/climate'
 import { canopyCoverAt } from '../src/engine/exposure'
 import { addSpring } from '../src/engine/hydrology'
+import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { applyDecision, learnFromRest, senseContext } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
@@ -57,7 +58,7 @@ test('un même humain apprend un effet du feuillage sur le repos à partir de ga
 test('le vent évolue de manière reproductible et régler la pluie ne le change pas', () => {
   const world = clearing()
   const winds = new Set<number>()
-  for (let at = 0; at < 100; at += 0.25) {
+  for (let at = 0; at < 30 * SECONDS_PER_DAY; at += SECONDS_PER_DAY / 4) {
     const speed = climateAt(7, at).windKph
     assert.ok(speed >= 0 && speed <= 36)
     winds.add(speed)

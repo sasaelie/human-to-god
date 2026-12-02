@@ -1,7 +1,11 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { courtshipHeading, inspectAnimalBreeding, maturityAge, wolfHunger, wolfSeeksFood } from '../src/engine/animalSociety'
-import type { AgentBrain } from '../src/engine/brain/AgentBrain'
+import { TICK_SECONDS } from '../src/engine/constants'
+import { availableForage } from '../src/engine/forage'
+import { depositMaterial } from '../src/engine/materials'
+import { SIMULATED_SECONDS_PER_YEAR } from '../src/engine/time'
+import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { individualLabel } from '../src/engine/family'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
@@ -129,22 +133,7 @@ test('la faim du loup reste compatible avec les anciennes parties et ne dépasse
   assert.ok(!isValidWorld(world))
 })
 
-function generationsAfter450Seconds(seed: number, humanBrain?: AgentBrain): number[] {
-  const engine = new SimulationEngine(generateWorld(seed), humanBrain)
-  const generations = { rabbit: 1, deer: 1, wolf: 1 }
-  engine.setSpeed(10)
-  for (let second = 0; second < 450; second++) {
-    engine.advance(0.1)
-    for (const a of engine.world.animals) {
-      if (a.species === 'rabbit' || a.species === 'deer' || a.species === 'wolf') {
-        generations[a.species] = Math.max(generations[a.species], a.generation ?? 1)
-      }
-    }
-  }
-  return Object.values(generations)
-}
-
-test('les groupes fondateurs restent sur leur île dans les deux orientations et donnent plusieurs générations sans intervention', () => {
+test('les groupes fondateurs restent sur leur île dans les deux orientations et peuvent donner une descendance', () => {
   const world = generateWorld(42), portrait = generateWorld(42, 'portrait')
   assert.deepEqual(world.animals.slice(0, 5).map(a => [a.x, a.y]),
     [[86.5, 68.5], [146.5, 83.5], [108.5, 103.5], [138.5, 52.5], [162.5, 63.5]])
@@ -156,21 +145,74 @@ test('les groupes fondateurs restent sur leur île dans les deux orientations et
     assert.notEqual(tile.freshwater, 'lake')
     assert.ok(!a.parentIds && (a.reproductionCooldown ?? 0) > 0)
   }
-  // Use the same local brain across four ordinary islands; hunting and habitat vary with the seed.
-  const outcomes = [38, 46, 54, 62].map(seed => generationsAfter450Seconds(seed, new LocalLearningBrain()))
-  assert.ok(outcomes.every(generations => generations.every(n => n >= 2)), 'chaque espèce a des petits dans les quatre mondes')
+  for (const seed of [38, 46, 54, 62]) {
+    const island = generateWorld(seed)
+    const engine = new SimulationEngine(island, new LocalLearningBrain())
+    const births = new Set<Animal['species']>()
+    const species = ['rabbit', 'deer', 'wolf'] as const
+    for (let second = 0; second < SECONDS_PER_DAY && !species.every(kind => births.has(kind)); second++) {
+      engine.advance(1)
+      for (const a of island.animals) if (a.generation === 2) births.add(a.species)
+    }
+    for (const kind of species) assert.ok(births.has(kind), `${kind}, île ${seed}`)
+  }
 })
 
 for (const brain of ['local', 'neuronal'] as const) {
-  test(`les trois espèces ont des petits-enfants dans le même monde procédural avec un cerveau humain ${brain}`, () => {
-    // The four historical founder worlds test reproduction and orientation. Hunting, dispersal
-    // and survival can put grandchildren of different species on different islands. Require actual
-    // simultaneous success on an independently numbered sample for each human decision model.
-    for (let seed = 1; seed <= 16; seed++) {
-      const generations = generationsAfter450Seconds(seed, brain === 'local' ? new LocalLearningBrain() : undefined)
-      if (generations.every(n => n >= 3)) return
+  test(`deux lignées de lapins, cerfs et loups donnent des petits-enfants dans le même monde (cerveau humain ${brain})`, () => {
+    const world = grassland()
+    world.humans = [createFounder('human-1', 'Ayo', { x: 49, y: 10 }, () => 0.5)]
+    world.nextHumanId = 2
+    const species = ['wolf', 'rabbit', 'deer'] as const
+    for (const [group, kind] of species.entries()) {
+      for (let i = 0; i < 4; i++) {
+        const adult = animal(kind, group * 4 + i + 1, 5 + group * 17 + 0.25 * i)
+        adult.age = maturityAge(kind) + 1
+        adult.hunger = 0
+        world.animals.push(adult)
+      }
     }
-    assert.fail(`aucun des seize mondes n’a vu les trois lignées atteindre la troisième génération (cerveau ${brain})`)
+    const first = new SimulationEngine(world, brain === 'local' ? new LocalLearningBrain() : undefined)
+    first.advance(TICK_SECONDS)
+    const descendants = world.animals.filter(a => a.generation === 2)
+    for (const kind of species) {
+      const pairs = descendants.filter(a => a.species === kind).map(a => a.parentIds!)
+      assert.equal(pairs.length, 2)
+      assert.equal(new Set(pairs.flat()).size, 4)
+    }
+
+    // Reprise d’une cohorte identifiée juste avant son deuxième anniversaire.
+    // Les deux années intermédiaires ne sont pas simulées. Les animaux de la cohorte
+    // doivent encore se nourrir, franchir le seuil d’âge puis trouver leur partenaire.
+    const checkpoint = structuredClone(world)
+    const elapsed = maturityAge('wolf') * SIMULATED_SECONDS_PER_YEAR - TICK_SECONDS
+    checkpoint.elapsedSeconds += elapsed
+    for (const a of checkpoint.animals) {
+      a.age = (a.age ?? 0) + elapsed / SIMULATED_SECONDS_PER_YEAR
+      if (a.generation !== 2) {
+        a.y = 1.5
+        a.reproductionCooldown = 0
+        continue
+      }
+      a.y = 8.5
+      a.breedingReserve = a.kind === 'predator' ? .55 : .749
+      a.hunger = a.kind === 'predator' ? 18 : 0
+    }
+    const cohort = checkpoint.animals.filter(a => a.generation === 2)
+    const grazers = cohort.filter(a => a.kind === 'prey')
+    const wolves = cohort.filter(a => a.kind === 'predator')
+    const portions = wolves.map(a => depositMaterial(checkpoint, 'meat', a)!)
+    const pasture = grazers.map(a => availableForage(checkpoint, a))
+    const later = new SimulationEngine(checkpoint, brain === 'local' ? new LocalLearningBrain() : undefined)
+    later.advance(2)
+    assert.ok(portions.every(portion => !checkpoint.objects?.some(object => object.id === portion.id)))
+    assert.ok(grazers.every((a, i) => availableForage(checkpoint, a) < pasture[i]))
+    for (const kind of species) {
+      const grandchild = checkpoint.animals.find(a => a.species === kind && a.generation === 3)
+      assert.ok(grandchild, kind)
+      assert.deepEqual(grandchild.parentIds?.slice().sort(), cohort.filter(a => a.species === kind).map(a => a.id).sort())
+      assert.ok(checkpoint.journal?.some(entry => entry.newbornId === grandchild.id))
+    }
   })
 }
 
@@ -244,7 +286,7 @@ for (const species of ['rabbit', 'deer', 'wolf'] as const) {
     assert.deepEqual([child.species, child.generation, child.age, child.breedingReserve], [species, 2, 0, 0])
     assert.ok((first.age ?? 0) >= maturityAge(species))
     assert.equal(first.breedingReserve, 0.25)
-    assert.ok((second.reproductionCooldown ?? 0) > 0)
+    assert.ok((second.reproductionCooldown ?? 0) > 2 * SECONDS_PER_DAY, 'deux journées ne suffisent pas entre deux portées')
     assert.ok(inspectAnimalBreeding(world, first).reasons.some(reason => reason.includes('délai de reproduction')))
     assert.ok(inspectAnimalBreeding(world, child).reasons.some(reason => reason.includes('trop jeune')))
     assert.ok(world.journal?.some(entry => entry.message.includes(individualLabel(child))))
@@ -345,7 +387,7 @@ test('un louveteau près de sa proie rejoint son parent puis chasse dès sa matu
   updateWildlife(world, 0.05, () => 0.5)
   assert.ok(world.animals.includes(prey))
   assert.ok(pup.x > 15.5)
-  pup.age = maturityAge('wolf') - 0.0001
+  pup.age = maturityAge('wolf') - 0.1 * TICK_SECONDS / SIMULATED_SECONDS_PER_YEAR
   pup.breedingReserve = 0.1
   updateWildlife(world, 0.05, () => 0.5)
   assert.ok(!world.animals.includes(prey))
@@ -356,7 +398,7 @@ test('un louveteau près de sa proie rejoint son parent puis chasse dès sa matu
 for (const [species, years] of [['rabbit', 6], ['deer', 16], ['wolf', 12]] as const) {
   test(`un ${speciesNames[species]} arrivé à son âge limite laisse sa dépouille avant toute reproduction`, () => {
     const world = grassland(), elder = animal(species, 7, 5), mate = animal(species, 8, 5)
-    elder.age = years - 0.0005
+    elder.age = years - 0.5 * TICK_SECONDS / SIMULATED_SECONDS_PER_YEAR
     elder.parentIds = ['animal-1', 'animal-2']
     elder.generation = 2
     world.animals = [elder, mate]

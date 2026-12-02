@@ -2,13 +2,14 @@ import { BookOpenText, ChartNoAxesCombined, ChevronDown, CircleHelp, CloudRain, 
 import type { Climate } from '../engine/climate'
 import { formatAgeYears, formatWorldYear } from '../engine/time'
 import { simulationSpeeds, type RunningSpeed, type SimulationSpeed } from '../types/simulation'
+import type { IslandClock } from './worldDate'
 import './god-controls.css'
 
 interface TopBarProps {
   climate: Climate
   speed: SimulationSpeed
   resumeSpeed: RunningSpeed
-  ageYears: number
+  clock: IslandClock
   population: number
   showSignals: boolean
   onSpeedChange: (speed: SimulationSpeed) => void
@@ -34,10 +35,11 @@ export function describeClimate(climate: Climate) {
 }
 
 export function TopBar({
-  climate, speed, resumeSpeed, ageYears, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
+  climate, speed, resumeSpeed, clock, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
 }: TopBarProps) {
   const gameLabel = hasSaveError ? 'Gérer la partie — problème de sauvegarde' : 'Gérer la partie'
-  const dateDescription = `Année atteinte : ${formatWorldYear(ageYears)}. Âge du monde : ${formatAgeYears(ageYears)}.`
+  const elapsed = `${formatAgeYears(clock.years)} ${clock.years < 2 ? 'écoulé' : 'écoulés'}`
+  const dateDescription = `${elapsed}. Jour ${clock.day} sur 365, ${clock.hour} h. ${formatWorldYear(clock.years)}.`
   const { name: sky, icon: WeatherIcon, season, degrees: temperature } = describeClimate(climate)
   return (
     <header className="atlas-header god-header">
@@ -47,7 +49,8 @@ export function TopBar({
           <div>
             <div className="wordmark">Human to God</div>
             <p className="god-world-date" title={dateDescription}>
-              <span aria-hidden="true">{formatWorldYear(ageYears, true)}<span className="god-world-date__age"> · {formatAgeYears(ageYears)} {ageYears < 2 ? 'écoulé' : 'écoulés'}</span></span>
+              <span aria-hidden="true"><span className="god-world-date__era">{formatWorldYear(clock.years, true)} · </span>
+                <span className="god-world-date__age">{elapsed}</span> · Jour {clock.day} · {clock.hour} h</span>
               <span className="sr-only">{dateDescription}</span>
             </p>
             <button type="button" className="god-climate" data-weather={climate.weather} id="weather-trigger"

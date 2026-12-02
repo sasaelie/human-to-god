@@ -1,4 +1,4 @@
-import { SECONDS_PER_YEAR } from './worldUnits'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 
 // Rates and cooldowns use simulation seconds. Positions and distances use tile units.
 export const TICK_SECONDS = 1 / 20
@@ -6,20 +6,22 @@ export const BONES_DECAY_START = 0.74
 export const DECISION_SECONDS = 1
 
 export const PHYSIOLOGY = {
-  hungerPerSecond: 0.18,
-  actionEnergyPerSecond: 0.8,
+  // Daily needs for a temperate resting adult. Movement and sleep modulate them.
+  hungerPerSecond: 72 / SECONDS_PER_DAY,
+  awakeEnergyPerSecond: 60 / SECONDS_PER_DAY,
+  actionEnergyPerSecond: 90 / SECONDS_PER_DAY,
   fatigueThreshold: 35,
   minimumExertion: 0.4,
-  restingHealthPerSecond: 0.1,
-  sleepEnergyPerSecond: 1.6,
-  starvationDamagePerSecond: 0.7,
+  restingHealthPerSecond: 12 / SECONDS_PER_DAY,
+  sleepEnergyPerSecond: 180 / SECONDS_PER_DAY,
+  starvationDamagePerSecond: 4 / SECONDS_PER_DAY,
   walkSpeed: 2.4,
   toxicSpeedMultiplier: 0.5,
   yearsPerSecond: 1 / SECONDS_PER_YEAR,
   adultAge: 18,
   maxAge: 85,
   reproductionRadius: 2,
-  reproductionCooldown: 90,
+  reproductionCooldown: 1.8 * SECONDS_PER_YEAR,
   reproductionMinHealth: 65,
   reproductionMaxHunger: 40,
   reproductionMaxThirst: 40,
@@ -31,10 +33,10 @@ export const PHYSIOLOGY = {
 
 export const HYDRATION = {
   initialThirst: 20,
-  thirstPerSecond: 0.22,
+  thirstPerSecond: 120 / SECONDS_PER_DAY,
   heatThreshold: 18,
   heatRatePerDegree: 0.035,
-  dehydrationDamagePerSecond: 0.9,
+  dehydrationDamagePerSecond: 45 / SECONDS_PER_DAY,
   drinkRadius: 2,
   freshRelief: 40,
   saltLoad: 20,

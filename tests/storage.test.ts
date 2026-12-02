@@ -9,6 +9,7 @@ import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { elapsedAtWorldYear, worldYearsAt } from '../src/engine/time'
+import { LEGACY_SECONDS_PER_YEAR, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
 import type { SimulationClock, World } from '../src/types/simulation'
 import { applyDecision, learnFromExposure, senseContext } from '../src/engine/systems/interactionSystem'
 import { updatePhysiology } from '../src/engine/systems/physiologySystem'
@@ -1831,10 +1832,18 @@ test('le passage de la sauvegarde v1 à v2 conserve les dates historiques, les c
   const human = old.humans[0]
   Object.assign(human, { age: 31.25, energy: 73, hunger: 37, thirst: 28, reproductionCooldown: 24,
     nextDecisionAt: 125.75, slowRemaining: 3 })
-  old.animals[0].age = 3.75
+  const [knownParent, archivedParent, unrecordedParent, founder] = old.animals
+  Object.assign(knownParent, { age: 3.75, reproductionCooldown: 4 })
+  archivedParent.reproductionCooldown = 3
+  unrecordedParent.reproductionCooldown = 22
+  founder.reproductionCooldown = 4
+  old.animals.push({ ...knownParent, id: 'petit-vivant', age: 0.1, generation: 2, reproductionCooldown: 0,
+    parentIds: [knownParent.id, 'parent-distant'] })
   old.journal = [{ at: 50, category: 'human', humanId: human.id, message: 'A reconnu un voisin.' }]
   old.familyArchive = [{ id: 'ancêtre', label: 'Sira', species: 'human', generation: 1, parentIds: null,
-    death: { at: 75, age: 28, cause: 'de froid', logs: ['A succombé de froid.'] } }]
+    death: { at: 75, age: 28, cause: 'de froid', logs: ['A succombé de froid.'] } },
+    { id: 'petit-archivé', label: 'Petit', species: archivedParent.species, generation: 2,
+      parentIds: ['autre-parent', archivedParent.id] }]
   const clock = { speed: 0, resumeSpeed: 10, remainder: 0.037 } as const
   await seedLegacyClock(db.name, old, clock)
   const raw = await openDB(db.name, 1)
@@ -1842,7 +1851,15 @@ test('le passage de la sauvegarde v1 à v2 conserve les dates historiques, les c
     const stateBefore: unknown = await raw.get('world', 'state')
     const first = await reader.load()
     assert.ok(first)
-    assert.deepEqual(first.world, { ...old, calendar: { version: 2, legacyUntil: 125 } })
+    const expected = structuredClone(old)
+    expected.calendar = { version: 2, legacyUntil: 125 }
+    const ratio = SECONDS_PER_YEAR / LEGACY_SECONDS_PER_YEAR
+    expected.humans[0].reproductionCooldown = 24 * ratio
+    expected.animals[0].reproductionCooldown = 4 * ratio
+    expected.animals[1].reproductionCooldown = 3 * ratio
+    expected.animals[2].reproductionCooldown = 22 * ratio
+    assert.deepEqual(first.world, expected)
+    assert.equal(first.world.animals[3].reproductionCooldown, 4)
     assert.deepEqual(first.clock, clock)
     assert.equal(first.simulatedThrough, 1500)
     assert.equal(first.remainingReplayMs, 1200)

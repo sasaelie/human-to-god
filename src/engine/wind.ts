@@ -1,5 +1,5 @@
-import type { Position } from '../types/simulation'
-import { SEASON_SECONDS } from './climate'
+import type { Position, World } from '../types/simulation'
+import { weatherFrontAt } from './climate'
 
 function frontAngle(seed: number, front: number): number {
   let bits = seed ^ Math.imul(front + 1, 0x9e3779b1)
@@ -8,8 +8,8 @@ function frontAngle(seed: number, front: number): number {
 }
 
 /** A unit vector pointing downwind in map coordinates. Turns between fronts follow the shorter arc. */
-export function windDirectionAt(seed: number, seconds: number): Position {
-  const phase = Math.max(0, seconds) / SEASON_SECONDS
+export function windDirectionAt(seed: number, seconds: number, calendar?: World['calendar']): Position {
+  const phase = weatherFrontAt(seconds, calendar) / 2
   const front = Math.floor(phase), fraction = phase - front
   const angle = frontAngle(seed, front)
   const difference = frontAngle(seed, front + 1) - angle

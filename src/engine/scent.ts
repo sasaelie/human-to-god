@@ -40,7 +40,7 @@ export function validWolfScents(value: unknown, elapsed: number, inside: (point:
 
 /** Prepare once per wildlife step. Completed skeletons form a cached prefix in the remains array. */
 export function advanceScents(world: World, weather: WeatherConditions, seconds: number,
-  wind = windDirectionAt(world.seed, world.elapsedSeconds)): ScentField {
+  wind = windDirectionAt(world.seed, world.elapsedSeconds, world.calendar)): ScentField {
   const marks = world.wolfScents ?? []
   const loss = seconds / (weather.weather === 'rain' ? 8 : weather.weather === 'snow' ? 17 : 35)
   let live = 0

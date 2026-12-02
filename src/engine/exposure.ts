@@ -1,3 +1,4 @@
+import { SECONDS_PER_DAY } from './worldUnits'
 import { caveAt, caveClimateTemperature, shelteredCave } from './caves'
 import { nearHearth, torchHeatAt } from './hearth'
 import { isFlooded } from './disasterTerrain'
@@ -69,6 +70,26 @@ function outdoorCover(world: World, x: number, y: number): number {
 }
 
 export const THERMAL_STRAIN_DAMAGE = 55
+const exchangeRate = 18 / SECONDS_PER_DAY
+const maximumDailyThermalDamage = 120
+
+/** Integrate only the part of an exponential load curve that exceeds the damage threshold. */
+function harmfulLoad(start: number, end: number, target: number, seconds: number): number {
+  const threshold = THERMAL_STRAIN_DAMAGE
+  if (start <= threshold && end <= threshold) return 0
+  let duration = seconds, first = start, last = end
+  if (start < threshold || end < threshold) {
+    const crossing = -Math.log((threshold - target) / (start - target)) / exchangeRate
+    if (start < threshold) {
+      duration -= crossing
+      first = threshold
+    } else {
+      duration = crossing
+      last = threshold
+    }
+  }
+  return Math.max(0, (target - threshold) * duration + (first - last) / exchangeRate)
+}
 
 export interface BodyExposure {
   ambientExchange: number
@@ -174,11 +195,12 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const ambientExchange = exchange < 12 && nearHearth(world, human) ? 12 : exchange
   const target = thermalTarget(ambientExchange + clothing)
   const previous = human.thermalLoad ?? 0
-  const decay = Math.exp(-0.15 * seconds)
+  const decay = Math.exp(-exchangeRate * seconds)
   human.thermalLoad = target + (previous - target) * decay
-  const mean = target + (previous - target) * (1 - decay) / (0.15 * seconds)
+  const mean = target + (previous - target) * (1 - decay) / (exchangeRate * seconds)
   const heat = Math.max(0, mean) / 100, cold = Math.max(0, -mean) / 100
-  const healthLoss = Math.max(0, Math.abs(mean) - THERMAL_STRAIN_DAMAGE) * 0.013 * seconds
+  const dose = harmfulLoad(previous, human.thermalLoad, target, seconds) + harmfulLoad(-previous, -human.thermalLoad, -target, seconds)
+  const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * maximumDailyThermalDamage / SECONDS_PER_DAY
   const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
   return { ambientExchange, retention: decay, restEfficiency, heat, cold, healthLoss }
 }

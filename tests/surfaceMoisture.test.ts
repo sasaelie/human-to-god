@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { climateAt, climateOf, COLD_ALERT_C, DRY_AIR_RH, groundClimateBand, HEAT_ALERT_C, localAirTemperature,
   snowDepthAt, soakWaveGround, soilMoistureAt, supportsFiberGrowth, updateSurfaceMoisture, type WeatherConditions } from '../src/engine/climate'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
 import { igniteFromLightning } from '../src/engine/fireSystem'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { generateWorld } from '../src/engine/mapGenerator'
@@ -9,7 +10,7 @@ import { SimulationEngine } from '../src/engine/SimulationEngine'
 
 test('arrêter la pluie change le ciel en pause, puis le terrain sèche avec le temps', () => {
   const world = generateWorld(42)
-  world.elapsedSeconds = 16
+  world.elapsedSeconds = SECONDS_PER_YEAR * 0.375
   const engine = new SimulationEngine(world)
   const cell = world.tiles.findIndex(tile => tile.biome === 'forest' && !tile.freshwater)
   const point = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
@@ -104,15 +105,16 @@ test('une ancienne partie reprend son eau liquide et le nouveau bilan du sol se 
 
 test('plusieurs années de fronts naturels comportent des épisodes durablement chauds, secs ou froids', () => {
   let hotDrySeconds = 0, coldSeconds = 0
-  for (let at = 0; at < 500; at += 0.5) {
-    const current = climateAt(42, at), next = climateAt(42, at + 0.5)
+  const sample = SECONDS_PER_DAY / 2
+  for (let at = 0; at < 5 * SECONDS_PER_YEAR; at += sample) {
+    const current = climateAt(42, at), next = climateAt(42, at + sample)
     assert.ok(current.relativeHumidity >= 0 && current.relativeHumidity <= 100)
     if (Math.min(current.temperature, next.temperature) >= HEAT_ALERT_C &&
-        Math.max(current.relativeHumidity, next.relativeHumidity) < DRY_AIR_RH) hotDrySeconds += 0.5
-    if (Math.max(current.temperature, next.temperature) <= COLD_ALERT_C) coldSeconds += 0.5
+        Math.max(current.relativeHumidity, next.relativeHumidity) < DRY_AIR_RH) hotDrySeconds += sample
+    if (Math.max(current.temperature, next.temperature) <= COLD_ALERT_C) coldSeconds += sample
   }
-  assert.ok(hotDrySeconds > 1)
-  assert.ok(coldSeconds > 1)
+  assert.ok(hotDrySeconds > SECONDS_PER_DAY)
+  assert.ok(coldSeconds > SECONDS_PER_DAY)
 })
 
 test('les anomalies du retrait de vague sont uniques, bornées, et disparaissent quand le sol rejoint la parcelle témoin', () => {

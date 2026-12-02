@@ -2,7 +2,8 @@ import { FRESH_DECAY_LIMIT } from './organicDecay'
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome } from '../types/materials'
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
-import { climateOf, SEASON_SECONDS, supportsFiberGrowth } from './climate'
+import { climateOf, supportsFiberGrowth } from './climate'
+import { elapsedAtWorldYear, worldYearsAt } from './time'
 import { cellAt, isFlooded } from './disasterTerrain'
 import { BONES_DECAY_START } from './constants'
 import { liftingCapacity } from './humanLife'
@@ -224,10 +225,10 @@ function trySites<T>(sites: readonly T[], draw: number, produce: (site: T) => bo
 /** Windfall and plant growth draw on local habitat once per island and seasonal pulse. */
 export function updateMaterialGrowth(world: World, seconds: number): void {
   if (!world.objects || !(seconds > 0) || !Number.isFinite(seconds)) return
-  const seasonAt = (at: number) => Math.floor((at + 1e-8) / SEASON_SECONDS - 0.5)
-  const first = seasonAt(world.elapsedSeconds) + 1, last = seasonAt(world.elapsedSeconds + seconds)
+  const pulseAt = (at: number) => Math.floor(worldYearsAt(world, at) * 4 - 0.5)
+  const first = pulseAt(world.elapsedSeconds) + 1, last = pulseAt(world.elapsedSeconds + seconds)
   for (let season = first; season <= last; season++) {
-    const time = (season + 0.5) * SEASON_SECONDS
+    const time = elapsedAtWorldYear(world, (season + 0.5) / 4)
     const climate = climateOf(world, time)
     const windfall = climate.windKph >= 25
     const growth = climate.season === 'spring' || climate.season === 'summer'

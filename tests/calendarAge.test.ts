@@ -9,7 +9,11 @@ import { applyMaterialAction, depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
-import { completedAgeMonths, completedAgeYears, hasReachedAge, worldAgeYears } from '../src/engine/time'
+import { completedAgeMonths, completedAgeYears, elapsedAtWorldYear, hasReachedAge, SIMULATED_SECONDS_PER_YEAR, worldAgeYears, worldDayOfYear } from '../src/engine/time'
+import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
+import type { WorldEvent } from '../src/types/simulation'
+
+const yearsPerTick = TICK_SECONDS / SIMULATED_SECONDS_PER_YEAR
 
 test('l’Illumination suspend le corps dès le don puis le vieillissement reprend au même âge', () => {
   const world = generateWorld(42091)
@@ -17,15 +21,15 @@ test('l’Illumination suspend le corps dès le don puis le vieillissement repre
   const human = world.humans[0]
   human.age = human.illuminatedAtAge = 41.5
   const end = human.age + ILLUMINATION_YEARS
-  human.age = end - 0.5
+  human.age = end - yearsPerTick
   assert.equal(biologicalAge(human), 41.5)
-  updatePhysiology(world, 25, () => 0.5)
-  assert.equal(human.age, end)
+  updatePhysiology(world, TICK_SECONDS, () => 0.5)
+  assert.ok(Math.abs(human.age - end) < 1e-12)
   assert.equal(biologicalAge(human), 41.5)
   const resumed = structuredClone(world)
-  updatePhysiology(resumed, 25, () => 0.5)
-  assert.equal(biologicalAge(resumed.humans[0]), 42)
-  human.age = PHYSIOLOGY.maxAge + ILLUMINATION_YEARS - 0.001
+  updatePhysiology(resumed, TICK_SECONDS, () => 0.5)
+  assert.ok(Math.abs(biologicalAge(resumed.humans[0]) - (41.5 + yearsPerTick)) < 1e-12)
+  human.age = PHYSIOLOGY.maxAge + ILLUMINATION_YEARS - yearsPerTick
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
   assert.equal(world.humans.length, 0)
   assert.equal(human.age, 285)
@@ -43,7 +47,7 @@ test('la maturité biologique gouverne la reproduction même après une révéla
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
   resolveHumanBirths(world, () => 0.5, world.elapsedSeconds + TICK_SECONDS)
   assert.equal(world.humans.length, 2)
-  first.age = ILLUMINATION_YEARS + PHYSIOLOGY.adultAge - 0.001
+  first.age = ILLUMINATION_YEARS + PHYSIOLOGY.adultAge - yearsPerTick
   updatePhysiology(world, TICK_SECONDS, () => 0.5)
   world.elapsedSeconds += TICK_SECONDS
   requestMeeting(world, first, second)
@@ -74,38 +78,53 @@ test('le même corps gagne puis perd de la force et l’Illumination permet de s
   assert.equal(human.dna.strength, 0.5)
 })
 
-test('une même personne initialement âgée de 25 ans atteint 30 ans après cinq années à chaque vitesse', () => {
-  for (const speed of [1, 3, 10, 50] as const) {
-    const world = generateWorld(42091)
-    // Keep this clock test independent of encounters and learned foraging routes.
-    world.animals = []
-    world.humans = [world.humans[1]]
-    const engine = new SimulationEngine(world, { decide: () => ({ type: 'idle' }), learn: previous => ({ ...previous }) })
-    const id = 'human-2'
-    assert.equal(engine.world.humans.find(person => person.id === id)?.age, 25)
+test('une journée complète à ×1 et ×50 produit le même monde, les mêmes événements et le même anniversaire', () => {
+  const snapshot = generateWorld(42091)
+  const person = snapshot.humans.find(candidate => candidate.id === 'human-2')!
+  assert.equal(person.age, 25)
+  const end = elapsedAtWorldYear(snapshot, 5)
+  snapshot.elapsedSeconds = end - SECONDS_PER_DAY
+  const daysPerYear = SIMULATED_SECONDS_PER_YEAR / SECONDS_PER_DAY
+  assert.equal(SECONDS_PER_DAY, 120)
+  assert.equal(daysPerYear, 365)
+  // Reprise au début de la dernière journée de sa cinquième année dans l'archipel.
+  person.age = 30 - 1 / daysPerYear
+  person.hunger = person.thirst = 0
+  assert.equal(worldDayOfYear(snapshot.elapsedSeconds, snapshot.calendar), 365)
+
+  function day(speed: 1 | 50) {
+    const engine = new SimulationEngine(structuredClone(snapshot))
+    const events: WorldEvent[] = []
+    engine.subscribeEvents(event => events.push(event))
     engine.setSpeed(speed)
-    assert.equal(engine.advance(250 / speed), 5000)
-    const observed = engine.world.humans.find(person => person.id === id)
-    assert.ok(observed && Math.abs(observed.age - 30) < 1e-8, `âge à ×${speed}`)
-    assert.equal(worldAgeYears(engine.world.elapsedSeconds), 5)
+    let ticks = 0
+    // Les deux joueurs utilisent une cadence d'affichage identique.
+    const realFrames = SECONDS_PER_DAY * 60 / speed
+    for (let frame = 0; frame < realFrames; frame++) ticks += engine.advance(1 / 60)
+    assert.equal(ticks, SECONDS_PER_DAY / TICK_SECONDS)
+    const observed = engine.world.humans.find(candidate => candidate.id === person.id)
+    assert.ok(observed && Math.abs(observed.age - 30) < 1e-8)
     assert.equal(completedAgeYears(observed.age), 30)
     assert.equal(completedAgeMonths(observed.age), 360)
+    assert.equal(worldAgeYears(engine.world.elapsedSeconds, engine.world.calendar), 5)
+    assert.equal(worldDayOfYear(engine.world.elapsedSeconds, engine.world.calendar), 1)
+    assert.ok(events.length > 0)
+    return { world: engine.world, events }
   }
+  assert.deepEqual(day(1), day(50))
 })
 
 test('âges et saisons franchissent leur borne au même pas malgré les arrondis des sauvegardes', () => {
-  let now = 0
-  for (let tick = 1; tick <= 1000; tick++) now += TICK_SECONDS
-  assert.ok(now < 50)
-  for (const boundary of [now, 499999.9999194877]) {
-    const expected = boundary < 51 ? 1 : 10000
-    assert.equal(worldAgeYears(boundary - TICK_SECONDS), expected - 1)
-    assert.equal(climateAt(1, boundary - TICK_SECONDS).season, 'winter')
-    assert.equal(worldAgeYears(boundary), expected)
-    assert.equal(climateAt(1, boundary).season, 'spring')
-    assert.equal(seasonAt(boundary), 'spring')
+  for (const year of [1, 10_000]) {
+    const boundary = year * SIMULATED_SECONDS_PER_YEAR
+    const saved = boundary - 1e-8
+    assert.equal(worldAgeYears(saved - TICK_SECONDS), year - 1)
+    assert.equal(climateAt(1, saved - TICK_SECONDS).season, 'winter')
+    assert.equal(worldAgeYears(saved), year)
+    assert.equal(climateAt(1, saved).season, 'spring')
+    assert.equal(seasonAt(saved), 'spring')
   }
-  assert.equal(worldAgeYears(49.9999), 0)
+  assert.equal(worldAgeYears(SIMULATED_SECONDS_PER_YEAR - TICK_SECONDS / 2), 0)
   assert.equal(completedAgeYears(25.999), 25)
   assert.equal(completedAgeMonths(25.999), 311)
   assert.equal(completedAgeMonths(1 / 12 - 1e-12), 1)
@@ -115,14 +134,15 @@ test('âges et saisons franchissent leur borne au même pas malgré les arrondis
 
 test('la naissance à la fin de l’hiver porte la même date que le premier instant vécu par l’enfant', () => {
   const world = generateWorld(42091)
-  world.elapsedSeconds = 49.95
+  const boundary = elapsedAtWorldYear(world, 1)
+  world.elapsedSeconds = boundary - TICK_SECONDS
   world.animals = []
   world.humans.length = 2
   const [first, second] = world.humans
   Object.assign(second, { x: first.x, y: first.y })
   first.age = PHYSIOLOGY.adultAge
   requestMeeting(world, first, second)
-  first.nextDecisionAt = second.nextDecisionAt = 60
+  first.nextDecisionAt = second.nextDecisionAt = boundary + 10
   const engine = new SimulationEngine(world)
   engine.advance(TICK_SECONDS)
   const child = world.humans[2]
@@ -137,17 +157,18 @@ test('la naissance à la fin de l’hiver porte la même date que le premier ins
 
 test('une morsure fatale précède le temps de vieillissement, et le journal conserve cet ordre', () => {
   const world = generateWorld(42091)
-  world.elapsedSeconds = 49.95
+  const boundary = elapsedAtWorldYear(world, 1)
+  world.elapsedSeconds = boundary - TICK_SECONDS
   world.humans.length = 2
   const [elder, bitten] = world.humans
-  elder.age = PHYSIOLOGY.maxAge - TICK_SECONDS * PHYSIOLOGY.yearsPerSecond - 1e-12
+  elder.age = PHYSIOLOGY.maxAge - yearsPerTick - 1e-12
   bitten.health = 0
   bitten.age = 25.999
   updatePhysiology(world, TICK_SECONDS, () => 0.5, undefined, [
     { humanId: bitten.id, predatorId: 'animal-15', damage: 1, fatal: true },
   ])
   const entries = world.journal?.filter(entry => entry.message.includes('succombé'))
-  assert.deepEqual(entries?.map(entry => [entry.humanId, entry.at]), [[bitten.id, 49.95], [elder.id, 50]])
+  assert.deepEqual(entries?.map(entry => [entry.humanId, entry.at]), [[bitten.id, boundary - TICK_SECONDS], [elder.id, boundary]])
   assert.equal(elder.age, 85)
   assert.match(entries![0].message, /morsure.+25 ans/u)
   assert.match(entries![1].message, /vieillesse à 85 ans/u)
@@ -158,17 +179,18 @@ test('naissance et mort de vieillesse animales datent du terme du pas qui fait p
   world.humans = []
   const initial = world.animals.find(animal => animal.species === 'rabbit')!
   world.animals = ['animal-1', 'animal-2', 'animal-3'].map((id, i) => ({
-    ...initial, id, age: i === 2 ? 6 - 0.001 : 1, x: initial.x, y: initial.y, breedingReserve: 1, reproductionCooldown: 0,
+    ...initial, id, age: i === 2 ? 6 - yearsPerTick : 1, x: initial.x, y: initial.y, breedingReserve: 1, reproductionCooldown: 0,
   }))
-  world.elapsedSeconds = 49.95
+  const boundary = elapsedAtWorldYear(world, 1)
+  world.elapsedSeconds = boundary - TICK_SECONDS
   const elder = world.animals[2]
   updateWildlife(world, TICK_SECONDS, () => 0.5)
   assert.equal(elder.health, 0)
   const death = world.familyArchive?.find(entry => entry.id === 'animal-3')?.death
   assert.equal(death?.cause, 'de vieillesse')
   const birth = world.journal?.find(entry => entry.newbornId)
-  assert.equal(death?.at, 50)
-  assert.equal(birth?.at, 50)
+  assert.ok(death && Math.abs(death.at - boundary) < 1e-7)
+  assert.equal(birth?.at, boundary)
   assert.equal(world.animals.find(animal => animal.id === birth.newbornId)?.age, 0)
 })
 
@@ -178,7 +200,7 @@ test('le louveteau peut commencer une poursuite adulte après le pas où il atte
   world.humans = [person]
   world.animals = [{
     id: 'animal-12', species: 'wolf', kind: 'predator', x: person.x, y: person.y,
-    age: 2 - TICK_SECONDS * PHYSIOLOGY.yearsPerSecond, hunger: 100,
+    age: 2 - yearsPerTick, hunger: 100,
   }]
   assert.equal(updateWildlife(world, TICK_SECONDS, () => 0).length, 0)
   assert.ok(hasReachedAge(world.animals[0].age!, 2))

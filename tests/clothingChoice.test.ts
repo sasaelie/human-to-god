@@ -6,7 +6,7 @@ import { createFounder } from '../src/engine/mapGenerator'
 import { tearWornHide } from '../src/engine/materials'
 import { leaveRemains } from '../src/engine/remains'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { SIMULATED_SECONDS_PER_YEAR } from '../src/engine/time'
+import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
 import type { World } from '../src/types/simulation'
 
 // Observe real choices without selecting actions or changing the random stream.
@@ -30,7 +30,7 @@ function winterIsland(seed: number): World {
   Object.assign(human, { hunger: 0, thirst: 0, thermalLoad: -80 })
   human.dna.curiosity = 1
   const world: World = {
-    seed, randomState: seed, width: 52, height: 1, elapsedSeconds: 42, weatherControl: 'dry',
+    seed, randomState: seed, width: 52, height: 1, elapsedSeconds: SECONDS_PER_YEAR * 0.875, weatherControl: 'dry',
     islands: [{ id: 'main', name: 'Ouest', ...firstSite }, { id: 'southeast', name: 'Est', x: 40.5, y: 0.5 }],
     tiles: Array.from({ length: 52 }, (_, x) => x >= 18 && x < 22
       ? { biome: 'deep_water', island: null, elevation: -1 }
@@ -52,7 +52,7 @@ function tryAgain(world: World) {
 }
 
 test('après avoir ressenti un soulagement sous une peau, un habitant en recherche une autre sur une île inconnue', t => {
-  let learned = 0, repeatedWinter = 0, soughtAndWore = 0, woreAgain = 0, controlsWore = 0
+  let learned = 0, secondSiteTrials = 0, soughtAndWore = 0, woreAgain = 0, controlsWore = 0
   for (let seed = 1; seed <= 24; seed++) {
     const world = winterIsland(seed), human = world.humans[0]
     const observer = new ClothingObserver()
@@ -65,13 +65,13 @@ test('après avoir ressenti un soulagement sous une peau, un habitant en recherc
     if (!human.hide) continue
     assert.equal(human.hide, 'deer')
 
-    // Both replays start from this person's own memories and the same second cold spell.
+    // Both replays start from this person's own memories at the second, unfamiliar winter site.
     // The broken garment and its fragments stay at the original site on the other island.
     tearWornHide(world, human)
     assert.equal(human.hide, undefined)
-    simulation.advance(42 + SIMULATED_SECONDS_PER_YEAR - world.elapsedSeconds)
+    simulation.advance(SECONDS_PER_DAY / 12)
     if (!world.humans.includes(human) || (human.thermalLoad ?? 0) > -25) continue
-    repeatedWinter++
+    secondSiteTrials++
     human.x = 40.5
     leaveRemains(world, { id: 'animal-2', kind: 'prey', species: 'rabbit', x: 45.5, y: 0.5 })
     const control = structuredClone(world)
@@ -83,9 +83,9 @@ test('après avoir ressenti un soulagement sous une peau, un habitant en recherc
     if (forgotten.equipped) controlsWore++
     assert.equal(forgotten.sought, false)
   }
-  t.diagnostic(`Sur 24 mondes : ${learned} découvertes. Durant le second hiver, ${repeatedWinter} humains transis comparés. Nouvelle peau portée : ${woreAgain} avec souvenir, dont ${soughtAndWore} après une recherche motivée, ${controlsWore} chez les témoins.`)
-  assert.ok(repeatedWinter >= 8, 'plusieurs habitants doivent survivre et expérimenter les deux hivers')
-  assert.ok(soughtAndWore >= repeatedWinter / 2, 'le bénéfice découvert doit orienter les recherches ultérieures')
+  t.diagnostic(`Sur 24 mondes : ${learned} découvertes. Sur le second site en hiver, ${secondSiteTrials} humains transis comparés. Nouvelle peau portée : ${woreAgain} avec souvenir, dont ${soughtAndWore} après une recherche motivée, ${controlsWore} chez les témoins.`)
+  assert.ok(secondSiteTrials >= 8, 'plusieurs habitants doivent survivre et expérimenter les deux sites hivernaux')
+  assert.ok(soughtAndWore >= secondSiteTrials / 2, 'le bénéfice découvert doit orienter les recherches ultérieures')
   assert.ok(woreAgain > controlsWore, 'le souvenir doit augmenter le nombre de nouveaux vêtements effectivement portés')
 })
 
