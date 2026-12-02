@@ -1,7 +1,7 @@
 import type { MaterialObject } from '../types/materials'
 import type { Human, Knowledge, Position, Remains, World } from '../types/simulation'
 import type { AgentDecision } from './brain/AgentBrain'
-import { cellAt } from './disasterTerrain'
+import { cellAt, isFlooded } from './disasterTerrain'
 import { logHuman, recordIslandEvent } from './islandJournal'
 import { availableCarryMass, depositMaterial, materialProperties, materialReach, type MaterialVicinity } from './materials'
 import { FRESH_DECAY_LIMIT, settledAnimalCount } from './remains'
@@ -36,7 +36,7 @@ function reachable(world: World, human: Human, point: Position): boolean {
   return distanceSquared(human, point) <= handRangeSquared && traversableFraction(world, human, point) === 1
 }
 
-function harvestable(body: Remains): boolean {
+export function canHarvestMeat(body: Remains): boolean {
   return body.species !== 'human' && !body.meatTaken && body.decay < FRESH_DECAY_LIMIT
 }
 
@@ -47,7 +47,7 @@ function nearbyBody(world: World, human: Human, targetId?: string): Remains | un
   let range = handRangeSquared
   for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
     const body = bodies[i]
-    if (!harvestable(body) || (targetId !== undefined && body.sourceId !== targetId)) continue
+    if (!canHarvestMeat(body) || (targetId !== undefined && body.sourceId !== targetId)) continue
     const d = distanceSquared(human, body)
     if (d <= range && traversableFraction(world, human, body) === 1) {
       nearest = body
@@ -61,11 +61,17 @@ function firePosition(world: World, cell: number): Position {
   return { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
 }
 
+function heatsFood(world: World, fire: NonNullable<World['fires']>[number]): boolean {
+  const tile = world.tiles[fire.cell]
+  return fire.intensity > 0 && fire.fuel > 0 && !!tile && !tile.freshwater &&
+    tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' && !isFlooded(world, fire.cell)
+}
+
 export function visibleCookingFire(world: World, human: Human, sight: number, target?: number): MealPerception['fire'] {
   let nearest: MealPerception['fire']
   let range = sight ** 2
   for (const fire of world.fires ?? []) {
-    if (fire.intensity <= 0 || fire.fuel <= 0 || (target !== undefined && target !== fire.cell)) continue
+    if ((target !== undefined && target !== fire.cell) || !heatsFood(world, fire)) continue
     const pos = firePosition(world, fire.cell)
     const d = distanceSquared(human, pos)
     if (d > range || traversableFraction(world, human, pos) !== 1) continue
@@ -87,7 +93,7 @@ export function perceiveMeals(world: World, human: Human, vicinity: MaterialVici
     const stage = foodStage(object), pos = object.location
     if (!stage || pos.kind !== 'ground' || !reachable(world, human, pos)) continue
     const cell = cellAt(world, pos)
-    const atFire = world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ?? false
+    const atFire = world.fires?.some(fire => fire.cell === cell && heatsFood(world, fire)) ?? false
     portions.push({ id: object.id, stage, held: false, atFire })
   }
   if (!bodyId && !portions.length) return
@@ -98,15 +104,21 @@ export function perceiveMeals(world: World, human: Human, vicinity: MaterialVici
     sawCooking: human.sawMeatCook === true }
 }
 
+/** Harvest once from the same world stock, whether a human or the player moves the meat. */
+export function placeMeatFromRemains(world: World, body: Remains, point: Position): MaterialObject | undefined {
+  if (!world.remains?.includes(body) || !canHarvestMeat(body)) return
+  return depositMaterial(world, 'meat', point, servingMass, body.sourceId, () => {
+    if (!canHarvestMeat(body)) return false
+    body.meatTaken = true
+    return true
+  })
+}
+
 function cutMeat(world: World, human: Human, id: string): void {
   if (human.energy < 0.5 || availableCarryMass(world, human) < servingMass) return
   const body = nearbyBody(world, human, id)
   if (!body) return
-  const meal = depositMaterial(world, 'meat', body, servingMass, body.sourceId, () => {
-    if (!harvestable(body)) return false
-    body.meatTaken = true
-    return true
-  })
+  const meal = placeMeatFromRemains(world, body, body)
   if (!meal) return
   meal.location = { kind: 'carried', humanId: human.id }
   human.energy -= 0.5
@@ -159,7 +171,7 @@ export function resolveMeal(world: World, human: Human, action: MealAction): Mea
 /** Heat transforms existing ground pieces in simulated time; interrupted progress stays on the meat. */
 export function updateCooking(world: World, seconds: number): void {
   if (!world.fires?.length || !world.objects?.length || !(seconds > 0) || !Number.isFinite(seconds)) return
-  const heat = new Map(world.fires.filter(fire => fire.fuel > 0 && fire.intensity > 0).map(fire => [fire.cell, fire.intensity]))
+  const heat = new Map(world.fires.filter(fire => heatsFood(world, fire)).map(fire => [fire.cell, fire.intensity]))
   for (const piece of world.objects) {
     const place = piece.location
     if (place.kind !== 'ground' || foodStage(piece) !== 'raw') continue

@@ -8,6 +8,7 @@ import { isPredatorSpecies, isPreySpecies } from '../types/simulation'
 import { animalNames, archiveDeath, individualLabel, remainsLabel } from './family'
 import { inspectTree, plantTree, stopTreeGrowth } from './forest'
 import { materialLabel, moveGroundObject } from './materials'
+import { placeMeatFromRemains } from './cooking'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
 import { addSpring, isDryIslandTile } from './hydrology'
 import { createFounder } from './mapGenerator'
@@ -176,12 +177,19 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, message: 'Position inconnue.' }
   if (command.power === 'move_object') {
     const object = world.objects?.find(item => item.id === command.targetId)
-    if (!object || object.location.kind !== 'ground') return { ok: false, message: 'Cet objet n’est plus au sol.' }
     const cell = cellAt(world, command.point)
     const inPool = world.brinePools?.some(pool => pool.waterKg > 0 && cellAt(world, pool) === cell)
     if (!isDryIslandTile(world.tiles[cell]) || isFlooded(world, cell) || inPool) {
       return { ok: false, message: 'Touchez un sol émergé pour y déposer l’objet.' }
     }
+    if (!object) {
+      const body = world.remains?.find(item => item.sourceId === command.targetId)
+      if (!body) return { ok: false, message: 'Cet objet n’est plus au sol.' }
+      const portion = placeMeatFromRemains(world, body, command.point)
+      if (!portion) return { ok: false, message: 'Cette dépouille ne fournit plus de viande fraîche.' }
+      return { ok: true, objectId: portion.id, message: 'Une portion de viande fraîche a été prélevée et déposée.' }
+    }
+    if (object.location.kind !== 'ground') return { ok: false, message: 'Cet objet n’est plus au sol.' }
     moveGroundObject(world, object, command.point)
     return { ok: true, objectId: object.id, message: `Objet déposé · ${materialLabel(object)}.` }
   }

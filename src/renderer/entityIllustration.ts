@@ -196,6 +196,26 @@ export function pickGroundMaterial(world: World, point: Position, scale: number,
   }
 }
 
+export function pickBody(world: World, point: Position, scale: number, accept: (body: Remains) => boolean = () => true,
+  marked: (feet: Position, unit: number, draw: (ctx: Ink) => void) => boolean = () => true): string | undefined {
+  const margin = 2 / scale
+  const unit = remainsUnit(scale)
+  const bodies = world.remains ?? []
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    const body = bodies[i]
+    if (!accept(body) || (body.bonesTaken && !availableBones(body))) continue
+    const halfWidth = body.species === 'rabbit' && !hasAvailableHide(body) ? 9 : 14
+    if (Math.abs(body.x - point.x) <= halfWidth * unit + margin &&
+        point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin && marked(body, unit, ctx => {
+          if (body.bonesTaken) paintRemainingBones(ctx, availableBones(body))
+          else paintRemains(ctx, body.species, decayStage(body.decay))
+          if (hasAvailableHide(body)) paintLooseHide(ctx)
+        })) {
+      return body.sourceId
+    }
+  }
+}
+
 /** Walk the painted silhouettes front to back. Their world positions are at their feet. */
 export function pickIllustration(world: World, point: Position, scale: number, requireInk = false): MapHit {
   const margin = 2 / scale
@@ -254,21 +274,8 @@ export function pickIllustration(world: World, point: Position, scale: number, r
   const objectId = pickGroundMaterial(world, point, scale, marked)
   if (objectId) return { objectId }
   const objectUnit = materialUnit(scale)
-  const unit = remainsUnit(scale)
-  const bodies = world.remains ?? []
-  for (let i = bodies.length - 1; i >= 0; i--) {
-    const body = bodies[i]
-    if (body.bonesTaken && !availableBones(body)) continue
-    const halfWidth = body.species === 'rabbit' && !hasAvailableHide(body) ? 9 : 14
-    if (Math.abs(body.x - point.x) <= halfWidth * unit + margin &&
-        point.y >= body.y - 9 * unit - margin && point.y <= body.y + 6 * unit + margin && marked(body, unit, ctx => {
-          if (body.bonesTaken) paintRemainingBones(ctx, availableBones(body))
-          else paintRemains(ctx, body.species, decayStage(body.decay))
-          if (hasAvailableHide(body)) paintLooseHide(ctx)
-        })) {
-      return { remainsId: body.sourceId }
-    }
-  }
+  const remainsId = pickBody(world, point, scale, undefined, marked)
+  if (remainsId) return { remainsId }
   for (const pool of world.brinePools ?? []) {
     const dx = (point.x - pool.x) / (11 * objectUnit + margin)
     const dy = (point.y - pool.y) / (5 * objectUnit + margin)

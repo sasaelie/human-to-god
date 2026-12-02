@@ -60,3 +60,25 @@ test('un assemblage déplacé quitte son ancienne zone de couverture', () => {
   assert.equal(materialShelterAt(world, origin.x, origin.y), 0)
   assert.equal(materialShelterAt(world, destination.x, destination.y), cover)
 })
+
+test('un dépôt de viande prélève une seule portion sur une dépouille fraîche et conserve sa provenance', () => {
+  const world = clearing()
+  const fresh = { species: 'deer' as const, sourceId: 'animal-1', decay: 0, ...origin }
+  world.remains = [fresh, { species: 'rabbit', sourceId: 'animal-2', decay: 1, ...origin },
+    { species: 'human', sourceId: 'human-1', decay: 0, ...origin }]
+  world.tiles[2].freshwater = 'lake'
+  assert.equal(move(world, fresh.sourceId, { x: 2.5, y: 0.5 }).ok, false)
+  assert.equal(world.objects?.length, 0)
+  const result = move(world, fresh.sourceId, destination)
+  assert.ok(result.ok)
+  const portion = world.objects?.find(item => item.id === result.objectId)
+  assert.ok(portion)
+  assert.equal(portion.parts[0].kind, 'meat')
+  assert.equal(portion.parts[0].sourceId, fresh.sourceId)
+  assert.deepEqual(portion.location, { kind: 'ground', ...destination })
+  assert.ok(world.remains.includes(fresh))
+  for (const body of world.remains) assert.equal(move(world, body.sourceId, origin).ok, false)
+  assert.equal(world.objects?.length, 1)
+  assert.equal(move(world, portion.id, origin).ok, true)
+  assert.equal(world.objects?.length, 1)
+})

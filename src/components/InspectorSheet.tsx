@@ -212,6 +212,12 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
         {human.hideWarmth && human.hideWarmth.confidence > 0 && human.hideWarmth.value > 0 &&
           <p><strong>Expérience vécue.</strong> A ressenti moins de froid après avoir mis une peau. Confiance dans ce souvenir · {percent(human.hideWarmth.confidence)}.</p>}
       </section>
+      {(human.sawMeatCook || human.mealKnowledge) && <section className="natural-details">
+        <h3>Cuisson</h3>
+        {human.sawMeatCook && <p>A vu la viande cuire près d’un feu.</p>}
+        {human.mealKnowledge?.raw && <p>A goûté de la viande crue. Confiance dans ce souvenir · {percent(human.mealKnowledge.raw.confidence)}.</p>}
+        {human.mealKnowledge?.cooked && <p>A goûté de la viande cuite. Confiance dans ce souvenir · {percent(human.mealKnowledge.cooked.confidence)}.</p>}
+      </section>}
       {human.illuminatedAtAge !== undefined && <section className="natural-details">
         <h3>Illumination</h3>
         <p>Don reçu à {formatIndividualAge(human.illuminatedAtAge)}. Âge du corps · {formatIndividualAge(biologicalAge(human))}.</p>
@@ -219,7 +225,7 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           ? `Son corps recommencera à vieillir à ${formatIndividualAge(human.illuminatedAtAge + ILLUMINATION_YEARS)}.`
           : 'Les 200 ans de sursis sont écoulés. Son corps vieillit de nouveau.'}</p>
         <details><summary>Connaissances de la nature</summary>
-          <p>Les baies ambrées apaisent la faim et redonnent de l’énergie. Une proie capturée nourrit. L’eau douce apaise la soif.</p>
+          <p>Les baies ambrées apaisent la faim et redonnent de l’énergie. Une proie capturée nourrit. À portion égale, la viande cuite rassasie davantage et rend plus d’énergie. L’eau douce apaise la soif.</p>
           <p>Un feu proche réchauffe le corps. Le froid, le vent et la peau mouillée changent ses besoins. Un couvert soutenu au-dessus du sol réduit l’exposition à la pluie.</p>
           <p>Un bassin qui s’évapore peut laisser des cristaux de sel. L’eau apportée par la pluie peut les dissoudre. Du bois assez sec, maintenu au contact du feu, peut devenir du charbon.</p>
           <p>La masse, la dureté et la souplesse des pièces déterminent les gestes possibles. L’onglet Objets indique les effets que cette personne prévoit avec les matériaux à sa portée.</p>
@@ -280,6 +286,8 @@ function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
 
 function experienceLabel(kind: NeuralKind) {
   if (isGesture(kind)) return gestureLabels[kind]
+  if (kind === 'rawMeat') return 'Viande crue'
+  if (kind === 'cookedMeat') return 'Viande cuite'
   if (kind === 'coldExposure') return 'Exposition au froid'
   if (kind === 'heatExposure') return 'Exposition à la chaleur'
   if (kind === 'human') return knowledgeTopics.human.name
@@ -355,6 +363,7 @@ function Journal({ logs }: { logs: string[] }) {
 }
 
 interface NearbyClimate {
+  inCave?: boolean
   localDegrees: number
   airHumidity: number
   moisture: number
@@ -374,6 +383,7 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
     <dl><div><dt>Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div></dl>
     <h3>À cet endroit</h3>
     <dl>
+      {nearbyClimate.inCave && <div><dt>Abri</dt><dd>Dans la grotte</dd></div>}
       <div><dt>Température de l’air</dt><dd>{coordinate.format(nearbyClimate.localDegrees)} °C</dd></div>
       <div><dt>Humidité de l’air</dt><dd>{nearbyClimate.airHumidity} %</dd></div>
       <div><dt>Humidité du sol</dt><dd>{percent(nearbyClimate.moisture)}</dd></div>

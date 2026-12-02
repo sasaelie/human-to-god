@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
-import { foodStage, updateCooking } from '../src/engine/cooking'
+import { foodStage, placeMeatFromRemains, updateCooking } from '../src/engine/cooking'
 import { createFounder } from '../src/engine/mapGenerator'
 import { applyMaterialAction, depositMaterial } from '../src/engine/materials'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
@@ -42,6 +42,10 @@ test('la cuisson transforme une seule portion, interrompue hors du feu puis repr
   updateCooking(world, 20)
   assert.equal(piece.parts[0].cooked, 0.4)
   world.fires!.push(fire)
+  world.tiles[10].freshwater = 'river'
+  updateCooking(world, 20)
+  assert.equal(piece.parts[0].cooked, 0.4)
+  delete world.tiles[10].freshwater
   const rival = createFounder('human-2', 'Iris', human, () => 0.5)
   Object.assign(rival, { x: 6.5, y: 2.5, hunger: 90 })
   world.humans.push(rival)
@@ -95,4 +99,17 @@ test('les os et la viande déjà consommée ne fournissent aucune nouvelle porti
   body.meatTaken = true
   applyDecision(world, human, cut, brain, roll)
   assert.deepEqual(world.objects, [])
+})
+
+test('un prélèvement divin et un essai humain se partagent la même portion disponible', () => {
+  const { world, human } = clearing()
+  const body = world.remains![0]
+  assert.equal(placeMeatFromRemains(world, body, { x: -1, y: 0 }), undefined)
+  assert.equal(body.meatTaken, undefined)
+  const meal = placeMeatFromRemains(world, body, { x: 3.5, y: 1.5 })
+  assert.ok(meal)
+  applyDecision(world, human, { type: 'cutMeat', targetId: body.sourceId }, brain, roll)
+  assert.equal(world.objects?.length, 1)
+  updateCooking(world, 6)
+  assert.equal(foodStage(meal), 'cooked')
 })

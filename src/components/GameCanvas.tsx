@@ -8,7 +8,8 @@ import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, chargeAt, type ChargeMode, type ChargePress, type MapBounds, type MapView } from '../renderer/camera'
 import { pickCave, pickHearth } from '../renderer/landmarkIllustration'
-import { pickGroundMaterial, pickIllustration, type MapHit } from '../renderer/entityIllustration'
+import { canHarvestMeat } from '../engine/cooking'
+import { pickBody, pickGroundMaterial, pickIllustration, type MapHit } from '../renderer/entityIllustration'
 import { drawKeyboardTarget, drawSelection, isDivineEffect, MapEffects } from '../renderer/mapEffects'
 import { drawApparitions, pickApparition } from '../renderer/apparitionIllustration'
 import { drawWeather } from '../renderer/weatherIllustration'
@@ -266,7 +267,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
     const binding = bindCamera(canvas, camera, schedule, (point, radius, scale, charge) => {
       const { layers, inspecting, movingObjects } = current.current
       if (movingObjects) {
-        current.current.onTap?.(point, radius, { objectId: pickGroundMaterial(world, point, scale) }, charge)
+        const objectId = pickGroundMaterial(world, point, scale)
+        const remainsId = objectId ? undefined : pickBody(world, point, scale, canHarvestMeat)
+        current.current.onTap?.(point, radius, { objectId, remainsId }, charge)
         return
       }
       let hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}

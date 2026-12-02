@@ -145,7 +145,7 @@ export function GodDock({ active, choices, onSelect, onChange, placingAngel, onC
           </select>
         </label>
         {active === 'move_object' && <p className="intervention-tip" role="status">
-          {movingObject ? '2/2 · Touchez le sol où déposer l’objet.' : '1/2 · Touchez un objet au sol.'}
+          {movingObject ? '2/2 · Touchez le sol où déposer l’objet.' : '1/2 · Touchez un objet au sol ou une dépouille fraîche.'}
         </p>}
       </div>}
       {(animal || flora) && <div className="spawn-options glass" role="group" aria-label="Réglages du pouvoir">
