@@ -170,6 +170,34 @@ test('un témoin éveillé apprend le geste et son effet visible sans éprouver 
   assert.ok(witness.logs.some(line => line.includes('aucune modification visible')))
 })
 
+test('un témoin voit la peau passer sur les épaules, sans éprouver la chaleur du porteur', () => {
+  for (const fromBody of [true, false]) {
+    const world = clearing(), actor = world.humans[0]
+    const witness = createFounder('human-2', 'Aya', { x: 6.5, y: 4.5 }, exploit)
+    world.humans.push(witness)
+    // The impact has lowered what used to be a ridge between their eyes and hands.
+    world.tiles[4 * world.width + 5].elevation = 0.57
+    world.craters = [{ x: 5.5, y: 4.5, radius: 2, depth: 0.24 }]
+    if (fromBody) {
+      world.remains = [{ ...spot, species: 'deer', sourceId: 'animal-1', decay: 0 }]
+      applyDecision(world, actor, { type: 'takeHide', targetId: 'animal-1' }, brain, () => 0)
+    } else {
+      const skin = loose('object-2', 'hide')
+      skin.parts[0].species = 'deer'
+      skin.location = { kind: 'carried', humanId: actor.id }
+      world.objects!.push(skin)
+      applyDecision(world, actor, { type: 'manipulate', action: { gesture: 'wear', targetId: skin.id } }, brain, exploit)
+    }
+    assert.equal(actor.hide, 'deer')
+    const observed = witness.materialKnowledge?.find(practice => practice.gesture === 'wear')
+    assert.equal(observed?.source, 'observation')
+    assert.equal(observed.value, 0)
+    assert.equal(witness.neuralMemory, undefined)
+    assert.equal(witness.hide, undefined)
+    assert.ok(witness.logs.some(entry => entry.includes('la peau couvrait ses épaules')))
+  }
+})
+
 test('un même humain garde le lieu et la différence de récupération de deux repos sous une pluie froide', () => {
   const world = clearing(), human = world.humans[0]
   const support = loose('object-2', 'branch'), skin = loose('object-3', 'hide')

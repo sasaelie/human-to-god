@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { frenchWords, wordbookLimit } from '../src/engine/language'
 import { decayMemories } from '../src/engine/brain/cognitiveMemory'
@@ -82,6 +83,40 @@ test('l’Illumination fonctionne dans un archipel ancien au lexique plein et ga
   decayMemories(human, 120)
   decayMemories(peer, 120)
   assert.ok(human.spatialMemory[0].strength > peer.spatialMemory[0].strength)
+})
+
+test('rassasié au premier repas, un illuminé reconnaît ensuite ce que la baie apportera à son corps', () => {
+  for (const stored of [false, true]) {
+    const world = clearing(), human = world.humans[0], brain = new NeuralLearningBrain()
+    world.objects = []
+    world.remains = []
+    Object.assign(human, { hunger: 0, thirst: 0, energy: 35 })
+    world.resources.push({ id: 'resource-1', kind: 'berry_safe', x: human.x, y: human.y, regrowthRemaining: 0 })
+    applyDecision(world, human, { type: 'interact', targetId: 'resource-1' }, brain, () => 0.99)
+    const personal = structuredClone(human.neuralMemory)
+    assert.ok(personal)
+    assert.equal(human.knowledge.berry_safe.hungerRelief, undefined)
+    assert.ok(human.knowledge.berry_safe.energyRelief)
+    Object.assign(human, { hunger: 100, thirst: 0, energy: 100, health: 2 })
+    assert.equal(perceive(world, human).knowledge.berry_safe.hungerRelief, undefined)
+    assert.ok(new SimulationEngine(world).usePower({ power: 'illuminate', humanId: human.id }).ok)
+    if (stored) human.basket = { berry: 'berry_safe' }
+    else world.resources.push({ id: 'resource-2', kind: 'berry_safe', x: human.x, y: human.y, regrowthRemaining: 0 })
+
+    // Resume exactly the state produced by the previous release, with no relief of hunger on record.
+    const saved = structuredClone(world), recipient = saved.humans[0], engine = new SimulationEngine(saved)
+    const view = perceive(saved, recipient)
+    assert.ok(view.knowledge.berry_safe.hungerRelief)
+    assert.equal(view.knowledge.berry_safe.energyRelief, 0)
+    assert.equal(view.waterKnowledge?.fresh_water.thirstRelief, 0)
+    assert.ok(view.knowledge.prey.hungerRelief)
+    assert.equal(recipient.knowledge.berry_safe.hungerRelief, undefined)
+    assert.deepEqual(recipient.neuralMemory, personal)
+    engine.advance(0.25)
+    assert.ok(recipient.health > 0 && recipient.hunger < 66)
+    if (stored) assert.equal(recipient.basket?.berry, undefined)
+    else assert.ok(saved.resources[1].regrowthRemaining > 0)
+  }
 })
 
 test('la révélation anticipe des assemblages visibles et permet de quitter un foyer sans vécu inventé', () => {

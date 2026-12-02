@@ -146,7 +146,7 @@ export class SimulationEngine {
         learnFromRest(this.world, human, this.brain, emit)
         considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
-        learnFromExposure(this.world, human, this.brain, context)
+        learnFromExposure(this.world, human, this.brain, context, emit)
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const view = perceive(this.world, human, context, perceptionIndex, signs)

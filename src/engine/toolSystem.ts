@@ -1,6 +1,8 @@
 import type { BerryKind, Human, PredatorSpecies, World } from '../types/simulation'
 import type { CraftExperience, EntityExperience, ToolDecision } from './brain/AgentBrain'
 import { logHuman } from './brain/cognitiveMemory'
+import { observeWearingHide } from './brain/materialLearning'
+import { hideMotiveNote } from './brain/describeThought'
 import { animalNames } from './family'
 import { recordIslandEvent } from './islandJournal'
 import { hideWithinReach } from './remains'
@@ -51,7 +53,8 @@ export function useTool(
     human.activity = 'acting'
     if (success) {
       body.hideTaken = true
-      logTool(world, human, `a prélevé une peau de ${animalNames[body.species].toLocaleLowerCase('fr-FR')} et l’a passée sur ses épaules.`)
+      logTool(world, human, `a prélevé une peau de ${animalNames[body.species].toLocaleLowerCase('fr-FR')} et l’a passée sur ses épaules.${hideMotiveNote(human, decision.purpose)}`)
+      observeWearingHide(world, human)
     } else {
       logTool(world, human, `a essayé de détacher une peau de ${animalNames[body.species].toLocaleLowerCase('fr-FR')}, sans y parvenir.`)
     }

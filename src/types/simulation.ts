@@ -147,6 +147,17 @@ export interface Human extends Entity {
   basket?: { berry?: BerryKind }
   hide?: Animal['species']
   hideKnowledge?: Knowledge
+  /** Felt relief from wearing a hide in the cold, independent of harvesting skill. */
+  hideWarmth?: Knowledge
+  wornTrial?: Position & {
+    at: number
+    hide: AnimalSpecies
+    initialLoad: number
+    uncoveredLoad: number
+    weather: 'clear' | 'rain' | 'snow'
+    ambientExchange?: number
+    learned?: true
+  }
   craftKnowledge?: Knowledge
   barkGuard?: boolean
   guardKnowledge?: Knowledge

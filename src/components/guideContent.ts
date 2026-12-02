@@ -63,7 +63,7 @@ const entityTips = {
   'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
   'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
   Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
-  'Peau animale': 'Avant le stade des os, la fourrure brun clair près d’une dépouille animale indique une peau à prélever. Portée par un humain, elle arrête une morsure de loup puis se déchire.',
+  'Peau animale': 'Avant le stade des os, la fourrure brun clair près d’une dépouille animale indique une peau à prélever. Un habitant qui se couvre peut ressentir moins de froid et s’en souvenir ailleurs. Si la peau intercepte une morsure de loup, elle se déchire.',
   Ossements: 'La fiche d’un squelette indique le nombre d’os encore détachables. Chaque prélèvement réduit ce nombre. Les os détachés gardent leur origine.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
 
@@ -160,7 +160,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
           { label: 'Mémoire des expériences', icon: BookOpenText, text: 'Dans Mémoire, le court terme garde jusqu’à huit expériences pendant 24 secondes simulées. Le moyen terme en retient jusqu’à seize pendant 300 secondes pour les réutiliser. À long terme, son réseau conserve ce qu’il en a appris. Même après l’oubli d’un repas, son effet peut orienter un prochain choix.' },
           { label: 'Apprendre par l’essai', icon: Sprout, text: 'Chaque humain a son propre réseau neuronal sur votre appareil. Ses couches relient les conditions d’un essai à son résultat, par exemple l’énergie gagnée après avoir dormi sous un arbre. Seuls les résultats vécus entraînent ce réseau. Un humain peut se tromper ou réessayer parmi les possibilités du jeu. Les gestes appris peuvent servir à fabriquer un objet et à retrouver un abri.' },
-          { label: 'Journal individuel', icon: Feather, text: 'Lisez les dernières découvertes, les gestes et les rencontres. Après un décès, retrouvez la cause et les dernières entrées de la personne depuis le journal de l’île ou sa fiche familiale.' },
+          { label: 'Journal individuel', icon: Feather, text: 'L’onglet Savoirs indique la peau que porte l’habitant. Son journal garde la trace de ses gestes, du soulagement ressenti et des choix guidés par ses souvenirs. Après un décès, le journal de l’île et la fiche familiale conservent la cause et les dernières entrées de la personne.' },
         ],
       },
       {

@@ -18,6 +18,13 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly distance?: number
 }
 
+export interface VisibleHide extends Readonly<Position> {
+  readonly id: string
+  readonly kind: 'remains' | 'ground' | 'held'
+  readonly inReach: boolean
+}
+export type HideMotive = 'warmth' | 'imitation'
+
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
   readonly shelter?: import('./shelterLearning').ShelterPerception
@@ -42,7 +49,10 @@ export interface AgentPerception extends Readonly<Position> {
   readonly implement?: Readonly<ImplementPerception>
   readonly barkHere?: boolean
   readonly hideSourceHere?: string
+  readonly visibleHide?: VisibleHide
+  readonly wornHideId?: string
   readonly hideKnowledge?: Readonly<Knowledge>
+  readonly hideWarmth?: Readonly<Knowledge>
   readonly barkGuard?: boolean
   readonly guardKnowledge?: Readonly<Knowledge>
   readonly basket?: Readonly<{ berry?: BerryKind }>
@@ -62,7 +72,7 @@ export interface AgentPerception extends Readonly<Position> {
 export type ToolDecision =
   | { type: 'weave' }
   | { type: 'makeGuard' }
-  | { type: 'takeHide'; targetId: string }
+  | { type: 'takeHide'; targetId: string; purpose?: HideMotive }
   | { type: 'storeBerry'; targetId: string }
   | { type: 'eatStored' }
   | { type: 'discardStored' }
@@ -74,11 +84,11 @@ export type CollectiveDecision =
 export type AgentDecision =
   | CollectiveDecision
   | ToolDecision
-  | { type: 'manipulate'; action: MaterialAction; purpose?: 'shelter' }
+  | { type: 'manipulate'; action: MaterialAction; purpose?: 'shelter' | HideMotive }
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure'; targetId?: string }
+  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide'; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 
@@ -155,7 +165,17 @@ export interface ThermalExperience {
   readonly position: Readonly<Position>
 }
 
-export type Experience = ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
+/** Delayed feedback from a real worn material, independent of the effort to acquire it. */
+export interface WornExperience {
+  readonly action: 'wornExposure'
+  readonly kind: 'wear'
+  readonly coldRelief: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+  readonly position: Readonly<Position>
+}
+
+export type Experience = WornExperience | ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

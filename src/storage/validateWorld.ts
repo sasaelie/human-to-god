@@ -133,7 +133,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&
       optional(memory.guide, sight => encounter(sight) && guideResponses.some(response => response === sight.response)) &&
       optional(memory.guideTrust, knowledge))) return false
-  if (!optional(person.implementMemory, validImplementMemory) || !validShelterMemory(person, elapsedSeconds, inside)) return false
+  if (!optional(person.implementMemory, validImplementMemory) || !validShelterMemory(person, elapsedSeconds, inside, MATERIAL_PART_LIMIT)) return false
   if (!optional(person.materialKnowledge, validMaterialKnowledge) ||
       !optional(person.cooperation, exchanges => validCooperation(exchanges, person.id, inside, elapsedSeconds))) return false
   if (!optional(person.language, language => validLanguage(language, inside, elapsedSeconds))) return false
@@ -150,7 +150,12 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   const thermalIndex = (value: unknown) => between(value, -100, 100)
-  if (!optional(person.thermalLoad, thermalIndex) || !optional(person.previousThermalLoad, thermalIndex)) return false
+  if (!optional(person.thermalLoad, thermalIndex) || !optional(person.previousThermalLoad, thermalIndex) ||
+      !optional(person.hideWarmth, knowledge) || !optional(person.wornTrial, trial =>
+        record(trial) && inside(trial) && between(trial.at, 0, elapsedSeconds) &&
+        isAnimalSpecies(trial.hide) && thermalIndex(trial.initialLoad) && thermalIndex(trial.uncoveredLoad) &&
+        (trial.weather === 'clear' || trial.weather === 'rain' || trial.weather === 'snow') &&
+        optional(trial.ambientExchange, finite) && optional(trial.learned, flag => flag === true))) return false
   if (!optional(person.wetness, gauge) || !optional(person.thirst, gauge) || !optional(person.waterKnowledge, entry =>
     record(entry) && knowledge(entry.fresh_water) && knowledge(entry.salt_water))) return false
   if (![person.slowRemaining, person.reproductionCooldown].every(nonNegative)) return false

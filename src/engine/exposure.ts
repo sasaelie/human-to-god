@@ -63,6 +63,8 @@ export function coverAt(world: World, x: number, y: number): number {
 export const THERMAL_STRAIN_DAMAGE = 55
 
 export interface BodyExposure {
+  ambientExchange: number
+  retention: number
   restEfficiency: number
   heat: number
   cold: number
@@ -124,6 +126,10 @@ export function isWadingAt(world: World, cell: number): boolean {
     tile?.freshwater === 'river' || tile?.freshwater === 'lake'
 }
 
+export function thermalTarget(exchange: number): number {
+  return Math.max(-100, Math.min(100, 4.5 * Math.max(0, exchange - 28) - 3.1 * Math.max(0, 12 - exchange)))
+}
+
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): BodyExposure {
   const cover = coverAt(world, human.x, human.y)
@@ -151,9 +157,9 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
   const clothing = human.hide ? 3.5 : 0
   const work = human.moveDirection && human.activity === 'acting' ? 2 : 0
-  const exchange = air + sunlight + work + clothing + radiantHeat(world, cell) + 5 * humidity * hotAir
+  const ambientExchange = air + sunlight + work + radiantHeat(world, cell) + 5 * humidity * hotAir
     - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)
-  const target = Math.max(-100, Math.min(100, 4.5 * Math.max(0, exchange - 28) - 3.1 * Math.max(0, 12 - exchange)))
+  const target = thermalTarget(ambientExchange + clothing)
   const previous = human.thermalLoad ?? 0
   const decay = Math.exp(-0.15 * seconds)
   human.thermalLoad = target + (previous - target) * decay
@@ -161,5 +167,5 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const heat = Math.max(0, mean) / 100, cold = Math.max(0, -mean) / 100
   const healthLoss = Math.max(0, Math.abs(mean) - THERMAL_STRAIN_DAMAGE) * 0.013 * seconds
   const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
-  return { restEfficiency, heat, cold, healthLoss }
+  return { ambientExchange, retention: decay, restEfficiency, heat, cold, healthLoss }
 }

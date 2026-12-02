@@ -35,6 +35,8 @@ export class NeuralLearningBrain extends LocalLearningBrain {
     const visible = new Set(view.nearby.map(entity => entity.kind))
     if (view.basket?.berry) visible.add(view.basket.berry)
     for (const kind of visible) {
+      // These forecasts already express a certain physical consequence of ingestion.
+      if (view.illuminated && (kind === 'berry_safe' || kind === 'fresh_water')) continue
       if (isWaterKind(kind)) waterKnowledge[kind] = interpret(kind, waterKnowledge[kind])
       else knowledge[kind] = interpret(kind, knowledge[kind])
     }

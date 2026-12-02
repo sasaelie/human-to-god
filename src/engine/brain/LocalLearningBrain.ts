@@ -46,7 +46,7 @@ function steer(view: AgentPerception, desired: Position, reason: MoveReason, tar
       best = direction
     }
   }
-  if (!best || (reason === 'avoid' && alignment < 0)) return { type: 'idle' }
+  if (!best || (reason === 'avoid' && alignment < 0) || (reason === 'seekHide' && alignment <= 0)) return { type: 'idle' }
   return { type: 'move', direction: { x: best.x, y: best.y }, reason, targetId }
 }
 
@@ -102,6 +102,45 @@ interface ToolOption {
   trialWeight: number
 }
 
+function warmthInterest(view: AgentPerception): number {
+  const cold = Math.max(0, Math.min(1.5, -(view.thermalLoad ?? 0) / 55))
+  const learned = view.hideWarmth
+  const evidence = view.illuminated ? 1 : Math.sqrt(Math.max(0, learned?.value ?? 0) * (learned?.confidence ?? 0))
+  return cold * evidence
+}
+
+function chooseHide(view: AgentPerception, energy: number, warmth: number): ToolOption[] {
+  const hide = view.visibleHide ?? (view.hideSourceHere ?
+    { x: view.x, y: view.y, id: view.hideSourceHere, kind: 'remains', inReach: true } as const : undefined)
+  if (!hide) return []
+  const practice = view.hideKnowledge ?? unknown
+  const witnessed = view.materialKnowledge?.find(item =>
+    item.gesture === 'wear' && item.material === 'hide' && item.source === 'observation')
+  let action: AgentDecision
+  if (!hide.inReach) {
+    action = steer(view, { x: hide.x - view.x, y: hide.y - view.y }, 'seekHide', hide.id)
+    if (action.type !== 'move') return []
+  } else if (hide.kind === 'remains') {
+    if (view.energy < 4) return []
+    action = { type: 'takeHide', targetId: hide.id }
+  } else {
+    if (view.energy < 0.35) return []
+    action = { type: 'manipulate', action: { gesture: hide.kind === 'held' ? 'wear' : 'take', targetId: hide.id } }
+  }
+  const proximity = hide.inReach ? 1 : 1 / (1 + distance(view, hide) * 0.1)
+  const toolValue = hide.inReach ? Math.max(0, practice.value) * practice.confidence * energy : 0
+  // Seeing someone use the material can prompt imitation. Only personal relief or revelation predicts warmth.
+  const curiosity = energy * (1 - 0.75 * practice.confidence) * proximity
+  const options: ToolOption[] = [{ decision: action, score: toolValue, trialWeight: curiosity }]
+  if (witnessed && witnessed.confidence > 0) {
+    options.push({ decision: { ...action, purpose: 'imitation' }, score: 0, trialWeight: curiosity * witnessed.confidence })
+  }
+  if (warmth > 0) {
+    options.push({ decision: { ...action, purpose: 'warmth' }, score: warmth * proximity, trialWeight: 0 })
+  }
+  return options
+}
+
 /** A remembered place competes with food, water and rest only when the corresponding bodily need returns. */
 function thermalOptions(view: AgentPerception): ToolOption[] {
   const load = view.thermalLoad ?? 0
@@ -143,6 +182,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   if (shelter) options.push({ decision: { type: 'manipulate', action: shelter.action, purpose: 'shelter' },
     score: shelter.score, trialWeight: 0 })
   const energy = clamp01(view.energy / 100)
+  const warmth = warmthInterest(view)
   const signs = view.apparitions
   if (signs?.fright) {
     const fright = signs.fright
@@ -173,14 +213,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     options.push({ decision: { type: 'manipulate', action: view.implement.preparation },
       score: energy * appetite, trialWeight: 0 })
   }
-  if (view.hideSourceHere) {
-    const technique = view.hideKnowledge ?? unknown
-    options.push({
-      decision: { type: 'takeHide', targetId: view.hideSourceHere },
-      score: Math.max(0, technique.value) * technique.confidence * energy,
-      trialWeight: energy * (1 - 0.75 * technique.confidence),
-    })
-  }
+  options.push(...chooseHide(view, energy, warmth))
   if (view.fibresHere && !view.basket) {
     const technique = view.craftKnowledge ?? unknown
     options.push({
@@ -213,10 +246,11 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
       const effect = (known?.change ?? 0) * confidence
       const curiosity = view.dna.curiosity
       const interest = curiosity * effect * (1 - 0.95 * confidence)
+      const givingUpWarmth = action.gesture === 'drop' && action.targetId === view.wornHideId ? warmth : 0
       options.push({
         decision: { type: 'manipulate', action },
-        score: energy * ((known?.value ?? 0) * confidence + generalization + interest),
-        trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / trials.length,
+        score: energy * ((known?.value ?? 0) * confidence + generalization + interest) - givingUpWarmth,
+        trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / (trials.length * (1 + givingUpWarmth)),
       })
     }
   }

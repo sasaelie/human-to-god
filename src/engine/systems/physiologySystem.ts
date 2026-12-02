@@ -10,6 +10,7 @@ import { leaveRemains } from '../remains'
 import { hasReachedAge, remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
 import { moveHuman } from './humanMovement'
+import { trackWornExposure } from '../brain/wornExposure'
 import type { WildlifeBite } from './wildlifeSystem'
 
 export function emptyKnowledge(): Human['knowledge'] {
@@ -103,6 +104,7 @@ export function updatePhysiology(
     if (wasAlive) {
       if (human.activity === 'acting' && human.moveDirection) moveHuman(world, human, human.moveDirection, seconds)
       const exposure = updateBodyExposure(world, human, weather, seconds)
+      if (human.wornTrial) trackWornExposure(world, human, exposure, weather.weather, seconds)
       advanceVitals(human, seconds, exposure)
     }
     if (human.health <= 0) {

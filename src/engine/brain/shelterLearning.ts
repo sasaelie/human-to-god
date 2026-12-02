@@ -1,22 +1,32 @@
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity } from '../../types/materials'
-import type { ShelterLesson } from '../../types/shelterMemory'
 import type { Human, World } from '../../types/simulation'
 import type { AgentPerception } from './AgentBrain'
 import { climateOf } from '../climate'
-import { coverAt, isWadingAt } from '../exposure'
+import { canopyCoverAt, coverAt, isWadingAt } from '../exposure'
 import { cellAt } from '../disasterTerrain'
 import { logHuman } from '../islandJournal'
 import { canBind, materialNames, previewMaterialPickup, type BindingPiece, materialShelterAt, supportedArea } from '../materials'
 
-type Pair = ShelterLesson['materials']
-const samePair = (pair: Pair, a: MaterialKind, b: MaterialKind) =>
-  (pair[0] === a && pair[1] === b) || (pair[1] === a && pair[0] === b)
+const perceptible = 0.025
+const list = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
+const kindsOf = (piece: BindingPiece) => piece.parts.map(part => part.kind)
+
+/** Subtract individual ingredients, including repeated ones; reject pieces from a different assembly. */
+function missingKinds(wanted: MaterialKind[], present: MaterialKind[]): MaterialKind[] | undefined {
+  const missing = [...wanted]
+  for (const kind of present) {
+    const index = missing.indexOf(kind)
+    if (index < 0) return
+    missing.splice(index, 1)
+  }
+  return missing
+}
 
 export function recordShelterGesture(world: World, human: Human, action: MaterialAction, coverBefore: number): void {
   if (action.gesture === 'join') {
     const object = world.objects?.find(item => item.id === action.targetId)
-    if (object?.parts.length === 2) {
-      human.shelterTrial = { objectId: object.id, materials: [object.parts[0].kind, object.parts[1].kind], joinedAt: world.elapsedSeconds }
+    if (object && object.parts.length >= 2) {
+      human.shelterTrial = { objectId: object.id, materials: kindsOf(object), joinedAt: world.elapsedSeconds }
     }
     return
   }
@@ -40,14 +50,18 @@ export function assessShelterTrial(world: World, human: Human): void {
   if (world.elapsedSeconds - placed.at > 3 || Math.hypot(human.x - placed.x, human.y - placed.y) > 0.1 ||
       climateOf(world).weather !== placed.weather || isWadingAt(world, cellAt(world, human))) return
   const object = world.objects?.find(piece => piece.id === trial.objectId)
-  if (object?.location.kind !== 'ground' || Math.hypot(object.location.x - placed.x, object.location.y - placed.y) > 0.1) return
-  // Other roofs or an interrupted trial can make the change imperceptible.
+  if (object?.location.kind !== 'ground' || Math.hypot(object.location.x - placed.x, object.location.y - placed.y) > 0.1 ||
+      missingKinds(trial.materials, kindsOf(object))?.length !== 0) return
+
+  const canopy = canopyCoverAt(world, human.x, human.y)
+  const otherShelter = materialShelterAt(world, human.x, human.y, object)
+  const background = 1 - (1 - canopy) * (1 - otherShelter)
   const difference = coverAt(world, human.x, human.y) - placed.coverBefore
-  const otherCover = materialShelterAt(world, human.x, human.y, object)
-  if (difference > 0.025 && materialShelterAt(world, human.x, human.y) <= otherCover) return
+  // Background changes or an existing roof can mask the effect of this particular object.
+  if (Math.abs(background - placed.coverBefore) >= perceptible || (background >= perceptible && difference < perceptible)) return
   const previous = human.shelterLesson
-  const matched = previous && samePair(previous.materials, ...trial.materials)
-  if (difference < 0.025 && !matched) return
+  const matched = previous && missingKinds(previous.materials, trial.materials)?.length === 0
+  if (difference < perceptible && !matched) return
   const evidence = Math.max(0, Math.min(1, difference))
   if (previous && !matched && evidence < previous.relief * previous.confidence) return
   const confidence = matched ? previous.confidence : 0
@@ -55,16 +69,18 @@ export function assessShelterTrial(world: World, human: Human): void {
   human.shelterLesson = { materials: trial.materials, relief,
     confidence: confidence + (1 - confidence) * (0.32 + 0.25 * human.dna.curiosity), at: world.elapsedSeconds }
   const precipitation = placed.weather === 'rain' ? 'la pluie' : 'la neige'
-  logHuman(human, evidence > 0.025
-    ? `J’ai posé mon assemblage (${materialNames[trial.materials[0]]} et ${materialNames[trial.materials[1]]}). À cet endroit, ${precipitation} m’atteint moins.`
-    : 'Cette fois, en posant le même assemblage, je suis resté exposé.', world)
+  logHuman(human, evidence >= perceptible
+    ? `J’ai posé mon assemblage (${list.format(trial.materials.map(kind => materialNames[kind]))}). À cet endroit, ${precipitation} m’atteint moins.`
+    : `Après avoir posé le même assemblage, je sens toujours autant ${precipitation}.`, world)
 }
 
+interface PerceivedPiece { id: string; kinds: MaterialKind[] }
 export interface ShelterPerception {
-  pair: Pair
-  certainty: number
+  materials: MaterialKind[]
+  expectedRelief: number
   source: 'experience' | 'revelation'
-  held: { id: string; kinds: MaterialKind[] }[]
+  held: PerceivedPiece[]
+  pickups: PerceivedPiece[]
 }
 
 /** Only divine knowledge permits estimating a new combination's function without ever trying it. */
@@ -72,50 +88,61 @@ export function perceiveShelter(world: World, human: Human, cover: number, optio
   held: MaterialObject[], ground: { object: MaterialObject }[]): ShelterPerception | undefined {
   const learned = human.shelterLesson, illuminated = human.illuminatedAtAge !== undefined
   if ((!learned && !illuminated) || cover > 0.45 || climateOf(world).weather === 'clear' || isWadingAt(world, cellAt(world, human))) return
-  const hand = held.map(piece => ({ id: piece.id, kinds: piece.parts.map(part => part.kind) }))
+  const hand = held.map(piece => ({ id: piece.id, kinds: kindsOf(piece) }))
+  const pickups: PerceivedPiece[] = []
+  const local: BindingPiece[] = [...held]
+  for (const option of options) {
+    const piece = previewMaterialPickup(option, ground)
+    if (!piece) continue
+    local.push(piece)
+    pickups.push({ id: option.targetId, kinds: kindsOf(piece) })
+  }
   if (illuminated) {
-    const local: BindingPiece[] = [...held]
-    for (const option of options) {
-      const piece = previewMaterialPickup(option, ground)
-      if (piece) local.push(piece)
-    }
-    let best: Pair | undefined
-    let bestArea = 0.025
+    let best: MaterialKind[] | undefined
+    let bestArea = perceptible
     for (const [i, a] of local.entries()) {
-      if (a.parts.length >= 2 && held.some(piece => piece === a)) {
+      if (a.parts.length >= 2) {
         const area = supportedArea(a.parts)
-        if (area > bestArea) { bestArea = area; best = [a.parts[0].kind, a.parts[1].kind] }
+        if (area > bestArea) { bestArea = area; best = kindsOf(a) }
       }
       for (let j = i + 1; j < local.length; j++) {
         const b = local[j]
-        if (a.parts.length !== 1 || b.parts.length !== 1 || !canBind(a, b)) continue
-        const area = supportedArea([...a.parts, ...b.parts])
-        if (area > bestArea) { bestArea = area; best = [a.parts[0].kind, b.parts[0].kind] }
+        if (!canBind(a, b)) continue
+        const parts = [...a.parts, ...b.parts]
+        const area = supportedArea(parts)
+        if (area > bestArea) { bestArea = area; best = parts.map(part => part.kind) }
       }
     }
-    if (best) return { pair: best, certainty: 1, source: 'revelation', held: hand }
+    if (best) return { materials: best, expectedRelief: bestArea * 0.75, source: 'revelation', held: hand, pickups }
   }
-  if (!learned || learned.relief <= 0.025) return
+  if (!learned || learned.relief <= perceptible) return
   const retention = 1 / (1 + (world.elapsedSeconds - learned.at) / (600 + 2400 * learned.confidence))
-  return { pair: [...learned.materials], certainty: learned.confidence * retention, source: 'experience', held: hand }
+  return { materials: [...learned.materials], expectedRelief: learned.relief * retention, source: 'experience', held: hand, pickups }
 }
 
 /** Re-use a material sequence only when its effect is wanted and the necessary gesture is possible. */
 export function shelterChoice(view: AgentPerception): { action: MaterialAction; score: number } | undefined {
   const memory = view.shelter, options = view.materialOptions
   if (!memory || !options?.length) return
-  const held = memory.held, pair = memory.pair
-  const assembled = held.find(item => item.kinds.length >= 2 && samePair(pair, item.kinds[0], item.kinds[1]))
-  const joined = options.find(action => action.gesture === 'join' && action.otherMaterial && samePair(pair, action.material, action.otherMaterial))
-  const missing = [...pair]
-  for (const item of held) {
-    const i = missing.indexOf(item.kinds[0])
-    if (i !== -1) missing.splice(i, 1)
+  const { materials, held, pickups } = memory
+  const assembled = held.find(item => missingKinds(materials, item.kinds)?.length === 0)
+  let action: MaterialOpportunity | undefined
+  if (assembled) {
+    action = options.find(option => option.gesture === 'drop' && option.targetId === assembled.id)
+  } else {
+    const matching = held.filter(item => missingKinds(materials, item.kinds) !== undefined)
+    const missing = missingKinds(materials, matching.flatMap(item => item.kinds))
+    if (!missing) return
+    if (matching.length >= 2) {
+      action = options.find(option => option.gesture === 'join' && option.revealedChange !== false &&
+        matching.some(item => item.id === option.targetId) && matching.some(item => item.id === option.otherId))
+    } else {
+      action = options.find(option => (option.gesture === 'take' || option.gesture === 'detach') &&
+        pickups.some(piece => piece.id === option.targetId && missingKinds(missing, piece.kinds) !== undefined))
+    }
   }
-  const action = assembled ? options.find(action => action.gesture === 'drop' && action.targetId === assembled.id) :
-    joined ?? options.find(action => (action.gesture === 'take' || action.gesture === 'detach') && missing.includes(action.material))
   if (!action) return
   const wet = (view.neuralContext?.wetness ?? 0) / 100, cold = Math.max(0, -(view.thermalLoad ?? 0) / 100)
-  const score = memory.certainty * (0.85 + 0.65 * wet + cold) * (1 - (view.neuralContext?.canopyCover ?? 0))
+  const score = memory.expectedRelief * (1 + wet + cold) * (1 - (view.neuralContext?.canopyCover ?? 0))
   return { action, score }
 }

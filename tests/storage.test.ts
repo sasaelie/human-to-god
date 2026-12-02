@@ -7,7 +7,8 @@ import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS } from '../src/engine/constants'
-import { applyDecision } from '../src/engine/systems/interactionSystem'
+import { applyDecision, learnFromExposure, senseContext } from '../src/engine/systems/interactionSystem'
+import { updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { readTeachingKnowledge, teachingKinds } from '../src/engine/teaching'
@@ -18,7 +19,7 @@ import { graze } from '../src/engine/animalSociety'
 import { availableForage } from '../src/engine/forage'
 import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/engine/forest'
 import { applyMaterialAction, availableBones } from '../src/engine/materials'
-import { updateRemains } from '../src/engine/remains'
+import { leaveRemains, updateRemains } from '../src/engine/remains'
 import { availableShrubFiber } from '../src/engine/systems/resourceSystem'
 import { interceptBite, useTool } from '../src/engine/toolSystem'
 import { igniteFromLightning } from '../src/engine/fireSystem'
@@ -77,6 +78,41 @@ test('un brassard brisé puis carbonisé se sauvegarde avec la masse et la prove
   const resumed = await db.open().load()
   assert.ok(resumed)
   assert.deepEqual(resumed.world.objects?.filter(item => masses.has(item.id)), fragments)
+})
+
+test('un vêtement essayé juste avant la sauvegarde peut encore être associé au soulagement à la reprise', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const human = world.humans[0], deer = world.animals.splice(0, 1)[0]
+  Object.assign(deer, { x: human.x, y: human.y })
+  leaveRemains(world, deer)
+  world.weatherControl = 'dry'
+  human.thermalLoad = -60
+  const brain = new NeuralLearningBrain()
+  applyDecision(world, human, { type: 'takeHide', targetId: deer.id }, brain, () => 0)
+  assert.ok(human.wornTrial)
+  const weather = { weather: 'clear', season: 'winter', temperature: 0 } as const
+  const clock = { speed: 0, remainder: 0 } as const
+  updatePhysiology(world, TICK_SECONDS, () => 0.5, weather)
+  world.elapsedSeconds += TICK_SECONDS
+  assert.ok(!human.hideWarmth)
+  await writer.save({ world, clock })
+  const reader = db.open(), resumed = await reader.load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.world.humans[0].wornTrial, human.wornTrial)
+  for (const island of [world, resumed.world]) {
+    const wearer = island.humans[0]
+    updatePhysiology(island, 1, () => 0.5, weather)
+    island.elapsedSeconds++
+    learnFromExposure(island, wearer, brain, senseContext(island, wearer, weather.temperature))
+    assert.ok(wearer.hideWarmth && wearer.hideWarmth.confidence > 0)
+    assert.equal(wearer.wornTrial?.learned, true)
+  }
+  assert.deepEqual(world.humans[0].hideWarmth, resumed.world.humans[0].hideWarmth)
+  await reader.save({ world: resumed.world, clock })
+  const learned = await db.open().load()
+  assert.deepEqual(learned?.world.humans[0].hideWarmth, world.humans[0].hideWarmth)
 })
 
 test('une personne illuminée de plus de deux siècles retrouve son don après reprise', async t => {

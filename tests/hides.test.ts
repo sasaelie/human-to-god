@@ -5,7 +5,10 @@ import { transmitCulture } from '../src/engine/brain/cognitiveMemory'
 import { TICK_SECONDS, WILDLIFE } from '../src/engine/constants'
 import { createFounder } from '../src/engine/mapGenerator'
 import { BONES_DECAY_START, hasAvailableHide, updateRemains } from '../src/engine/remains'
-import { applyDecision, learnFromBites, perceive } from '../src/engine/systems/interactionSystem'
+import { applyDecision, learnFromBites, learnFromExposure, perceive, senseContext } from '../src/engine/systems/interactionSystem'
+import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
+import { updatePhysiology } from '../src/engine/systems/physiologySystem'
+import type { WeatherConditions } from '../src/engine/climate'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
 import { pickIllustration } from '../src/renderer/entityIllustration'
 import type { Remains, World } from '../src/types/simulation'
@@ -132,4 +135,54 @@ test('les trois squelettes animaux restent à leur place et inspectables après 
   Object.assign(human, { x: body.x, y: body.y })
   world.humans.push(human)
   assert.deepEqual(pickIllustration(world, body, 100), { humanId: human.id, entityId: human.id })
+})
+
+test('le premier soulagement ressenti sous une peau enseigne son usage sans la retirer', () => {
+  const { world, human, body } = clearing()
+  const neural = new NeuralLearningBrain()
+  const weather: WeatherConditions = { season: 'winter', weather: 'clear', temperature: 0 }
+  world.weatherControl = 'dry'
+  world.objects = []
+  human.thermalLoad = human.previousThermalLoad = -50
+  // Take a real skin into the hands, then wear it. The direct harvest path is tested separately below.
+  const act = (gesture: 'detach' | 'wear', targetId: string) =>
+    applyDecision(world, human, { type: 'manipulate', action: { gesture, targetId } }, neural, () => 0)
+  act('detach', body.sourceId)
+  const hide = world.objects?.find(item => item.parts[0].species === 'deer')
+  assert.ok(hide)
+  act('wear', hide.id)
+  assert.equal(human.hide, 'deer')
+  assert.ok(!Object.hasOwn(human, 'hideWarmth'))
+  for (let second = 0; second < 2; second++) {
+    updatePhysiology(world, 1, () => 0.5, weather)
+    world.elapsedSeconds++
+    learnFromExposure(world, human, neural, senseContext(world, human, weather.temperature))
+    assert.ok((human.hideWarmth?.value ?? 0) > 0)
+    assert.equal(human.hide, 'deer')
+  }
+  assert.equal(human.logs.filter(entry => entry.includes('Ressent moins le froid')).length, 1)
+  assert.equal(human.neuralMemory?.recent.filter(episode => episode.kind === 'wear' && episode.reward > 0).length, 1)
+  assert.equal(human.spatialMemory.some(place => place.kind === 'coldRelief'), false)
+})
+
+test('la chaleur du lieu, une peau perdue et un déplacement ne donnent pas une fausse leçon de vêtement', () => {
+  for (const situation of ['wear', 'warmPlace', 'moved', 'lostSkin', 'weatherChanged', 'cooling']) {
+    const { world, human } = clearing()
+    world.weatherControl = 'dry'
+    human.thermalLoad = human.previousThermalLoad = situation === 'cooling' ? -5 : -50
+    applyDecision(world, human, action, brain, () => 0)
+    assert.equal(human.hide, 'deer')
+    if (situation === 'moved') human.x += 1
+    if (situation === 'lostSkin') {
+      const worn = world.objects?.find(item => item.location.kind === 'carried' && item.location.worn)
+      assert.ok(worn)
+      applyDecision(world, human, { type: 'manipulate', action: { gesture: 'drop', targetId: worn.id } }, brain, () => 0)
+    }
+    const weather: WeatherConditions = { season: 'winter', weather: situation === 'weatherChanged' ? 'snow' : 'clear',
+      temperature: situation === 'warmPlace' ? 18 : 0 }
+    updatePhysiology(world, 1, () => 0.5, weather)
+    world.elapsedSeconds++
+    learnFromExposure(world, human, brain, senseContext(world, human, weather.temperature))
+    assert.equal(Boolean(human.hideWarmth?.confidence), situation === 'wear', situation)
+  }
 })

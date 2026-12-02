@@ -1,4 +1,5 @@
-import type { AgentDecision, AgentPerception, PerceivedEntity } from './AgentBrain'
+import type { AgentDecision, AgentPerception, HideMotive, PerceivedEntity } from './AgentBrain'
+import type { Human } from '../../types/simulation'
 import type { MaterialAction } from '../../types/materials'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
@@ -23,16 +24,29 @@ const materialThoughts: Record<MaterialAction['gesture'], string> = {
   wear: 'Je vais essayer de porter cette peau sur les épaules.',
 }
 
+export function hideMotiveNote(human: Human, purpose?: HideMotive | 'shelter'): string {
+  if (purpose === 'imitation') return ' Essaie le geste vu chez un autre habitant.'
+  if (purpose !== 'warmth') return ''
+  if (human.illuminatedAtAge !== undefined) return ' S’appuie sur le savoir reçu par illumination pour se couvrir.'
+  return human.hideWarmth?.confidence ? ' Se rappelle avoir eu moins froid en se couvrant.' : ''
+}
+
 /** A player-facing interpretation of the actual intent. It teaches the agent nothing. */
 export function describeThought(view: AgentPerception, decision: AgentDecision): string {
+  const motive = decision && 'purpose' in decision && decision.purpose === 'imitation' ? 'J’ai vu quelqu’un se couvrir avec une peau.' :
+    view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
+      'Je me rappelle avoir eu moins froid en portant une peau.'
   switch (decision?.type) {
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate':
+      if (decision.purpose === 'warmth' || decision.purpose === 'imitation') return `${motive} ${materialThoughts[decision.action.gesture]}`
       if (decision.purpose === 'shelter') return view.shelter?.source === 'revelation'
         ? `Je connais le moyen de m’abriter. ${materialThoughts[decision.action.gesture]}`
         : `Moins de pluie atteignait ma peau la dernière fois. ${materialThoughts[decision.action.gesture]}`
       return materialThoughts[decision.action.gesture]
     case 'move': {
+      if (decision.reason === 'seekHide') return decision.purpose ?
+        `${motive} Je vais vers la peau que j’aperçois.` : 'Je vais examiner la peau que j’aperçois.'
       const discomfort = (view.thermalLoad ?? 0) < 0 ? 'froid' : 'chaud'
       if (decision.reason === 'anticipateExposure') return 'D’après ce que je vois ici, mon corps sera moins exposé dans cette direction.'
       if (decision.reason === 'thermalRecall') return `J’ai ${discomfort}. Je retourne vers un endroit où je me sentais mieux.`
@@ -66,7 +80,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
     case 'weave': return 'Je vais essayer de tresser ces fibres.'
     case 'makeGuard': return 'Je vais essayer de façonner cette écorce.'
-    case 'takeHide': return 'Je vais essayer de prendre cette peau.'
+    case 'takeHide': return decision.purpose ?
+      `${motive} Je vais essayer de prélever cette peau pour la porter.` : 'Je vais essayer de prendre cette peau.'
     case 'storeBerry': return 'Je vais mettre une baie dans mon panier.'
     case 'eatStored': return 'Je vais goûter la baie que j’ai gardée.'
     case 'discardStored': return 'Je vais vider mon panier.'

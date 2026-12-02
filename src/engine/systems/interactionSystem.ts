@@ -9,6 +9,7 @@ import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Expe
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
+import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
@@ -16,11 +17,13 @@ import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
 import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
 import { anticipateExposure, coverAt } from '../exposure'
+import { beginWornExposure, measuredWornRelief } from '../brain/wornExposure'
 import { traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
-import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach } from '../materials'
+import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
-import { hideWithinReach } from '../remains'
+import { hideWithinReach, visibleHide } from '../remains'
+import { hideMotiveNote } from '../brain/describeThought'
 import { consumeBerry } from './resourceSystem'
 import { animalNames } from '../family'
 import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
@@ -32,7 +35,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -116,7 +119,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     })
   }
   const waterKnowledge = getWaterKnowledge(human)
-  const surroundings = materialsInReach(world, human)
+  const surroundings = materialsInReach(world, human, SIGHT_RADIUS)
+  const hide = visibleHide(world, human, SIGHT_RADIUS, surroundings)
   const materials = craftMaterialSources(world, human, surroundings)
   const walkableDirections = directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction }))
   const materialOptions = materialOpportunities(world, human, surroundings, localShrubs)
@@ -131,7 +135,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     thermalLoad: human.thermalLoad ?? 0,
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
-    waterKnowledge: { fresh_water: { ...waterKnowledge.fresh_water }, salt_water: { ...waterKnowledge.salt_water } },
+    waterKnowledge: { fresh_water: perceivedNourishment(human, 'fresh_water', waterKnowledge.fresh_water), salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health,
     cooperation: collectivePerception(human),
     ...(apparitions && { apparitions }),
@@ -140,16 +144,20 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     isSleeping: human.activity === 'sleeping',
     implement: senseImplements(human, materialOptions, surroundings),
     fibresHere: !!materials.fiber, barkHere: !!materials.branch,
-    hideSourceHere: hideWithinReach(world, human)?.sourceId,
+    visibleHide: hide,
+    wornHideId: surroundings.equipped.find(object => object.location.kind === 'carried' && object.location.worn)?.id,
+    hideSourceHere: hide?.kind === 'remains' ? (hide.inReach ? hide.id : undefined) :
+      hide && hideWithinReach(world, human)?.sourceId,
     hideKnowledge: { ...(human.hideKnowledge ?? unknownRest) },
+    hideWarmth: human.hideWarmth && { ...human.hideWarmth },
     barkGuard: !!human.barkGuard,
     guardKnowledge: { ...(human.guardKnowledge ?? unknownRest) },
     basket: human.basket ? { ...human.basket } : undefined,
     craftKnowledge: { ...(human.craftKnowledge ?? unknownRest) },
     restKnowledge: { ...(human.restKnowledge ?? unknownRest) },
     knowledge: {
-      berry_safe: { ...human.knowledge.berry_safe }, berry_toxic: { ...human.knowledge.berry_toxic },
-      prey: { ...human.knowledge.prey }, predator: { ...human.knowledge.predator }, human: { ...human.knowledge.human },
+      berry_safe: perceivedNourishment(human, 'berry_safe', human.knowledge.berry_safe), berry_toxic: { ...human.knowledge.berry_toxic },
+      prey: perceivedNourishment(human, 'prey', human.knowledge.prey), predator: { ...human.knowledge.predator }, human: { ...human.knowledge.human },
     },
     spatialMemory: human.spatialMemory.map(memory => ({ ...memory })),
     nearby: observations.map(match => match.percept),
@@ -182,11 +190,28 @@ function reinforced(
 }
 
 /** Attribute a perceptible bodily change to a visited place, with revisable, individual evidence. */
-export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext): void {
+export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext, emit?: WorldEventSink): void {
   const current = human.thermalLoad ?? 0
   assessShelterTrial(world, human)
   const previous = human.previousThermalLoad
   human.previousThermalLoad = current
+  const reliefFromWear = measuredWornRelief(human)
+  if (reliefFromWear > 0 && human.wornTrial) {
+    if (!human.wornTrial.learned) {
+      human.wornTrial.learned = true
+      const previousWarmth = human.hideWarmth ?? unknownRest
+      human.hideWarmth = reinforced(world, human, brain, previousWarmth, {
+        action: 'wornExposure', kind: 'wear', coldRelief: reliefFromWear, position: { x: human.x, y: human.y },
+        deltaHealth: 0, deltaHunger: 0,
+      }, context)
+      logHuman(human, 'Ressent moins le froid depuis que cette peau lui couvre le corps.', world)
+      if (!previousWarmth.confidence && human.hideWarmth.confidence > 0) {
+        emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
+      }
+    }
+    // A relief already explained by a gesture at this spot is not evidence about the spot itself.
+    if (previous !== undefined && previous < 0 && current >= previous) return
+  }
   if (previous === undefined || Math.max(Math.abs(previous), Math.abs(current)) < 18) return
   const deltaDiscomfort = Math.abs(current) - Math.abs(previous)
   if (Math.abs(deltaDiscomfort) < 1.4 || previous * current < 0) return
@@ -336,6 +361,15 @@ export function applyDecision(
     if (!Number.isFinite(magnitude) || magnitude === 0) return
     const step = { x: direction.x / magnitude, y: direction.y / magnitude }
     if (!walkable(world, human, step)) return
+    if (decision.reason === 'seekHide') {
+      if (!decision.targetId) return
+      const source = visibleHide(world, human, SIGHT_RADIUS, materialsInReach(world, human, SIGHT_RADIUS), decision.targetId)
+      if (!source || source.inReach || step.x * (source.x - human.x) + step.y * (source.y - human.y) <= 0) return
+      human.activity = 'acting'
+      human.moveDirection = step
+      logHuman(human, `Se rapproche pour examiner une peau.${hideMotiveNote(human, decision.purpose)}`)
+      return
+    }
     const target = decision.targetId === undefined ? undefined : findVisibleTarget(world, human, decision.targetId)
     if (decision.targetId !== undefined && !target) return
     human.activity = 'acting'
@@ -349,11 +383,16 @@ export function applyDecision(
   }
 
   if (decision?.type === 'manipulate') {
+    if (decision.purpose === 'warmth' || decision.purpose === 'imitation') {
+      const source = world.objects?.find(object => object.id === decision.action.targetId)
+      if (human.hide || !source || !wearableSpecies(source)) return
+    }
     const coverBefore = human.shelterTrial && decision.action.gesture === 'drop'
       ? context?.canopyCover ?? coverAt(world, human.x, human.y) : 0
     const observed = applyMaterialAction(world, human, decision.action)
     if (!observed) return
     if (observed.success) recordShelterGesture(world, human, decision.action, coverBefore)
+    if (observed.success && observed.gesture === 'wear') beginWornExposure(world, human)
     const { gesture, material, otherMaterial } = observed
     const previous = human.materialKnowledge?.find(practice => samePractice(practice, observed))
     const changed = observed.massMoved > 0 || observed.abrasionGain > 0 || observed.joined
@@ -368,7 +407,9 @@ export function applyDecision(
     storePractice(human, { gesture, material, ...(otherMaterial && { otherMaterial }), ...knowledge,
       change: priorChange + rate * (Number(changed) - priorChange), source: 'experience' })
     human.activity = 'acting'
-    logHuman(human, observed.message, firstTrial || discovery ? world : undefined)
+    const motive = observed.success && material === 'hide' && (gesture === 'wear' || gesture === 'take')
+      ? hideMotiveNote(human, decision.purpose) : ''
+    logHuman(human, observed.message + motive, firstTrial || discovery ? world : undefined)
     observeMaterialTrial(world, human, observed, changed)
     if (discovery) emit?.({ kind: 'discovery', from: { x: human.x, y: human.y }, humanId: human.id })
     return
@@ -377,6 +418,7 @@ export function applyDecision(
       decision?.type === 'eatStored' || decision?.type === 'discardStored') {
     const experience = useTool(world, human, decision, random)
     if (experience && 'capacityGained' in experience) {
+      if (experience.action === 'takeHide' && experience.capacityGained) beginWornExposure(world, human)
       const knowledge = techniqueField[experience.kind]
       human[knowledge] = reinforced(world, human, brain, human[knowledge] ?? unknownRest, experience, context)
       if (experience.capacityGained && human[knowledge].confidence > 0) {

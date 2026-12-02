@@ -14,7 +14,7 @@ export const MATERIAL_HAND_LIMIT = 2
 export const MAX_PART_MASS = 50
 export const boneYields = { rabbit: 3, deer: 12, wolf: 8, ibex: 10, beaver: 5, fox: 6, human: 10 } as const satisfies Record<Remains['species'], number>
 const boneMassKg = { rabbit: 0.012, deer: 0.28, wolf: 0.11, ibex: 0.20, beaver: 0.06, fox: 0.05, human: 0.20 } as const
-const hideMassKg = { rabbit: 0.18, deer: 1.4, wolf: 0.83, ibex: 1.0, beaver: 0.45, fox: 0.36 } as const
+export const hideMassKg = { rabbit: 0.18, deer: 1.4, wolf: 0.83, ibex: 1.0, beaver: 0.45, fox: 0.36 } as const
 export const materialNames = {
   stone: 'pierre', branch: 'branche', fiber: 'fibre végétale', bone: 'os',
   salt: 'sel', charcoal: 'charbon de bois', clay: 'argile', mineral: 'minéral', hide: 'peau',
@@ -173,7 +173,8 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
   }
 }
 
-const reachSquared = 1.65 ** 2
+export const materialReach = 1.65
+const reachSquared = materialReach ** 2
 function withinReach(world: World, human: Human, point: Position): boolean {
   return (human.x - point.x) ** 2 + (human.y - point.y) ** 2 <= reachSquared &&
     traversableFraction(world, human, point) === 1
@@ -187,7 +188,7 @@ function worn(object: MaterialObject): boolean {
   return object.location.kind === 'carried' && object.location.worn === true
 }
 
-function wearableSpecies(object: MaterialObject): Animal['species'] | undefined {
+export function wearableSpecies(object: MaterialObject): Animal['species'] | undefined {
   const first = object.parts[0]
   return object.parts.length === 1 && first.kind === 'hide' && !first.fragmentOf ? first.species : undefined
 }
@@ -310,26 +311,28 @@ function detachMaterial(world: World, human: Human, sourceId: string, free: numb
 
 const heldMass = (objects: MaterialObject[]) => objects.reduce((total, object) => total + materialMass(object), 0)
 
-export function canLiftHide(world: World, human: Human, species: Animal['species']): boolean {
-  const held = carriedObjects(world, human.id).filter(inHand)
-  return held.length < MATERIAL_HAND_LIMIT && heldMass(held) + hideMassKg[species] <= liftingCapacity(human)
+export function availableCarryMass(world: World, human: Human, held = carriedObjects(world, human.id).filter(inHand)): number {
+  return held.length < MATERIAL_HAND_LIMIT ? liftingCapacity(human) - heldMass(held) : 0
 }
 
-interface MaterialVicinity {
+export interface MaterialVicinity {
   held: MaterialObject[]
   equipped: MaterialObject[]
   ground: { object: MaterialObject; distance: number }[]
+  looseHides: MaterialObject[]
 }
 
 /** One read of the current positions for the crafting and manipulation senses of this decision. */
-export function materialsInReach(world: World, human: Human): MaterialVicinity {
-  const result: MaterialVicinity = { held: [], equipped: [], ground: [] }
+export function materialsInReach(world: World, human: Human, sight = 0): MaterialVicinity {
+  const result: MaterialVicinity = { held: [], equipped: [], ground: [], looseHides: [] }
+  const sightSquared = sight * sight
   for (const object of world.objects ?? []) {
     if (object.location.kind === 'carried') {
       if (object.location.humanId === human.id) (inHand(object) ? result.held : result.equipped).push(object)
     } else {
       const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
       if (distance <= reachSquared) result.ground.push({ object, distance })
+      if (!human.hide && sight > 0 && distance <= sightSquared && wearableSpecies(object)) result.looseHides.push(object)
     }
   }
   return result
@@ -368,8 +371,7 @@ export function materialOpportunities(world: World, human: Human, surroundings =
   const { held, ground: local, equipped } = surroundings
   const actions: MaterialOpportunity[] = []
   for (const object of equipped) actions.push({ gesture: 'drop', targetId: object.id, material: mainMaterial(object) })
-  const load = heldMass(held)
-  const free = held.length < MATERIAL_HAND_LIMIT ? liftingCapacity(human) - load : 0
+  const free = availableCarryMass(world, human, held)
   const nearby = new Map<MaterialKind, Candidate>(), liftable = new Map<MaterialKind, Candidate>()
   for (const candidate of local) {
     const { object, distance } = candidate

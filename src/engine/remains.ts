@@ -1,6 +1,7 @@
 import type { Animal, Human, Remains, World } from '../types/simulation'
 import { BONES_DECAY_START, RESOURCES } from './constants'
-import { canLiftHide, dropMaterialsAtDeath } from './materials'
+import type { VisibleHide } from './brain/AgentBrain'
+import { availableCarryMass, dropMaterialsAtDeath, hideMassKg, materialMass, materialReach, wearableSpecies, type MaterialVicinity } from './materials'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
@@ -32,18 +33,46 @@ export function settledAnimalCount(bodies: Remains[]): number {
   return first
 }
 
-export function hideWithinReach(world: World, human: Human, sourceId?: string) {
+function nearestHarvestableHide(world: World, human: Human, radius: number, free: number, sourceId?: string) {
   const bodies = world.remains
-  if (human.hide || !bodies?.length) return
+  if (human.hide || !bodies?.length || free <= 0) return
   let best: (Remains & { species: Animal['species'] }) | undefined
-  let distance = RESOURCES.eatRadius ** 2
+  let distance = radius ** 2
   for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
     const body = bodies[i]
     if (!hasAvailableHide(body) || (sourceId !== undefined && body.sourceId !== sourceId)) continue
     const squared = (body.x - human.x) ** 2 + (body.y - human.y) ** 2
-    if (squared > distance || traversableFraction(world, human, body) !== 1 || !canLiftHide(world, human, body.species)) continue
+    if (squared > distance || hideMassKg[body.species] > free || traversableFraction(world, human, body) !== 1) continue
     best = body
     distance = squared
+  }
+  return best
+}
+
+export function hideWithinReach(world: World, human: Human, sourceId?: string) {
+  return nearestHarvestableHide(world, human, RESOURCES.eatRadius, availableCarryMass(world, human), sourceId)
+}
+
+/** Perceive only a real, reachable source. Handling range depends on the next physical gesture. */
+export function visibleHide(world: World, human: Human, sight: number, vicinity: MaterialVicinity, targetId?: string): VisibleHide | undefined {
+  if (human.hide) return
+  const held = vicinity.held.find(object => wearableSpecies(object) && (!targetId || object.id === targetId))
+  if (held) return { id: held.id, kind: 'held', x: human.x, y: human.y, inReach: true }
+  const free = availableCarryMass(world, human, vicinity.held)
+  let best: VisibleHide | undefined
+  let range = sight
+  const body = nearestHarvestableHide(world, human, sight, free, targetId)
+  if (body) {
+    range = Math.hypot(body.x - human.x, body.y - human.y)
+    best = { id: body.sourceId, kind: 'remains', x: body.x, y: body.y, inReach: range <= RESOURCES.eatRadius }
+  }
+  for (const object of vicinity.looseHides) {
+    const spot = object.location
+    if (spot.kind !== 'ground' || (targetId && object.id !== targetId) || materialMass(object) > free) continue
+    const distance = Math.hypot(spot.x - human.x, spot.y - human.y)
+    if (distance > range || traversableFraction(world, human, spot) !== 1) continue
+    best = { id: object.id, kind: 'ground', x: spot.x, y: spot.y, inReach: distance <= materialReach }
+    range = distance
   }
   return best
 }

@@ -206,6 +206,12 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           <small>Il y a {coordinate.format(Math.max(0, at - human.thought.at))} s simulées.</small></> :
           <p>En attente de sa première décision observée.</p>}
       </section>
+      <section className="natural-details" aria-label="Vêtement">
+        <dl><div><dt>Peau portée</dt><dd>{human.hide ? animalNames[human.hide] : 'Aucune'}</dd></div></dl>
+        {human.illuminatedAtAge !== undefined && <p><strong>Savoir révélé.</strong> Une peau portée peut atténuer le froid.</p>}
+        {human.hideWarmth && human.hideWarmth.confidence > 0 && human.hideWarmth.value > 0 &&
+          <p><strong>Expérience vécue.</strong> A ressenti moins de froid après avoir mis une peau. Confiance dans ce souvenir · {percent(human.hideWarmth.confidence)}.</p>}
+      </section>
       {human.illuminatedAtAge !== undefined && <section className="natural-details">
         <h3>Illumination</h3>
         <p>Don reçu à {formatIndividualAge(human.illuminatedAtAge)}. Âge du corps · {formatIndividualAge(biologicalAge(human))}.</p>
@@ -213,6 +219,7 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           ? `Son corps recommencera à vieillir à ${formatIndividualAge(human.illuminatedAtAge + ILLUMINATION_YEARS)}.`
           : 'Les 200 ans de sursis sont écoulés. Son corps vieillit de nouveau.'}</p>
         <details><summary>Connaissances de la nature</summary>
+          <p>Les baies ambrées apaisent la faim et redonnent de l’énergie. Une proie capturée nourrit. L’eau douce apaise la soif.</p>
           <p>Un feu proche réchauffe le corps. Le froid, le vent et la peau mouillée changent ses besoins. Un couvert soutenu au-dessus du sol réduit l’exposition à la pluie.</p>
           <p>Un bassin qui s’évapore peut laisser des cristaux de sel. L’eau apportée par la pluie peut les dissoudre. Du bois assez sec, maintenu au contact du feu, peut devenir du charbon.</p>
           <p>La masse, la dureté et la souplesse des pièces déterminent les gestes possibles. L’onglet Objets indique les effets que cette personne prévoit avec les matériaux à sa portée.</p>
@@ -243,8 +250,6 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
           <dt><Shield size={16} aria-hidden="true" />Protection d’écorce</dt>
           <dd>{human.barkGuard ? 'Portée' : 'Aucune'}</dd>
         </div>
-        <div><dt><PawPrint size={16} aria-hidden="true" />Peau portée</dt>
-          <dd>{human.hide ? animalNames[human.hide] : 'Aucune'}</dd></div>
       </dl>
     </>
   )

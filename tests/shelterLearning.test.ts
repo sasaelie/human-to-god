@@ -2,6 +2,8 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { createFounder } from '../src/engine/mapGenerator'
+import { assessShelterTrial, shelterChoice } from '../src/engine/brain/shelterLearning'
+import type { MaterialAction } from '../src/types/materials'
 import { depositMaterial, materialShelterAt } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
@@ -86,4 +88,79 @@ test('un simple assemblage au sec ne donne aucune connaissance de sa protection 
   applyDecision(world, human, {type: 'manipulate', action: { gesture: 'drop', targetId: a.id }}, brain, () => 0.99)
   new SimulationEngine(world).advance(2)
   assert.equal(human.shelterLesson, undefined)
+})
+
+
+function gesture(world: World, action: MaterialAction) {
+  applyDecision(world, world.humans[0], { type: 'manipulate', action }, new NeuralLearningBrain(), () => 0.99)
+}
+
+test('la protection d’un assemblage enrichi et sa reconstruction dépendent de toutes les pièces utilisées', () => {
+  const world = camp(36)
+  const human = world.humans[0]
+  const [stick, hide] = world.objects!
+  const fibre = depositMaterial(world, 'fiber', human, 0.09)!
+  gesture(world, { gesture: 'take', targetId: stick.id })
+  gesture(world, { gesture: 'take', targetId: fibre.id })
+  gesture(world, { gesture: 'join', targetId: stick.id, otherId: fibre.id })
+  gesture(world, { gesture: 'take', targetId: hide.id })
+  gesture(world, { gesture: 'join', targetId: stick.id, otherId: hide.id })
+  gesture(world, { gesture: 'drop', targetId: stick.id })
+  world.elapsedSeconds += 0.5
+  assessShelterTrial(world, human)
+  const lesson = human.shelterLesson
+  assert.ok(lesson)
+  assert.deepEqual(lesson.materials, ['branch', 'fiber', 'hide'])
+  assert.ok(Math.abs(lesson.relief - materialShelterAt(world, human.x, human.y)) < 1e-8)
+  assert.ok(human.logs.at(-1)?.includes('peau'))
+
+  const next = camp(36, 9), learner = next.humans[0]
+  next.elapsedSeconds = world.elapsedSeconds
+  learner.shelterLesson = structuredClone(lesson)
+  depositMaterial(next, 'fiber', learner, 0.09)
+  for (let turn = 0; turn < 6; turn++) {
+    const choice = shelterChoice(perceive(next, learner))
+    assert.ok(choice, `geste de reconstruction ${turn + 1}`)
+    gesture(next, choice.action)
+  }
+  assert.equal(next.objects!.length, 1)
+  assert.deepEqual(next.objects![0].parts.map(part => part.kind).sort(), ['branch', 'fiber', 'hide'])
+  assert.ok(Math.abs(lesson.relief - materialShelterAt(next, learner.x, learner.y)) < 1e-8)
+})
+
+test('un autre toit masque l’essai ; une protection réellement plus faible réduit la priorité de reconstruction', () => {
+  const world = camp(36), human = world.humans[0]
+  const placePair = (world: World, stickId: string, hideId: string) => {
+    gesture(world, { gesture: 'take', targetId: stickId })
+    gesture(world, { gesture: 'take', targetId: hideId })
+    gesture(world, { gesture: 'join', targetId: stickId, otherId: hideId })
+    gesture(world, { gesture: 'drop', targetId: stickId })
+    world.elapsedSeconds += 0.4
+    assessShelterTrial(world, world.humans[0])
+  }
+  const scoreOnNewSite = (world: World) => {
+    const next = camp(36, 9)
+    next.elapsedSeconds = world.elapsedSeconds
+    next.humans[0].shelterLesson = structuredClone(world.humans[0].shelterLesson)
+    return shelterChoice(perceive(next, next.humans[0]))?.score ?? 0
+  }
+  const [stick, hide] = world.objects!
+  placePair(world, stick.id, hide.id)
+  const lesson = structuredClone(human.shelterLesson)
+  assert.ok(lesson)
+  const before = scoreOnNewSite(world)
+  const secondStick = depositMaterial(world, 'branch', human, 0.6)!
+  const secondHide = depositMaterial(world, 'hide', human, 1.4)!
+  placePair(world, secondStick.id, secondHide.id)
+  assert.deepEqual(human.shelterLesson, lesson)
+  // Place the next two pieces on fully exposed ground, with less surface and less support.
+  const exposed = camp(36, 9)
+  exposed.elapsedSeconds = world.elapsedSeconds
+  exposed.humans[0].shelterLesson = structuredClone(lesson)
+  const [smallStick, smallHide] = exposed.objects!
+  smallStick.parts[0].mass = 0.1
+  smallHide.parts[0].mass = 0.08
+  placePair(exposed, smallStick.id, smallHide.id)
+  assert.ok(exposed.humans[0].shelterLesson!.relief < lesson.relief)
+  assert.ok(scoreOnNewSite(exposed) < before)
 })
