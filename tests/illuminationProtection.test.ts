@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { PerceivedEntity } from '../src/engine/brain/AgentBrain'
 import { applyCollectiveDecision } from '../src/engine/collective'
-import { chooseProtection, kinship, threatPressure } from '../src/engine/illumination/protection'
+import { chooseProtection, kinship, reportedWolf, threatPressure } from '../src/engine/illumination/protection'
 import type { KnownRoute } from '../src/engine/illumination/routes'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -99,6 +99,10 @@ test('un signal récent peut provoquer un repli sans inventer un loup à portée
   assert.ok(choice?.decision.type === 'move' && choice.decision.reason === 'avoid')
   assert.equal(choice.decision.targetId, undefined)
   assert.ok(choice.reason.includes('signal'))
+  const distant = { ...view, x: view.x - 7 }
+  assert.equal(reportedWolf(distant), undefined)
+  assert.equal(reportedWolf(distant, true)?.id, 'wolf')
+  assert.equal(reportedWolf({ ...distant, time: view.time + 5 }, true), undefined)
   assert.equal(chooseProtection({ ...view, time: view.time + 5 }, escape), undefined)
 })
 
