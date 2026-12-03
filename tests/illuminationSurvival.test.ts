@@ -87,3 +87,37 @@ test('une proie qui conserve son avance cesse de monopoliser le temps du chasseu
   assert.deepEqual(chooseSurvival({ ...later, nearby: [quarry, availableBerry] }, diverted.intent)?.decision,
     { type: 'interact', targetId: 'ripe-fruit' })
 })
+
+test('deux points d’eau visibles sont comparés selon le trajet et le loup à la berge', () => {
+  const { world, human } = viewpoint()
+  human.thirst = 93
+  const scene = perceive(world, human)
+  const near = { id: 'near-spring', kind: 'fresh_water' as const, x: human.x + 7, y: human.y, inReach: false }
+  const far = { id: 'open-spring', kind: 'fresh_water' as const, x: human.x, y: human.y + 9, inReach: false }
+  const wolf = { ...near, id: 'wolf-at-bank', kind: 'predator' as const, species: 'wolf' as const }
+  assert.equal(chooseSurvival({ ...scene, nearby: [near, far] })?.intent.destination?.id, near.id)
+  assert.equal(chooseSurvival({ ...scene, nearby: [near, far, wolf] })?.intent.destination?.id, far.id)
+  assert.equal(chooseSurvival({ ...scene, nearby: [near, wolf] })?.intent.destination?.id, near.id)
+  const warning = { x: wolf.x, y: wolf.y, fromId: 'witness', predatorId: wolf.id, at: scene.time, strength: 1, confirmed: true as const }
+  assert.equal(chooseSurvival({ ...scene, nearby: [near, far], cooperation: { warning } })?.intent.destination?.id, far.id)
+  assert.equal(chooseSurvival({ ...scene, time: scene.time + 30, nearby: [near, far], cooperation: { warning } })?.intent.destination?.id, near.id)
+})
+
+test('la préparation sans progrès s’arrête après trois gestes et un repas accessible passe en premier', () => {
+  const { world, human } = viewpoint()
+  human.hunger = 90
+  const scene = perceive(world, human)
+  const implement = { familiarity: 0.8, quality: 0.1, preparation: { gesture: 'take' as const, targetId: 'mineral-1', material: 'mineral' as const } }
+  const view = { ...scene, implement }
+  let choice = chooseSurvival(view)
+  assert.equal(choice?.decision.type, 'manipulate')
+  for (let t = 1; t < 3; t++) {
+    choice = chooseSurvival({ ...view, time: view.time + t }, choice?.intent)
+    assert.equal(choice?.decision.type, 'manipulate')
+  }
+  choice = chooseSurvival({ ...view, time: view.time + 3 }, choice?.intent)
+  assert.notEqual(choice?.decision.type, 'manipulate')
+  assert.equal(chooseSurvival({ ...view, time: view.time + 4, implement: { ...implement, quality: 0.2 } }, choice?.intent)?.decision.type, 'manipulate')
+  const berry = { id: 'ripe-fruit', kind: 'berry_safe' as const, x: view.x, y: view.y, inReach: true }
+  assert.deepEqual(chooseSurvival({ ...view, nearby: [berry] }, choice?.intent)?.decision, { type: 'interact', targetId: berry.id })
+})

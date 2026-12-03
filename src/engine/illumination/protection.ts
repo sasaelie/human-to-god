@@ -29,12 +29,14 @@ export function threatPressure(view: AgentPerception, predator: PerceivedEntity,
 }
 
 /** A reported location is useful briefly while out of sight. It is never a contact or a target for an attack. */
-export function reportedWolf(view: AgentPerception): PerceivedEntity | undefined {
+export function reportedWolf(view: AgentPerception, forTravel = false): PerceivedEntity | undefined {
   const warning = view.cooperation?.warning
   if (!view.illuminated || !warning || warning.strength < 0.3 || !recent(warning.at, view.time, 4) ||
       view.nearby.some(entity => entity.id === warning.predatorId)) return
   const report: PerceivedEntity = { kind: 'predator', species: 'wolf', id: warning.predatorId,
     x: warning.x, y: warning.y, inReach: false }
+  // A safe starting point can still lead to a dangerous bank. Route planning evaluates each step.
+  if (forTravel) return report
   const urgency = threatPressure(view, report) * warning.strength
   return urgency > (Math.max(view.hunger, view.thirst ?? 0) > 95 ? 0.4 : 0.12) ? report : undefined
 }

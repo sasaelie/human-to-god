@@ -52,7 +52,7 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
   }
-  if (intention?.interrupted && (mind.survival || mind.project)) mind.suspended = true
+  if (intention?.interrupted && (intention.survival || mind.survival || mind.project)) mind.suspended = true
   else if (!intention?.interrupted) delete mind.suspended
   if (!acted && intention) thought = 'Je dois réévaluer mon action. ' + thought
   if (decision.type === 'interact' && view.thirst !== undefined && human.thirst !== undefined && human.thirst < view.thirst) {

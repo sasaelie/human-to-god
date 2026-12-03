@@ -126,3 +126,13 @@ test('un témoin éloigné conserve ses connaissances personnelles quand un autr
   assert.equal(witness.waterKnowledge?.fresh_water.confidence, 0)
   assert.equal(witness.knowledge.berry_safe.confidence, 0)
 })
+
+test('un Illuminé blessé et rassasié se repose et récupère effectivement de la santé', () => {
+  const world = makeWorld(), human = world.humans[0]
+  Object.assign(human, { health: 42, thirst: 8, hunger: 8, energy: 90 })
+  const engine = illuminate(world)
+  engine.advance(TICK_SECONDS)
+  assert.equal(human.activity, 'sleeping')
+  assert.ok(human.health > 42)
+  assert.match(human.illuminationMind?.thought ?? '', /blessé/u)
+})

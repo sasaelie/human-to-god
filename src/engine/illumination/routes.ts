@@ -123,7 +123,7 @@ function routeHazards(view: AgentPerception): readonly PerceivedEntity[] {
   const cached = hazardsByView.get(view)
   if (cached) return cached
   const visible = view.nearby.filter(actor => actor.kind === 'predator' && actor.species !== 'fox')
-  const reported = reportedWolf(view)
+  const reported = reportedWolf(view, true)
   if (reported) visible.push(reported)
   hazardsByView.set(view,visible)
   return visible

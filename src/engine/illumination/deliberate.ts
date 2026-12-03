@@ -1,4 +1,5 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { THERMAL_STRAIN_DAMAGE } from '../exposure'
 import { CALL_RANGE } from '../brain/collectiveChoice'
 import { describeThought } from '../brain/describeThought'
 import { chooseProtection } from './protection'
@@ -37,7 +38,18 @@ export function deliberate(view: AgentPerception, report?: ReportIntention): Age
   const provisions = memories?.length ? { ...view, spatialMemory: [...view.spatialMemory,
     ...memories.map(s => ({ x: s.x, y: s.y, kind: s.kind, timestamp: s.at, strength: 0.75 }))] } : view
   const survival = chooseSurvival(provisions, view.illuminationMind?.survival, project?.excursionSeconds)
+  // A meal or drink in hand takes one gesture. A long journey can wait for an immediate escape from damaging exposure.
+  const strain = Math.abs(view.thermalLoad ?? 0)
+  if ((!survival || survival.decision.type === 'move') && strain >= THERMAL_STRAIN_DAMAGE && view.anticipatedRelief) {
+    const thought = (view.thermalLoad ?? 0) < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
+      'La chaleur me fait du mal. Je gagne un endroit moins exposé.'
+    return select({ type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction },
+      { thought, interrupted: true, survival: survival?.intent })
+  }
   if (survival) return select(survival.decision, { thought: survival.reason, survival: survival.intent })
+  if (view.health < 55 && view.hunger < 35 && (view.thirst ?? 0) < 35 && strain < 20 && !air && !view.onBurningGround) {
+    return select({ type: 'sleep' }, { thought: 'Je suis blessé, nourri et à l’abri du danger immédiat. Je me repose pour récupérer.' })
+  }
   if ((view.energy < 25 || (view.isSleeping && view.energy < 55)) && Math.abs(view.thermalLoad ?? 0) < 45 && !view.onBurningGround) {
     return select({ type: 'sleep' }, { thought: 'Je peux me reposer ici pour reprendre des forces avant de repartir.' })
   }
