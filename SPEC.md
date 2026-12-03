@@ -192,6 +192,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Du premier outil au bois de charpente (0.14.0)
+
+Les branches tombées peuvent être ramassées à la main. Détacher une branche accessible réduit la réserve de la couronne et laisse l’arbre debout. Si le chantier manque de bois, l’Illuminé peut se procurer une hache de pierre tenue à la main. Une pierre appropriée suffit pour ce premier outil. Il peut aussi reprendre une hache existante.
+
+L’abattage demande plusieurs gestes à portée du tronc. La coupe reste visible si l’habitant interrompt son travail. À la chute, l’arbre cesse d’offrir son couvert et de produire des branches ou du pollen. Le débitage détache des billons au pied de la souche. Chaque morceau pèse sur le porteur et doit arriver au chantier pour compter dans la charpente. Le bois vert convient à la construction. Il doit sécher suffisamment pour alimenter un foyer. La sauvegarde conserve l’entaille, le bois restant au sol et les pièces déjà transportées.
+
+Les traces de travail du bois et les deux troncs assemblés découverts à Kalambo Falls, en Zambie, offrent un exemple archéologique d’usage structurel du bois il y a au moins 476 000 ans. Les masses, la durée de coupe et l’usure de la hache dans l’archipel sont des conventions de jeu. [Barham et al., Nature, 2023](https://www.nature.com/articles/s41586-023-06557-9)
+
 ### Les techniques et la vie sociale d’un Illuminé (0.13.0)
 
 Le don révèle des usages possibles. Chaque geste dépend encore de ce que l’individu voit, transporte ou a retenu. Il peut explorer pour repérer de l’eau douce, de la nourriture ou un partenaire, et interrompre un chantier pour répondre à un besoin plus pressant. Ses intentions sont visibles dans sa fiche.

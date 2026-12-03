@@ -1,9 +1,9 @@
 import type { Position, TreeSpecies, World } from '../types/simulation'
-import { landscapeMarks, type LandscapeMark } from '../engine/forest'
+import { landscapeMarks, woodcutState, type LandscapeMark } from '../engine/forest'
 import type { MapBounds } from './camera'
 
 type Ink = CanvasRenderingContext2D
-type Model = LandscapeMark['model'] | 'snag'
+type Model = LandscapeMark['model'] | 'snag' | 'fallen' | 'stump'
 
 const outlines = new Map<string, Path2D>()
 function outline(data: string): Path2D {
@@ -16,6 +16,8 @@ function outline(data: string): Path2D {
 }
 
 const silhouettes = {
+  stump: 'M-17 1 Q-12 -1 -11 -7 L-10 -15 Q-2 -21 8 -16 L9 -9 Q9 -4 15 -2 L10 0 15 3 Q7 4 2 1 L-3 4 -8 2 -15 5Z',
+  fallen: 'M12 -5 Q9 -9 14 -14 L58 -25 66 -32 69 -31 65 -24 75 -27 Q80 -25 77 -20 L23 -4 Q16 -1 12 -5Z',
   snag: 'M-18 2 Q-6 -3 -9 -24 L-24 -40 L-22 -45 L-7 -32 L-10 -59 L-5 -54 L-2 -63 L2 -57 L3 -37 L18 -50 L17 -42 L5 -28 L4 -10 Q6 -2 17 2 Q9 5 0 2 Q-6 5 -18 2Z',
   ridge: 'M-74 -1 Q-65 -7 -58 -17 Q-50 -33 -38 -35 Q-34 -49 -24 -59 Q-17 -67 -9 -66 Q-4 -78 5 -77 Q16 -77 20 -68 Q33 -68 40 -54 Q47 -43 48 -35 Q61 -29 63 -19 Q69 -9 77 -2 Q60 1 48 -3 Q34 3 21 0 Q7 6 -8 0 Q-22 4 -35 0 Q-56 4 -74 -1Z',
   boulders: 'M-61 -1 Q-52 -8 -49 -20 Q-45 -30 -34 -31 Q-31 -45 -21 -48 Q-17 -58 -6 -57 Q7 -57 12 -45 Q23 -43 24 -29 Q41 -31 45 -22 Q54 -21 59 -9 Q65 -5 68 -1 Q49 3 32 -1 Q21 5 2 1 Q-17 5 -29 1 Q-48 4 -61 -1Z',
@@ -26,7 +28,7 @@ const silhouettes = {
 }
 
 // Each original is drawn about a ground contact at (0, 0), facing the same light.
-function paintOriginal(ctx: Ink, model: Model): void {
+function paintOriginal(ctx: Ink, model: Model, notched = false): void {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   const fill = (color: string, shape: string) => {
@@ -39,6 +41,21 @@ function paintOriginal(ctx: Ink, model: Model): void {
     ctx.stroke(outline(shape))
   }
 
+  if (model === 'stump' || model === 'fallen') {
+    fill('rgba(48,57,38,.22)', 'M-19 1 Q-7 -4 8 -1 L17 2 Q8 7 -3 5 Q-17 7 -19 1Z')
+    fill('#76543c', silhouettes.stump)
+    fill('#dcb47d', 'M-11 -15 Q-6 -20 3 -18 Q9 -18 10 -15 Q7 -11 0 -11 Q-9 -10 -11 -15Z')
+    line('#997349', 1.4, 'M-6 -15 Q-1 -18 5 -15 Q4 -13 -1 -13')
+    line('#ae855c', 1.6, 'M-6 -9 Q-5 -3 -9 0 M5 -9 6 -4')
+    if (model === 'fallen') {
+      fill('#6d5038', silhouettes.fallen)
+      line('#b08961', 2.4, 'M23 -11 Q35 -16 49 -18 L70 -23')
+      line('#95714b', 1.8, 'M29 -9 54 -16 M56 -22 60 -23')
+      fill('#dcb47d', 'M13 -14 Q17 -17 22 -13 Q26 -9 23 -5 Q19 -1 14 -5 Q8 -9 13 -14Z')
+      line('#a37b50', 1.2, 'M15 -12 Q19 -14 21 -10 Q22 -7 19 -6 Q16 -7 15 -10')
+    }
+    return
+  }
   if (model === 'snag') {
     fill('#544c3e', silhouettes.snag)
     line('#302f2b', 3.5, 'M-12 1 Q-2 -5 -5 -29 L-6 -47 M4 -31 L14 -43')
@@ -72,6 +89,10 @@ function paintOriginal(ctx: Ink, model: Model): void {
       fill('#527a65', 'M0 -93 Q-2 -80 -9 -73 L-5 -76 Q-9 -63 -19 -55 Q-13 -56 -8 -61 Q-16 -46 -27 -39 Q-19 -40 -12 -46 Q-21 -31 -34 -21 Q-21 -23 -10 -29 Q-6 -32 -2 -39 L0 -36 L5 -46 L9 -44 Q4 -52 1 -58 L6 -56 Q2 -66 1 -75 L5 -71Z')
       line('#88a384', 1.7, 'M-12 -61 L-7 -67 M-19 -44 Q-12 -49 -10 -53 M-24 -28 Q-15 -32 -11 -37')
     }
+    if (notched) {
+      fill('#efd09b', 'M-6 -14 L2 -9 -6 -6 -9 -8Z M-15 0 -8 1 -12 3 -17 2Z M-22 -2 -17 -2 -19 0Z')
+      line('#75573a', 1, 'M-6 -6 2 -9')
+    }
     return
   }
 
@@ -92,27 +113,32 @@ function paintOriginal(ctx: Ink, model: Model): void {
   }
 }
 
-export function paintTreeSwatch(ctx: Ink, species: TreeSpecies): void {
-  paintOriginal(ctx, species)
+export function paintTreeSwatch(ctx: Ink, model: TreeSpecies | 'fallen' | 'stump', notched = false): void {
+  paintOriginal(ctx, model, notched)
 }
 
 // Small and large originals prevent both oversampling at overview and blurred crowns at zoom.
 const left = -80, top = -101, width = 163, height = 114
 const resolutions = [0.24, 0.72, 2, 4]
 
-function sprite(model: Model, resolution: number): HTMLCanvasElement {
+function sprite(model: Model, resolution: number, notched: boolean): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(width * resolution)
   canvas.height = Math.ceil(height * resolution)
   const ctx = canvas.getContext('2d')!
   ctx.scale(canvas.width / width, canvas.height / height)
   ctx.translate(-left, -top)
-  paintOriginal(ctx, model)
+  paintOriginal(ctx, model, notched)
   return canvas
 }
 
 export function createLandscapeSymbols(world: World) {
-  const sprites = new Map<Model, Map<number, HTMLCanvasElement>>()
+  const sprites = new Map<string, Map<number, HTMLCanvasElement>>()
+  function treeModel(mark: Extract<LandscapeMark, { id: string }>, burned: boolean): { model: TreeSpecies | 'snag' | 'stump' | 'fallen'; notched: boolean } {
+    const cut = woodcutState(world, mark.id)
+    const model = cut?.fallenAt !== undefined ? (cut.remainingKg > 0 ? 'fallen' : 'stump') : burned ? 'snag' : mark.model
+    return { model, notched: !!cut && cut.fallenAt === undefined && !burned }
+  }
   function draw(ctx: Ink, relief: boolean, bounds: MapBounds, burned?: ReadonlySet<number>) {
     const matrix = ctx.getTransform()
     const scaleX = Math.hypot(matrix.a, matrix.b)
@@ -122,7 +148,7 @@ export function createLandscapeSymbols(world: World) {
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
       const charred = burned?.has(cell)
-      const model = charred && 'species' in mark ? 'snag' : mark.model
+      const { model, notched } = 'species' in mark ? treeModel(mark, !!charred) : { model: mark.model, notched: false }
       if ((!relief && model !== 'grass' && model !== 'snag') || (charred && model === 'grass')) continue
       const w = mark.width / 100, h = mark.height / 100
       const x = mark.x + left * w, y = mark.y + top * h
@@ -133,14 +159,15 @@ export function createLandscapeSymbols(world: World) {
         ctx.save()
         ctx.translate(mark.x, mark.y)
         ctx.scale(w, h)
-        paintOriginal(ctx, model)
+        paintOriginal(ctx, model, notched)
         ctx.restore()
         continue
       }
-      let levels = sprites.get(model)
-      if (!levels) { levels = new Map(); sprites.set(model, levels) }
+      const style = notched ? model + '/cut' : model
+      let levels = sprites.get(style)
+      if (!levels) { levels = new Map(); sprites.set(style, levels) }
       let image = levels.get(resolution)
-      if (!image) { image = sprite(model, resolution); levels.set(resolution, image) }
+      if (!image) { image = sprite(model, resolution, notched); levels.set(resolution, image) }
       ctx.drawImage(image, x, y, width * w, height * h)
     }
   }
@@ -160,20 +187,24 @@ export function createLandscapeSymbols(world: World) {
       const cell = Math.floor(mark.y) * world.width + Math.floor(mark.x)
       if (world.tiles[cell]?.freshwater) continue
       const burned = world.burnScars?.includes(cell)
-      if (!relief && !(burned && 'species' in mark)) continue
+      if (!relief && !(burned && 'species' in mark && treeModel(mark, true).model === 'snag')) continue
       if (mark.model === 'ridge' || mark.model === 'boulders') {
         if (ctx.isPointInPath(outline(silhouettes[mark.model]), x, y)) return
         continue
       }
       if (!('id' in mark)) continue
+      const { model } = treeModel(mark, !!burned)
+      const onGround = model === 'fallen' || model === 'stump'
       if (tolerance > 0) {
         const dx = point.x - mark.x
         const dy = point.y - mark.y
-        const separation = Math.min(Math.hypot(dx, dy), Math.hypot(dx, dy + mark.height * (burned ? .25 : .55)))
+        const height = onGround ? .09 : model === 'snag' ? .25 : .55
+        let separation = Math.min(Math.hypot(dx, dy), Math.hypot(dx, dy + mark.height * height))
+        if (model === 'fallen') separation = Math.min(separation, Math.hypot(dx - mark.width * .42, dy + mark.height * .15))
         if (separation < distance) { nearest = mark; distance = separation }
       }
-      if (burned) {
-        if (ctx.isPointInPath(outline(silhouettes.snag), x, y)) return { x: mark.x, y: mark.y, id: mark.id }
+      if (onGround || model === 'snag') {
+        if (ctx.isPointInPath(outline(silhouettes[model]), x, y) || (model === 'fallen' && ctx.isPointInPath(outline(silhouettes.stump), x, y))) return { x: mark.x, y: mark.y, id: mark.id }
         continue
       }
       if (ctx.isPointInPath(outline(silhouettes[mark.model]), x, y) || ctx.isPointInPath(outline(silhouettes.trunk), x, y)) {

@@ -194,6 +194,7 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
       if (part.heatExposure < HEAT_TO_CHAR) continue
       const originalMass = part.mass
       part.kind = 'charcoal'
+      delete part.woodForm
       if (object.location.tool === 'barkGuard') delete object.location.tool
       delete object.implement
       part.mass *= CHAR_YIELD

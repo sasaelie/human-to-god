@@ -2,6 +2,7 @@ import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import type { ShelterProject } from './projects'
 import type { SurvivalIntent } from './survival'
+import { rememberToolStone, type WoodTrip } from './woodSearch'
 
 export interface Landmark extends Position {
   kind: 'food' | 'water'
@@ -12,6 +13,8 @@ export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship'
 export type Pursuit = typeof pursuits[number]
 
 export interface IlluminationMind {
+  toolStones?: Position[]
+  woodTrip?: WoodTrip
   flints?: import('./campCooking').SparkSite[]
   camp?: import('./campCooking').CampPlan
   occupation?: { focus: Pursuit; since: number; attempted: Partial<Record<Pursuit, number>> }
@@ -26,6 +29,7 @@ export interface IlluminationMind {
 }
 
 export interface Intention {
+  woodTrip?: WoodTrip
   camp?: import('./campCooking').CampPlan
   pursuit?: Pursuit
   survey?: Position
@@ -77,6 +81,14 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   else if (!intention?.interrupted) delete mind.survival
   if (intention?.project && acted) mind.project = intention.project
   if (intention?.camp && acted) mind.camp = intention.camp
+  if (intention?.woodTrip && acted) mind.woodTrip = intention.woodTrip
+  else if (mind.woodTrip && view.workshop?.equipped.stoneAxe &&
+      Math.hypot(view.x - mind.woodTrip.origin.x, view.y - mind.woodTrip.origin.y) < 1.6) delete mind.woodTrip
+  if (view.workshop) {
+    const places = rememberToolStone(view)
+    if (places.length) mind.toolStones = places
+    else delete mind.toolStones
+  }
   if (view.campCooking && (view.campCooking.flints.length || mind.flints)) mind.flints = view.campCooking.flints
   if (intention?.pursuit) {
     const focus = intention.pursuit

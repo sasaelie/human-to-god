@@ -14,6 +14,7 @@ import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { observeWorkshop, resolveImplement } from '../illumination/implements'
+import { observeWoodcutting, resolveWoodcutting } from '../woodcutting'
 import { observeHuts, applyHutWork, canEnterHut } from '../illumination/huts'
 import { perceiveCanoe, resolveCanoe, aboardCanoe } from '../illumination/canoes'
 import { perceiveCampCooking, placeHearthPiece } from '../illumination/campCooking'
@@ -195,10 +196,10 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   }
   if (!view.illuminated) return view
   const navigation = perceiveNavigation(world, human, nearby)
-  const local: AgentPerception = { ...view, navigation, availableStrength: effectiveStrength(human),
+  const local: AgentPerception = { ...view, navigation, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
     illuminationMind: human.illuminationMind && structuredClone(human.illuminationMind) }
-  return { ...local, illuminationProject: observeProject(world, human, local),
+  return { ...local, illuminationProject: observeProject(world, human, local, surroundings),
     workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
     campCooking: perceiveCampCooking(world, human, local), socialLife: observeSocialLife(world, human, visiblePeers) }
 }
@@ -389,6 +390,7 @@ export function applyDecision(
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
   if (decision?.type === 'canoe') { resolveCanoe(world, human, decision); return }
   if (aboardCanoe(world, human.id)) return
+  if (decision?.type === 'workTree') { resolveWoodcutting(world, human, decision); return }
   if (decision?.type === 'speak') { speakToPeer(world, human, decision.targetId, decision.concept); return }
   if (decision?.type === 'craftImplement' || decision?.type === 'huntPredator') { resolveImplement(world, human, decision, random); return }
   if (decision?.type === 'buildHut') { applyHutWork(world, human, decision); return }

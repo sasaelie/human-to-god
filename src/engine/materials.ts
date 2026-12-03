@@ -53,6 +53,7 @@ export function materialLabel(object: MaterialObject): string {
   if (object.location.tool === 'barkGuard') return 'brassard d’écorce'
   return object.parts.map(part => {
     if (part.fireStone) return 'pierre à feu'
+    if (part.kind === 'branch' && part.woodForm === 'billet') return part.lit ? 'bois débité enflammé' : 'bois débité'
     if (part.lit) return 'branche enflammée'
     if (part.kind === 'meat') {
       if ((part.decay ?? 0) >= FRESH_DECAY_LIMIT) return 'viande avariée'

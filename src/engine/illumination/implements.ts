@@ -26,10 +26,10 @@ export interface WorkshopView {
   equipped: Partial<Record<CraftedImplementKind, string>>
   options: Candidate[]
 }
-interface Choice { decision: AgentDecision; thought: string }
+interface Choice { decision: AgentDecision; thought: string; excursionSeconds?: number }
 
-const kinds: readonly CraftedImplementKind[] = ['huntingStaff', 'scraper', 'mallet']
-const effort: Record<CraftedImplementKind, number> = { huntingStaff: 2, scraper: 3, mallet: 3 }
+const kinds: readonly CraftedImplementKind[] = ['huntingStaff', 'scraper', 'mallet', 'stoneAxe']
+const effort: Record<CraftedImplementKind, number> = { huntingStaff: 2, scraper: 3, mallet: 3, stoneAxe: 4 }
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 
 function blankFits(object: MaterialObject, kind: CraftedImplementKind): boolean {
@@ -58,11 +58,13 @@ export function observeWorkshop(world: World, human: Human, view: AgentPerceptio
     if (!relevant.length) continue
     const pos = loc.kind === 'carried' ? human : loc
     const range = distance(human, pos)
-    if (range > SIGHT_RADIUS || (loc.kind === 'ground' && (materialMass(object) > free || !canSeeAcrossRelief(world, human, pos)))) continue
+    if (range > SIGHT_RADIUS || (loc.kind === 'ground' && (materialMass(object) > free ||
+        isFlooded(world, cellAt(world, pos)) || !canSeeAcrossRelief(world, human, pos)))) continue
     const inReach = loc.kind === 'carried' || (range <= materialReach && traversableFraction(world, human, pos) === 1)
     for (const kind of relevant) local.push({ x: pos.x, y: pos.y, id: object.id, kind, inReach, action: object.implement ? 'recover' : 'shape' })
   }
-  if (free >= materialProperties.branch.mass && vicinity.held.length < MATERIAL_HAND_LIMIT) {
+  if (needed.some(kind => acceptsStock(kind, 'branch', materialProperties.branch.mass)) &&
+      free >= materialProperties.branch.mass && vicinity.held.length < MATERIAL_HAND_LIMIT) {
     for (const tree of nearbyTreeBranches(world, human.x, human.y, SIGHT_RADIUS)) {
       if (tree.availableKg < materialProperties.branch.mass || !canSeeAcrossRelief(world, human, tree)) continue
       const inReach = !!view.materialOptions?.some(a => a.gesture === 'detach' && a.targetId === tree.id && a.material === 'branch')
@@ -73,38 +75,53 @@ export function observeWorkshop(world: World, human: Human, view: AgentPerceptio
     }
   }
   local.sort((a, b) => distance(human, a) - distance(human, b) || a.id.localeCompare(b.id))
-  for (const kind of needed) scene.options.push(...local.filter(site => site.kind === kind).slice(0, 8))
+  for (const kind of needed) {
+    const stock = local.filter(site => site.kind === kind)
+    // The only usable axe blank may be beyond a cluster of stones on the opposite bank.
+    scene.options.push(...(kind === 'stoneAxe' ? stock : stock.slice(0, 8)))
+  }
   return scene
 }
 
-export function chooseCraft(view: AgentPerception): Choice | undefined {
+function chooseWorkshopAction(view: AgentPerception, forWoodcutting: boolean): Choice | undefined {
   const workshop = view.workshop
   if (!view.illuminated || !workshop || view.onBurningGround || view.energy < 30 ||
       view.health < 55 || view.hunger >= 70 || (view.thirst ?? 0) >= 65) return
   let best: Choice | undefined
   let cost = Infinity
   for (const site of workshop.options) {
-    if (workshop.equipped[site.kind]) continue
+    if (workshop.equipped[site.kind] || (site.kind === 'stoneAxe') !== forWoodcutting) continue
     const path = site.inReach ? undefined : routeTo(view, site, materialReach * 0.9)
     if (!site.inReach && (!path?.complete || path.distance < 0.001)) continue
     const units = (path?.seconds ?? 0) + (path?.dangerSeconds ?? 0) + (site.action === 'recover' ? 0 : site.action === 'shape' ? 1 : 2)
     if (units >= cost) continue
     const name = implementNames[site.kind]
+    const mine = site.kind === 'stoneAxe' ? `ma ${name}` : `mon ${name}`
+    const item = site.kind === 'stoneAxe' ? `une ${name}` : `un ${name}`
     if (path) {
-      best = { decision: { type: 'move', reason: 'recall', direction: path.direction, waypoint: path.waypoint },
-        thought: site.action === 'recover' ? `Je vais chercher le ${name} que je vois.` : `Je rejoins la matière repérée pour mon ${name}.` }
+      best = { decision: { type: 'move', reason: 'recall', direction: path.direction, waypoint: path.waypoint }, excursionSeconds: path.seconds,
+        thought: site.action === 'recover' ? `Je vais chercher ${item} encore utilisable.` : `Je rejoins la matière repérée pour ${mine}.` }
     } else if (site.action === 'recover') {
-      best = { decision: { type: 'manipulate', action: { gesture: 'take', targetId: site.id } }, thought: `Je reprends ce ${name} encore utilisable.` }
+      best = { decision: { type: 'manipulate', action: { gesture: 'take', targetId: site.id } }, thought: `Je récupère ${item} encore utilisable.` }
     } else if (site.action === 'harvest') {
       best = { decision: { type: 'manipulate', action: { gesture: 'detach', targetId: site.id, material: 'branch' } },
-        thought: `Je prélève la matière disponible pour mon ${name}.` }
+        thought: `Je prélève la matière disponible pour ${mine}.` }
     } else {
       best = { decision: { type: 'craftImplement', kind: site.kind, targetId: site.id },
-        thought: `Je façonne mon ${name} avec la pièce à portée.` }
+        thought: `Je façonne ${mine} avec la pièce à portée.` }
     }
     cost = units
   }
   return best
+}
+
+export function chooseCraft(view: AgentPerception): Choice | undefined {
+  return chooseWorkshopAction(view, false)
+}
+
+/** Forestry requests a hand-held stone axe only when a tree supplies a current wood need. */
+export function chooseWoodcuttingTool(view: AgentPerception): Choice | undefined {
+  return chooseWorkshopAction(view, true)
 }
 
 /** The hunter weighs danger to people or a known source and may break off at every new decision. */
@@ -154,5 +171,6 @@ export function resolveImplement(world: World, human: Human, action: ImplementAc
   piece.location = { kind: 'carried', humanId: human.id }
   human.energy -= effort[kind]
   human.activity = 'acting'
-  logHuman(human, `A façonné un ${implementNames[kind]} et l’a équipé.`, world)
+  logHuman(human, kind === 'stoneAxe' ? 'A façonné une hache de pierre et l’a équipée.' :
+    `A façonné un ${implementNames[kind]} et l’a équipé.`, world)
 }

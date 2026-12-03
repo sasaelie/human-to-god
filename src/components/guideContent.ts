@@ -47,7 +47,7 @@ const powerTips = {
 } satisfies Record<MapPower, string>
 
 const biomeTips = {
-  'Eau profonde': 'L’océan profond sépare les trois îles et empêche toute traversée à pied. La navigation en bateau est prévue en V2.',
+  'Eau profonde': 'Une pirogue permet de traverser l’océan profond entre les trois îles. Le pilote embarque et débarque depuis une berge accessible.',
   'Eau peu profonde': 'Les humains peuvent avancer dans cette frange d’eau près du rivage. La traverser mouille leur corps, même par ciel clair.',
   Plage: 'Le sable clair dessine le bord de chaque île.',
   Prairie: 'Les zones d’herbe dégagées laissent bien voir les déplacements.',
@@ -200,6 +200,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Observer les plantes',
         items: [
           { label: 'Chênes, aulnes et pins', icon: Trees, text: 'Le chêne a une couronne arrondie, l’aulne une silhouette étroite et le pin des branches étagées. Inspectez l’arbre pour voir la largeur de sa couronne et sa réserve de branches. Au printemps, le pollen peut passer entre deux adultes de la même espèce. Si le sol s’y prête, une pousse apparaît près de l’arbre qui le reçoit.' },
+          { label: 'Du tronc à la cabane', icon: Trees, text: 'Un habitant peut ramasser une branche tombée ou en détacher une à portée. Si son chantier manque de bois, un Illuminé peut prendre une pierre, en faire une hache puis abattre un arbre. Touchez le tronc couché pour voir ce qu’il reste à débiter. Chaque morceau détaché doit être ramassé et transporté jusqu’au chantier.' },
           { label: 'Buissons à baies', icon: Sprout, text: 'La fiche affiche la réserve de fibres du buisson. Un prélèvement la diminue. Deux buissons mûrs de la même espèce peuvent donner une graine. Elle germe au bout de 20 secondes simulées. La jeune pousse donne ses premiers fruits 60 secondes plus tard.' },
           { label: 'Signaux de stress', icon: MessageCircle, text: 'Dans cette simulation, un arbre touché par le feu ou un buisson dont les baies sont cueillies peut avertir un voisin de la même espèce. Le voisin suspend sa floraison pendant 18 secondes simulées. Sa fiche indique l’origine du signal.' },
         ],

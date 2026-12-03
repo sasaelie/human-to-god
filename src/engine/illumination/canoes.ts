@@ -1,6 +1,6 @@
 import type { MaterialAction, MaterialObject } from '../../types/materials'
 import type { Human, Position, Tile, World } from '../../types/simulation'
-import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import type { AgentPerception } from '../brain/AgentBrain'
 import { canEnterCave, settleCaveOccupant } from '../caves'
 import { canEnterHut } from '../hutStructure'
 import { isFlooded } from '../disasterTerrain'
@@ -15,6 +15,7 @@ import { traversableFraction } from '../terrainMovement'
 import { SECONDS_PER_DAY } from '../worldUnits'
 import { arrivalRisk, routeTo } from './routes'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 
 /** These are stocks on the island's material scale: three wood portions and two fibre portions. */
 export const CANOE_WOOD = 1.35
@@ -228,13 +229,17 @@ export function perceiveCanoe(world: World, human: Human, view: AgentPerception)
   const site = candidate?.home ?? visibleBank(world, human, view)
   if (!site) return
   const supplies = shipSupplies(world, human, view)
-  if (!candidate && (!supplies.some(s => s.kind === 'branch') || !supplies.some(s => s.kind === 'fiber'))) return
+  if (!candidate) {
+    const accessible = (s: Ingredient) => s.held || s.action || routeTo(view, s, materialReach * 0.8)?.complete
+    if (!supplies.some(s => s.kind === 'fiber' && accessible(s)) ||
+        !view.woodcutting?.sites.length && !supplies.some(s => s.kind === 'branch' && accessible(s))) return
+  }
   const hands = (world.objects ?? []).filter(o => o.location.kind === 'carried' && o.location.humanId === human.id && !o.location.worn && !o.location.tool && !o.implement)
   const spare = hands.length >= 2 ? hands.find(o => !o.implement && !stockOf(o) && !o.parts.some(p => p.kind === 'meat' || p.lit)) : undefined
   return { aboard: false, boat: candidate && structuredClone(candidate), bank: point(site), supplies, freeHand: spare?.id }
 }
 
-type Choice = { decision: AgentDecision; thought: string; excursionSeconds?: number }
+type Choice = BuildingChoice
 
 function walk(view: AgentPerception, point: Position, reach: number, thought: string): Choice | undefined {
   const path = routeTo(view, point, reach)
@@ -308,11 +313,15 @@ export function chooseCanoe(view: AgentPerception): Choice | undefined {
     return { decision: { type: 'canoe', verb: 'shape', boatId: boat.id }, thought: 'Je façonne et consolide la coque sur la rive.' }
   }
   const stock = (seen.supplies ?? []).filter(s => needed(s.kind))
+  const freeWood = view.illuminationProject?.buildingStock?.frameKg ?? 0
+  const cutting = chooseWoodSupply(view, 'pirogue', CANOE_WOOD - (boat?.wood ?? 0), freeWood)
+  if (!boat && !cutting && !seen.supplies?.some(s => s.kind === 'branch')) return
   const held = stock.find(s => s.held)
   if (held) {
     if (!beside) return walk(view, bank, workRange * 0.8, 'Je transporte les matériaux jusqu’au chantier de la pirogue.')
     return { decision: { type: 'canoe', verb: 'supply', objectId: held.id, bank }, thought: 'J’incorpore cette matière à la pirogue sur la berge.' }
   }
+  if (cutting?.preparingCutter || cutting && freeWood <= 1e-8) return cutting
   const immediate = stock.find(s => s.action)
   if (immediate?.action) return { decision: { type: 'manipulate', action: immediate.action }, thought: 'Je prélève les matériaux dont la coque a encore besoin.' }
   if (beside && seen.freeHand) return { decision: { type: 'manipulate', action: { gesture: 'drop', targetId: seen.freeHand } }, thought: 'Je pose cet objet au chantier pour libérer une main.' }
@@ -320,6 +329,7 @@ export function chooseCanoe(view: AgentPerception): Choice | undefined {
     const path = walk(view, source, materialReach * 0.8, 'Je rejoins un matériau visible pour construire ma pirogue.')
     if (path) return path
   }
+  return cutting
 }
 
 function clearPilot(boat: Canoe): void {

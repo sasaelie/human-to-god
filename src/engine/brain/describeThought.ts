@@ -37,6 +37,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
       'Je me rappelle avoir eu moins froid en portant une peau.'
   switch (decision?.type) {
+    case 'workTree': return decision.job === 'fell' ? 'Je reprends la coupe de cet arbre.' :
+      'Je débite le tronc tombé pour pouvoir en transporter le bois.'
     case 'speak': return 'Je vais adresser quelques mots à cette personne.'
     case 'buildHut': return 'Je vais apporter cette matière au chantier de la cabane.'
     case 'craftImplement': return 'Je vais travailler cette pièce pour en faire un outil.'

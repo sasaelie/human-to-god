@@ -16,6 +16,7 @@ export interface MaterialPart {
   /** Kilograms of this constituent. */
   mass: number
   sourceId?: string
+  woodForm?: 'billet'
   species?: AnimalSpecies
   /** Identity of the larger piece this fragment came from. */
   fragmentOf?: string
@@ -29,7 +30,7 @@ export interface MaterialPart {
   decay?: number
 }
 
-export type CraftedImplementKind = 'scraper' | 'mallet' | 'huntingStaff'
+export type CraftedImplementKind = 'scraper' | 'mallet' | 'huntingStaff' | 'stoneAxe'
 
 export interface MaterialObject {
   implement?: { kind: CraftedImplementKind; uses: number }

@@ -10,7 +10,7 @@ import { treeSpeciesNames } from '../engine/forest'
 import { fauna } from '../engine/fauna'
 import { animalSpecies, isAnimalSpecies, treeSpeciesKinds, type AnimalSpecies, type TreeSpecies } from '../types/simulation'
 import {
-  Bone, Beef, CloudFog, Hammer, House, Pickaxe, Sailboat,
+  Axe, Bone, Beef, CloudFog, Hammer, House, Logs, Pickaxe, Sailboat, TreeDeciduous,
   BookOpen,
   Circle,
   CircleAlert,
@@ -71,6 +71,9 @@ export const mapWaters = [
 ] as const
 
 export const mapLandmarks = [
+  { kind: 'cutTree', title: 'Arbre en cours de coupe', icon: TreeDeciduous, color: '#dcb47d', text: 'Des copeaux clairs au pied du tronc signalent une entaille. Touchez l’arbre pour suivre la coupe.' },
+  { kind: 'fallen', title: 'Tronc couché', icon: Logs, color: '#b08961', text: 'Le tronc repose près de la souche. Sa fiche indique la masse de bois qu’il reste à débiter.' },
+  { kind: 'stump', title: 'Souche', icon: TreeDeciduous, color: '#d2ab77', text: 'La petite surface claire marque l’emplacement de l’arbre une fois le stock du tronc épuisé.' },
   { kind: 'cave', title: 'Grotte', icon: Mountain, color: '#b3b9a7', text: 'Repérez la voûte grise et son entrée sombre sur le calque Relief. Touchez la roche pour voir les places occupées par les humains et les animaux, ainsi que les objets et les aliments déposés.' },
   { kind: 'hut', title: 'Cabane', icon: House, color: '#d2b380', text: 'Les perches marquent le chantier. Le toit de la cabane achevée couvre cinq places. Touchez sa toiture avec Inspecter pour consulter les places libres et les noms des occupants.' },
   { kind: 'canoe', title: 'Pirogue', icon: Sailboat, color: '#c4a06e', text: 'Une coque de bois effilée flotte sur l’eau. Touchez son bord pour inspecter la pirogue et son pilote. Les pièces posées au chantier indiquent une construction en cours.' },
@@ -89,6 +92,7 @@ export const mapMaterials = [
   { kind: 'roast', title: 'Viande cuite', icon: Beef, color: '#ae7343', text: 'La portion brunie rassasie davantage à quantité égale. Touchez-la pour vérifier la cuisson et l’origine.' },
   { kind: 'stone', title: 'Pierre', icon: Mountain, color: '#b7bab1', text: 'Le galet gris est un objet ramassable, distinct du relief rocheux.' },
   { kind: 'branch', title: 'Branche', icon: GitBranch, color: '#cba17a', text: 'Le bois tombé garde son origine quand la branche provient d’un arbre identifié.' },
+  { kind: 'billet', title: 'Bois débité', icon: Logs, color: '#d2ab77', text: 'Un billon présente une extrémité claire. Touchez-le pour retrouver l’arbre dont il provient.' },
   { kind: 'fiber', title: 'Fibre végétale', icon: Wheat, color: '#dfc98b', text: 'Les brins clairs représentent une matière souple que les humains peuvent essayer d’assembler.' },
   { kind: 'bone', title: 'Os détaché', icon: Bone, color: '#ecdfbd', text: 'Un os détaché du squelette peut être transporté. Sa fiche indique la dépouille d’origine.' },
   { kind: 'hide', title: 'Peau détachée', icon: Shirt, color: '#c9a67d', text: 'Une peau peut être transportée, déposée ou portée sur les épaules.' },
@@ -96,13 +100,14 @@ export const mapMaterials = [
   { kind: 'barkGuard', title: 'Brassard d’écorce', icon: Shield, color: '#a07f59', text: 'Un humain peut façonner une branche en protection et la porter ou la laisser au sol.' },
   { kind: 'scraper', title: 'Racloir', icon: Gem, color: '#bab9a6', text: 'L’outil court et clair facilite le prélèvement de viande sur une dépouille.' },
   { kind: 'mallet', title: 'Maillet', icon: Hammer, color: '#bc9667', text: 'Sa silhouette épaisse présente une large tête. Le maillet facilite le travail de construction.' },
+  { kind: 'stoneAxe', title: 'Hache de pierre', icon: Axe, color: '#acb9b3', text: 'Cette pierre façonnée sert à couper un arbre puis à débiter son tronc. La fiche de l’outil indique son usure.' },
   { kind: 'huntingStaff', title: 'Bâton de chasse', icon: Pickaxe, color: '#c49a64', text: 'Le long bâton accompagne la chasse. Ouvrez sa fiche dans les objets de son porteur pour voir ses utilisations restantes.' },
   { kind: 'salt', title: 'Cristaux de sel', icon: Gem, color: '#e7e5cd', text: 'Les cristaux clairs peuvent apparaître au sol quand une saumure se concentre.' },
   { kind: 'charcoal', title: 'Charbon de bois', icon: Flame, color: '#93978a', text: 'Le bois exposé au feu assez longtemps peut se transformer en charbon.' },
   { kind: 'clay', title: 'Argile', icon: CircleDot, color: '#ca906d', text: 'Le dépôt ocre contient des minéraux argileux. Touchez-le pour en voir la masse et la composition.' },
   { kind: 'mineral', title: 'Roche ferrugineuse', icon: Mountain, color: '#cf926c', text: 'Une roche sombre veinée d’ocre contient des minéraux riches en fer.' },
   { kind: 'pool', title: 'Bassin côtier', icon: Droplets, color: '#bbd7d0', text: 'Touchez la cuvette pour mesurer son eau et son sel. Une source créée dans le bassin dilue la saumure. Quand le bassin déborde, du sel peut être emporté.' },
-] as const satisfies readonly { kind: MaterialKind | CraftedImplementKind | 'pool' | 'basket' | 'barkGuard' | 'torch' | 'fireStone' | 'roast'; title: string; icon: LucideIcon; color: string; text: string }[]
+] as const satisfies readonly { kind: MaterialKind | CraftedImplementKind | 'pool' | 'basket' | 'barkGuard' | 'torch' | 'fireStone' | 'roast' | 'billet'; title: string; icon: LucideIcon; color: string; text: string }[]
 
 function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] | typeof mapLandmarks[number]['kind'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -121,8 +126,15 @@ function MaterialSwatch({ kind }: { kind: typeof mapMaterials[number]['kind'] | 
       ctx.setTransform(1.48, 0, 0, 1.48, 26, kind === 'hut' ? 28 : 20)
       if (kind === 'hut') paintHut(ctx, true)
       else paintCanoe(ctx, true)
-    } else if (kind === 'scraper' || kind === 'mallet' || kind === 'huntingStaff') {
+    } else if (kind === 'cutTree' || kind === 'fallen' || kind === 'stump') {
+      if (kind === 'cutTree') ctx.setTransform(.38, 0, 0, .38, 26, 38)
+      else if (kind === 'fallen') ctx.setTransform(.49, 0, 0, .49, 11, 27)
+      else ctx.setTransform(1, 0, 0, 1, 26, 26)
+      paintTreeSwatch(ctx, kind === 'cutTree' ? 'oak' : kind, kind === 'cutTree')
+    } else if (kind === 'scraper' || kind === 'mallet' || kind === 'huntingStaff' || kind === 'stoneAxe') {
       paintMaterial(ctx, { x: 0, y: 0, first: kind === 'huntingStaff' ? 'branch' : 'stone', implement: kind, wet: false })
+    } else if (kind === 'billet') {
+      paintMaterial(ctx, { x: 0, y: 0, first: 'branch', billet: true, wet: false })
     } else if (kind === 'hearth') {
       paintHearthBed(ctx)
       paintTorchFlame(ctx)

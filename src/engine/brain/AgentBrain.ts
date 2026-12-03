@@ -37,6 +37,7 @@ export type HideMotive = 'warmth' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly woodcutting?: import('../woodcutting').WoodcuttingView
   readonly workshop?: import('../illumination/implements').WorkshopView
   readonly huts?: import('../illumination/huts').HutPerception
   readonly canoe?: import('../illumination/canoes').CanoePerception
@@ -107,6 +108,7 @@ export type CollectiveDecision =
   | { type: 'rally'; targetId: string; leaderId?: string }
 
 export type AgentDecision =
+  | import('../woodcutting').WoodcutAction
   | import('../illumination/implements').ImplementAction
   | import('../illumination/canoes').CanoeAction
   | import('../illumination/campCooking').CampAction

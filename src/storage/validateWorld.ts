@@ -8,6 +8,7 @@ import type { Tile, World } from '../types/simulation'
 import { animalSpecies, isAnimalSpecies, isPredatorSpecies, isPreySpecies, treeSizes, treeSpeciesKinds } from '../types/simulation'
 import { isNeuralContext, isNeuralMemory } from '../engine/brain/neuralMemory'
 import { forestTrees, MAX_TREE_BRANCH_KG } from '../engine/forest'
+import { MAX_CUT_KG, validTreeStock } from '../engine/woodcutting'
 import { SHRUB_FIBER_CAPACITY_KG } from '../engine/systems/resourceSystem'
 import { frenchWords, normalizeWord, personalWordLimit, wordbookLimit } from '../engine/language'
 import { materialKinds } from '../types/materials'
@@ -144,6 +145,9 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
   const place = (p: unknown) => record(p) && inside(p)
   if (!record(value) || !optional(value.project, p => validShelterProject(p, width, height)) ||
       !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
+      !optional(value.toolStones, items => list(items, place, 4)) ||
+      !optional(value.woodTrip, p => record(p) && (p.project === 'cabane' || p.project === 'pirogue') &&
+        text(p.treeId) && p.treeId.length <= 160 && place(p.origin) && at(p.startedAt) && optional(p.destination, place)) ||
       !optional(value.flints, items => list(items, p => record(p) && inside(p) && text(p.id), 6)) || !optional(value.survey, place) ||
       !optional(value.visited, items => list(items, place, 16)) ||
       !optional(value.occupation, o => record(o) && pursuits.some(kind => kind === o.focus) && at(o.since) &&
@@ -368,7 +372,8 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
           !finite(part.mass) || part.mass <= 0 || part.mass > MAX_PART_MASS ||
           !optional(part.sourceId, text) || !optional(part.heatExposure, heat => between(heat, 0, 5)) ||
           occupiedIds.has(part.id) || archived.has(part.id)) return false
-      if (!optional(part.cooked, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
+      if (!optional(part.woodForm, shape => shape === 'billet' && part.kind === 'branch' && text(part.sourceId)) ||
+          !optional(part.cooked, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
           !optional(part.decay, amount => part.kind === 'meat' && between(amount, 0, 1)) ||
           !optional(part.fireStone, flag => flag === true && part.kind === 'stone') ||
           !optional(part.lit, flag => flag === true && part.kind === 'branch') ||
@@ -571,6 +576,15 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     harvests.add(entry.treeId)
     return true
   }))) return false
+  const cuts = new Set<string>()
+  if (!optional(value.woodcuts, rows => list(rows, cut => {
+    if (!record(cut) || !text(cut.treeId) || cuts.has(cut.treeId) || !between(cut.progress, 0, 1) || cut.progress === 0 ||
+        !between(cut.totalKg, 0, MAX_CUT_KG) || cut.totalKg === 0 || !between(cut.remainingKg, 0, cut.totalKg)) return false
+    if (cut.progress === 1 ? !between(cut.fallenAt, 0, elapsedSeconds) :
+        cut.fallenAt !== undefined || cut.remainingKg !== cut.totalKg) return false
+    cuts.add(cut.treeId)
+    return true
+  }))) return false
   const grazedCells = new Set<number>()
   if (!optional(value.foragePatches, patches => list(patches, patch => {
     if (!record(patch) || !between(patch.cell, 0, tiles.length - 1) || !Number.isInteger(patch.cell) ||
@@ -593,7 +607,24 @@ export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): 
   if (!validWorldFields(value, validatedTiles)) return false
   if (value.canoes !== undefined && !validCanoes(value.canoes, value)) return false
   if (value.huts !== undefined && !validHuts(value.huts, value.width, value.height)) return false
-  if (!value.treeHarvests?.length) return true
-  const sources = new Set(forestTrees(value).map(tree => tree.id))
-  return value.treeHarvests.every(harvest => sources.has(harvest.treeId))
+  if (!value.treeHarvests?.length && !value.woodcuts?.length) {
+    return !value.objects?.some(object => object.parts.some(part => part.woodForm === 'billet'))
+  }
+  const sources = new Map(forestTrees(value).map(tree => [tree.id, tree]))
+  if (value.treeHarvests?.some(harvest => !sources.has(harvest.treeId)) ||
+      value.woodcuts?.some(cut => {
+        const tree = sources.get(cut.treeId)
+        return !tree || !validTreeStock(cut, tree)
+      })) return false
+  // Traces survive transport, assembly and toolmaking. Timber still attached to its trunk cannot
+  // simultaneously exist as loose billets. Other uses may already have consumed their wood.
+  const extracted = new Map((value.woodcuts ?? []).filter(cut => cut.fallenAt !== undefined)
+    .map(cut => [cut.treeId, cut.totalKg - cut.remainingKg]))
+  for (const object of value.objects ?? []) for (const part of object.parts) {
+    if (part.woodForm !== 'billet' || !part.sourceId) continue
+    const available = extracted.get(part.sourceId)
+    if (available === undefined || part.mass > available + 1e-7) return false
+    extracted.set(part.sourceId, available - part.mass)
+  }
+  return true
 }

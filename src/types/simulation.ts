@@ -343,6 +343,15 @@ export interface TreeHarvest {
   removedKg: number
 }
 
+export interface TreeWoodcut {
+  treeId: string
+  progress: number
+  /** Recoverable wood on the island's scale. Crown stock joins the trunk only when it falls. */
+  totalKg: number
+  remainingKg: number
+  fallenAt?: number
+}
+
 export interface ForestRecruit extends Position {
   id: string
   species: TreeSpecies
@@ -417,6 +426,7 @@ export interface World {
   nativePines?: (Position & { stoppedAt?: number })[]
   plantedTrees?: PlantedTree[]
   treeHarvests?: TreeHarvest[]
+  woodcuts?: TreeWoodcut[]
   forestPollen?: { fromId: string; toId: string; at: number }[]
   forestStress?: { fromId: string; toId: string; at: number }[]
   familyArchive?: FamilyRecord[]

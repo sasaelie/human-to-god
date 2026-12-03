@@ -46,6 +46,22 @@ test('le cache des silhouettes change avec l’allumage, les pierres à feu et l
   assert.notEqual(keys()[2], changed[2])
 })
 
+test('le bois débité et la hache ont chacun une silhouette propre qui suit aussi les transformations de matière', () => {
+  const world = generateWorld(11), point = world.humans[0]
+  const wood = depositMaterial(world, 'branch', point, 1.2)
+  const stone = depositMaterial(world, 'stone', point, 0.6)
+  assert.ok(wood && stone)
+  const key = () => materialSpriteKey(materialSprite(wood, point))
+  const branch = key()
+  wood.parts[0].woodForm = 'billet'
+  assert.notEqual(key(), branch)
+  wood.parts[0].kind = 'charcoal'
+  assert.equal(materialSprite(wood, point).billet, false)
+  const blank = materialSpriteKey(materialSprite(stone, point))
+  stone.implement = { kind: 'stoneAxe', uses: 12 }
+  assert.notEqual(materialSpriteKey(materialSprite(stone, point)), blank)
+})
+
 test('à faible zoom le dépôt vise le sol sous la silhouette touchée, même quand les objets se chevauchent', () => {
   const world = generateWorld(37)
   world.objects = []

@@ -8,7 +8,7 @@ import { cellAt } from '../disasterTerrain'
 import { canopyCoverAt, coverAt, isWadingAt } from '../exposure'
 import { nearbyTreeBranches } from '../forest'
 import { liftingCapacity } from '../humanLife'
-import { canBind, hideMassKg, materialMass, materialNames, materialProperties, materialReach, materialShelterAt, supportedArea, type BindingPiece } from '../materials'
+import { availableCarryMass, canBind, hideMassKg, materialMass, materialNames, materialProperties, materialReach, materialShelterAt, supportedArea, type BindingPiece, type MaterialVicinity } from '../materials'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { availableShrubFiber } from '../systems/resourceSystem'
@@ -52,6 +52,7 @@ export interface ProjectPerception {
   shelterSites: Position[]
   hutSites?: Position[]
   buildingStock?: { frameKg: number; coverKg: number }
+  freeKg?: number
   caves: Position[]
   pieces: Piece[]
   capacity: number
@@ -69,7 +70,7 @@ function drySite(world: World, spot: Position): boolean {
 }
 
 /** A local survey uses the same range and terrain visibility as the other senses. */
-export function observeProject(world: World, human: Human, view: AgentPerception): ProjectPerception | undefined {
+export function observeProject(world: World, human: Human, view: AgentPerception, vicinity?: MaterialVicinity): ProjectPerception | undefined {
   if (human.illuminatedAtAge === undefined) return
   const visible = (spot: Position) => range(human, spot) <= SIGHT_RADIUS && canSeeAcrossRelief(world, human, spot)
   const prior = human.illuminationMind?.project
@@ -99,6 +100,9 @@ export function observeProject(world: World, human: Human, view: AgentPerception
 
   const held: Piece[] = [], loose: Piece[] = []
   const stock = result.buildingStock = { frameKg: 0, coverKg: 0 }
+  result.freeKg = availableCarryMass(world, human, vicinity?.held, vicinity?.equipped)
+  const capacityWithEmptyHands = availableCarryMass(world, human, [], vicinity?.equipped)
+  const accessible = (spot: Position) => !view.navigation || routeTo(view, spot, materialReach * 0.85)?.complete
   for (const object of objects) {
     const loc = object.location
     if (loc.tool || object.implement || object.parts.some(part => part.lit || part.kind === 'meat')) continue
@@ -106,26 +110,31 @@ export function observeProject(world: World, human: Human, view: AgentPerception
     if (loc.kind === 'carried' ? loc.humanId !== human.id || loc.worn : !visible(loc)) continue
     const pos = loc.kind === 'ground' ? loc : human
     const action = pickups.get(object.id)
-    if (!inHand && range(pos, human) <= materialReach && !action) continue
+    if (!inHand && materialMass(object) > capacityWithEmptyHands) continue
     if (!inHand && object.parts.length > 1 && object.id !== prior?.roofId && supportedArea(object.parts) * 0.75 > perceptible) continue
     const candidate: Piece = { id: object.id, position: point(pos), held: inHand, action, wetness: object.wetness,
       parts: object.parts.map(({ id, kind, mass }) => ({ id, kind, mass })) }
-    if (candidate.parts.length === 1) {
+    // The manipulation sense offers the nearest piece of each kind. Other pieces in the same pile still count.
+    if (candidate.parts.length === 1 && (inHand || action || accessible(pos))) {
       const part = candidate.parts[0]
       if (part.kind === 'branch') stock.frameKg += part.mass
       if (part.kind === 'hide' || part.kind === 'fiber') stock.coverKg += part.mass
     }
+    if (!inHand && range(pos, human) <= materialReach && !action) continue
     if (inHand) held.push(candidate)
     else loose.push(candidate)
   }
   const sources = new Set(loose.map(item => item.id))
   const addSource = (id: string, pos: Position, kind: MaterialOpportunity['material'], mass: number, stockKg = mass) => {
-    if (sources.has(id) || !visible(pos)) return
+    if (sources.has(id) || !visible(pos) || mass > capacityWithEmptyHands) return
     const action = pickups.get(id)
-    if (range(human, pos) <= materialReach && !action) return
     sources.add(id)
-    if (kind === 'branch') stock.frameKg += stockKg
-    if (kind === 'fiber' || kind === 'hide') stock.coverKg += stockKg
+    if (action || accessible(pos)) {
+      const portions = Math.floor((stockKg + 1e-8) / mass)
+      if (kind === 'branch') stock.frameKg += portions * mass
+      if (kind === 'fiber' || kind === 'hide') stock.coverKg += portions * mass
+    }
+    if (range(human, pos) <= materialReach && !action) return
     loose.push({ id, position: point(pos), held: false, action, wetness: 0, parts: [{ id, kind, mass }] })
   }
   for (const bush of world.resources) {

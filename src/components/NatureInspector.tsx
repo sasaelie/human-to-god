@@ -132,15 +132,23 @@ export function NatureInspector({ subject, calendar, family, onClose, onInspect 
       generation = tree.generation
       eyebrow = 'Forêt de l’archipel'
       const stage = { adult: 'Arbre adulte', sapling: 'Jeune pousse', dead: 'Bois mort' } as const
-      details = <section className="natural-details"><h3>{stage[tree.stage]}</h3>
+      const cut = tree.woodcut
+      const fallen = cut?.fallenAt !== undefined
+      const title = fallen ? (cut.remainingKg > 0 ? 'Arbre abattu' : 'Souche') : tree.stage !== 'dead' && cut ? 'Arbre en cours de coupe' : stage[tree.stage]
+      details = <section className="natural-details"><h3>{title}</h3>
         <dl>
           <div><dt>Taille</dt><dd>{treeSizeNames[tree.size]}</dd></div>
-          <div><dt>Largeur de la couronne</dt><dd>{number.format(tree.crownWidth)} cases</dd></div>
-          <div><dt>Branches disponibles</dt><dd>{mass(tree.branchMass)}</dd></div>
+          {!fallen && <div><dt>Largeur de la couronne</dt><dd>{number.format(tree.crownWidth)} cases</dd></div>}
+          {!fallen && <div><dt>Branches disponibles</dt><dd>{mass(tree.branchMass)}</dd></div>}
+          {cut && !fallen && <div><dt>Avancement de la coupe</dt><dd>{Math.floor(cut.progress * 100)} %</dd></div>}
+          {cut && <div><dt>{fallen ? 'Bois restant dans le tronc' : 'Bois du tronc'}</dt><dd>{mass(cut.remainingKg)}</dd></div>}
+          {cut?.fallenAt !== undefined && <div><dt>Abattu le</dt><dd>{formatIslandDate(cut.fallenAt, calendar)}</dd></div>}
           <div><dt>Origine</dt><dd>{{ wild: 'Arbre sauvage fondateur', seed: 'Semis naturel', divine: 'Plantation divine' }[tree.origin]}</dd></div>
           {tree.appearedAt !== null && <div><dt>Apparition</dt><dd>{formatIslandDate(tree.appearedAt, calendar)}</dd></div>}
         </dl>
-        <p>Au printemps, deux arbres adultes de la même espèce peuvent échanger du pollen et donner naissance à une pousse.</p>
+        {fallen ? <p>{cut.remainingKg > 0 ? 'Le tronc couché peut être débité sur place. Chaque morceau détaché apparaît au sol et peut être transporté.' :
+          'Le stock du tronc est épuisé. La souche marque l’emplacement de l’arbre.'}</p> :
+          tree.stage !== 'dead' && <p>Au printemps, deux arbres adultes de la même espèce peuvent échanger du pollen et donner naissance à une pousse.</p>}
         {tree.logs.length > 0 && <ol className="obs-journal">{tree.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>
       break

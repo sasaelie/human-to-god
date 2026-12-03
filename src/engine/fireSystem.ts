@@ -6,7 +6,7 @@ import { isBurned, markBurned } from './burnScars'
 import { climateOf, fuelWetnessAt } from './climate'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
-import { releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
+import { burnFallenWood, harvestTreeBranch, treeAlive, woodcutState, releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
 import { depositMaterial } from './materials'
 import { recordIslandEvent } from './islandJournal'
 
@@ -24,7 +24,10 @@ function charGround(world: World, cell: number): void {
   // follows the same wetness and charring rules as every branch already on the ground.
   for (const tree of roots) {
     const source = treeBranchSource(world, tree.id)
-    if (source && source.availableKg >= 0.04) depositMaterial(world, 'branch', tree, Math.min(1.2, source.availableKg / 4), tree.id)
+    if (source && source.availableKg >= 0.04) {
+      const kg = Math.min(1.2, source.availableKg / 4)
+      depositMaterial(world, 'branch', tree, kg, tree.id, () => harvestTreeBranch(world, tree.id, kg))
+    }
   }
   if (!markBurned(world, cell)) return
   if (roots.length) {
@@ -40,16 +43,20 @@ const dryLand = (tile: Tile) => tile.island !== null && !tile.freshwater &&
 function fuelAt(world: World, cell: number, hasBush: boolean): number {
   const tile = world.tiles[cell]
   if (!tile || !dryLand(tile) || isFlooded(world, cell)) return 0
+  const trunkFuel = world.woodcuts?.length ? rootedTreesAt(world, cell).reduce((fuel, tree) => {
+    const cut = woodcutState(world, tree.id)
+    return cut?.fallenAt !== undefined ? Math.max(fuel, Math.min(1, cut.remainingKg)) : fuel
+  }, 0) : 0
   if (!isBurned(world, cell)) {
     if (tile.biome === 'forest') return 1
     if (tile.biome === 'grass') {
       const treeStock = world.plantedTrees?.length || world.forestRecruits?.length || world.nativePines?.length
-        ? rootedTreesAt(world, cell).reduce((fuel, tree) => Math.max(fuel, Math.min(1, tree.height / 7)), 0) : 0
-      return Math.max(hasBush ? 0.8 : 0.65, treeStock)
+        ? rootedTreesAt(world, cell).reduce((fuel, tree) => treeAlive(world, tree) ? Math.max(fuel, Math.min(1, tree.height / 7)) : fuel, 0) : 0
+      return Math.max(hasBush ? 0.8 : 0.65, treeStock, trunkFuel)
     }
   }
   // A planted shrub supplies its own fuel, including on an old scar.
-  return hasBush ? 0.35 : 0
+  return Math.max(hasBush ? 0.35 : 0, trunkFuel)
 }
 
 /** The strike can char living vegetation during pause; subsequent fire dynamics use simulation time. */
@@ -118,7 +125,11 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
       fire.fuel = Math.max(0, fire.fuel - consumed)
       const previous = fire.intensity
       fire.intensity = Math.min(1, fire.fuel / 0.045)
-      if (duration > 0) heat.set(fire.cell, { duration, intensity: (previous + fire.intensity) / 2, source: 'hearth' })
+      if (duration > 0) {
+        const intensity = (previous + fire.intensity) / 2
+        heat.set(fire.cell, { duration, intensity, source: 'hearth' })
+        burnFallenWood(world, fire.cell, duration * intensity * HEARTH_BURN_KG_PER_SECOND)
+      }
       if (fire.fuel > 1e-8) fires[remaining++] = fire
       continue
     }
@@ -126,7 +137,9 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
     dampenedByGround ||= damping > 0
     const duration = Math.min(dt, fire.fuel / fuelPerSecond, damping ? fire.intensity / damping : Infinity)
     const oldFuel = fire.fuel, oldIntensity = fire.intensity
-    fire.fuel = Math.max(0, oldFuel - duration * fuelPerSecond)
+    const spent = duration * fuelPerSecond
+    const fromTrunk = burnFallenWood(world, fire.cell, spent * oldIntensity)
+    fire.fuel = Math.max(0, oldFuel - spent + fromTrunk)
     const intensity = damping ? oldIntensity - damping * duration : oldIntensity + duration * 0.55
     fire.intensity = Math.max(0, Math.min(1, intensity, fire.fuel * 6))
     if (duration > 0) heat.set(fire.cell, { duration, intensity: (oldIntensity + fire.intensity) / 2, source: 'wildfire' })

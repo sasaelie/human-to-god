@@ -11,6 +11,7 @@ import { traversableFraction } from '../terrainMovement'
 import { workingImplement, useImplement } from '../implementUse'
 import { chooseSite } from './projects'
 import { routeTo } from './routes'
+import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 
 export { HUT_CAPACITY, HUT_COVER_KG, HUT_FRAME_KG, HUT_RADIUS, canEnterHut, hasHutSpaceForNewborn, hutComplete,
   hutOccupants, refreshHuts, validHuts, type Hut } from '../hutStructure'
@@ -25,7 +26,7 @@ type StockField = 'frameKg' | 'coverKg'
 type SiteView = Position & { frameKg: number; coverKg: number; occupants: number; inside: boolean; direct: boolean }
 export interface HutPerception { sites: SiteView[]; wetWeather: boolean }
 export type HutAction = { type: 'buildHut'; site: Position; objectId: string }
-interface Choice { decision: AgentDecision; thought: string; excursionSeconds?: number }
+type Choice = BuildingChoice
 
 export function observeHuts(world: World, human: Human): HutPerception | undefined {
   if (!world.huts?.length) return
@@ -62,13 +63,17 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
   }
   if (view.energy < 32 || view.hunger > 64 || (view.thirst ?? 0) > 60) return
   let site = sites.find(s => !hutComplete(s))
+  const looseWood = survey.buildingStock?.frameKg ?? 0
+  let cutting: Choice | undefined
   if (!site) {
     const stock = survey.buildingStock
-    if (!stock || stock.frameKg + epsilon < HUT_FRAME_KG / 2 || stock.coverKg + epsilon < HUT_COVER_KG / 3 || !survey.hutSites?.length) return
+    if (!stock || stock.coverKg + epsilon < HUT_COVER_KG / 3 || !survey.hutSites?.length) return
     const candidate = chooseSite(view, { ...survey, shelterSites: survey.hutSites })
     if (!candidate) return
+    cutting = chooseWoodSupply(view, 'cabane', HUT_FRAME_KG, looseWood)
+    if (looseWood + epsilon < HUT_FRAME_KG / 2 && !cutting) return
     site = { ...candidate, frameKg: 0, coverKg: 0, inside: false, occupants: 0, direct: true }
-  }
+  } else cutting = chooseWoodSupply(view, 'cabane', HUT_FRAME_KG - site.frameKg, looseWood)
   const needs = (kind: MaterialKind) => {
     const field = budget(kind)
     return field && site[field] + epsilon < requirement[field]
@@ -80,12 +85,14 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
     return { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
       thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
   }
+  if (cutting?.preparingCutter || cutting && looseWood <= epsilon) return cutting
   const local = pieces.find(piece => piece.action)
   if (local?.action) return { decision: { type: 'manipulate', action: local.action }, thought: 'Je prélève les matériaux de la cabane commune.' }
   for (const piece of pieces) {
     const trip = walk(view, piece.position, materialReach * 0.8, 'Je vais chercher les matériaux qui manquent à la cabane.')
     if (trip) return trip
   }
+  return cutting
 }
 
 export function ordinaryHutOption(view: AgentPerception): { decision: AgentDecision; score: number; trialWeight: number } | undefined {

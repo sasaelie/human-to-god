@@ -88,6 +88,7 @@ function burnBranch(world: World, part: MaterialPart, fire: FireCell | undefined
   if (part.mass <= emberMass + 1e-8) {
     delete part.lit
     delete part.heatExposure
+    delete part.woodForm
     part.kind = 'charcoal'
   }
   return consumed / torchBurn

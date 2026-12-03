@@ -6,6 +6,7 @@ import type { Intention, Pursuit } from './mind'
 import { chooseProject } from './projects'
 import { explorationRoute } from './routes'
 import { chooseSocialLife } from './socialLife'
+import { continueStoneSearch } from './woodSearch'
 
 interface Work extends Intention {
   decision: AgentDecision
@@ -31,6 +32,8 @@ function survey(view: AgentPerception): Work | undefined {
 /** Keep working through short sequences; give other feasible projects a turn as time becomes available. */
 export function chooseEndeavour(view: AgentPerception): Work | undefined {
   if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70) return
+  const search = continueStoneSearch(view)
+  if (search) return search
   const candidates: Work[] = []
   const social = chooseSocialLife(view)
   if (social) {
@@ -38,11 +41,14 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
     if (social.purpose === 'courtship' && view.courtship?.invited) return offer
     candidates.push(offer)
   }
-  const workshop = chooseCraft(view)
-  if (workshop) candidates.push({ ...workshop, pursuit: 'workshop' })
   const hut = chooseHut(view)
-  if (hut) candidates.push({ ...hut, pursuit: 'hut' })
   const boat = chooseCanoe(view)
+  // Keep the only suitable stone for a recognised timber shortage instead of shaping a different tool with it.
+  if (!hut?.preparingCutter && !boat?.preparingCutter) {
+    const workshop = chooseCraft(view)
+    if (workshop) candidates.push({ ...workshop, pursuit: 'workshop' })
+  }
+  if (hut) candidates.push({ ...hut, pursuit: 'hut' })
   if (boat) candidates.push({ ...boat, pursuit: 'canoe' })
   const shelter = chooseProject(view)
   if (shelter && !hut) candidates.push({ ...shelter, pursuit: 'shelter' })
