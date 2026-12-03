@@ -8,6 +8,7 @@ import { climateAt, HEAT_ALERT_C, SEASON_SECONDS } from '../src/engine/climate'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { journalNewborn, recordIslandEvent } from '../src/engine/islandJournal'
 import { generateWorld } from '../src/engine/mapGenerator'
+import { isValidWorld } from '../src/storage/validateWorld'
 import { applyDecision } from '../src/engine/systems/interactionSystem'
 import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 
@@ -124,4 +125,25 @@ test('les anciennes naissances restent consultables après reprise, sans confond
     message: 'Ayo et Kael ont eu un enfant, Enó (génération 2).' }), 'human-4')
   assert.equal(journalNewborn({ at: 4, category: 'human', humanId: 'human-4',
     message: 'Enó a succombé.' }), undefined)
+})
+
+test('la mort archive les décisions prises en conservant la cause physique et les anciennes archives', () => {
+  const world = generateWorld(412)
+  const engine = new SimulationEngine(world)
+  const human = world.humans[0]
+  assert.ok(engine.usePower({ power: 'illuminate', humanId: human.id }).ok)
+  const history = ['Je rejoins la rivière.', 'Je contourne le loup.']
+  human.illuminationMind = { ...human.illuminationMind, thought: history.at(-1), history }
+  assert.ok(engine.usePower({ power: 'smite', point: human, targetId: human.id, radius: 1 }).ok)
+  const death = world.familyArchive?.find(person => person.id === human.id)?.death
+  assert.ok(death)
+  assert.equal(death.cause, 'sous la foudre')
+  assert.deepEqual(death.decisions, history)
+  history.length = 0
+  assert.equal(death.decisions?.length, 2)
+  assert.equal(isValidWorld(world), true)
+  death.decisions = Array<string>(7).fill('Décision.')
+  assert.equal(isValidWorld(world), false)
+  delete death.decisions
+  assert.equal(isValidWorld(world), true)
 })

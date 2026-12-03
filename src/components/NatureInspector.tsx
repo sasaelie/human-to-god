@@ -12,7 +12,7 @@ import { mass } from './MaterialInspector'
 import { hasReachedAge } from '../engine/time'
 import { formatIslandDate, formatIslandDuration } from './worldDate'
 import { formatIndividualAge } from './formatIndividualAge'
-import { CloseObservation, ObservationDialog } from './InspectorSheet'
+import { CloseObservation, DecisionHistory, ObservationDialog } from './InspectorSheet'
 import { FamilyPanel } from './FamilyPanel'
 
 type Grazing = { available: number; habitat: boolean }
@@ -162,6 +162,7 @@ export function NatureInspector({ subject, calendar, family, onClose, onInspect 
             <ol className="obs-journal">{subject.record.death.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>
           </> : <p>Cette ancienne archive ne précise pas la cause du décès.</p>}
         </section>}
+        <DecisionHistory decisions={subject.record?.death?.decisions} title="Décisions successives avant le décès" />
         {subject.body && <BodyDetails body={subject.body} />}
       </>
       break

@@ -13,6 +13,11 @@ import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } f
 import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
+import { observeProject } from '../illumination/projects'
+import { kinship } from '../illumination/protection'
+import { perceiveNavigation } from '../illumination/routes'
+import { effectiveStrength } from '../humanLife'
+import { canEnterCave } from '../caves'
 import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
@@ -31,7 +36,7 @@ import { hideMotiveNote } from '../brain/describeThought'
 import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire } from '../cooking'
 import { canHarvestBerry, consumeBerry } from './resourceSystem'
 import { animalNames } from '../family'
-import { tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
+import { observedHeading, tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
 
 import { PerceptionIndex, SIGHT_RADIUS } from './perceptionIndex'
 const unknownRest = { value: 0, confidence: 0 } as const
@@ -72,7 +77,9 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   }
   const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance,
     ...(!direct && { directPathBlocked: true as const }),
-    ...('species' in target ? { species: target.species } : {}) }
+    ...('species' in target ? { species: target.species } : {}),
+    ...(human.illuminatedAtAge !== undefined && target.kind === 'human' && { label: target.name, kin: kinship(human, target) }),
+    ...(human.illuminatedAtAge !== undefined && target.kind === 'predator' && { motionHeading: observedHeading(target, world.elapsedSeconds) }) }
   if (target.kind === 'human' && target.activity === 'sleeping') return { distance, order, percept: { ...percept, sleeping: true } }
   const offer = target.kind === 'human' && target.cooperation?.rally
   if (offer && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) {
@@ -136,7 +143,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const materialOptions = materialOpportunities(world, human, surroundings, localShrubs)
   observations.sort((a, b) => a.distance - b.distance || a.order - b.order)
   const nearby = observations.map(match => match.percept)
-  return {
+  const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     courtship: meetingOpportunity(world, human, visiblePeers),
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
@@ -179,6 +186,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     nearby,
     walkableDirections,
   }
+  if (!view.illuminated) return view
+  const navigation = perceiveNavigation(world, human, nearby)
+  const local: AgentPerception = { ...view, navigation, availableStrength: effectiveStrength(human),
+    travelSpeed: navigation.speed,
+    illuminationMind: human.illuminationMind && structuredClone(human.illuminationMind) }
+  return { ...local, illuminationProject: observeProject(world, human, local) }
 }
 
 function reinforced(
@@ -362,6 +375,7 @@ export function applyDecision(
   const wasSleeping = human.activity === 'sleeping'
   human.activity = 'idle'
   delete human.moveDirection
+  delete human.moveWaypoint
   if (decision?.type !== 'court') delete human.courtship
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
   if (decision?.type === 'followHint') {
@@ -395,7 +409,14 @@ export function applyDecision(
     const magnitude = Math.hypot(direction.x, direction.y)
     if (!Number.isFinite(magnitude) || magnitude === 0) return
     const step = { x: direction.x / magnitude, y: direction.y / magnitude }
-    if (!walkable(world, human, step)) return
+    const waypoint = decision.waypoint
+    if (waypoint) {
+      if (human.illuminatedAtAge === undefined || !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
+      const dx = waypoint.x - human.x, dy = waypoint.y - human.y
+      const range = Math.hypot(dx, dy)
+      if (!(range > 0 && range <= SIGHT_RADIUS + 1) || (step.x * dx + step.y * dy) / range < 0.999 ||
+          traversableFraction(world, human, waypoint) !== 1 || !canEnterCave(world, human, waypoint)) return
+    } else if (!walkable(world, human, step)) return
     if (decision.reason === 'followPrint') {
       if (!decision.print || !beginTrail(world, human, decision.print)) return
       const mark = human.sensoryMemory?.trial?.mark
@@ -422,14 +443,15 @@ export function applyDecision(
       return
     }
     const approaching = decision.reason === 'approach' || decision.reason === 'regroup'
-    const target = decision.targetId === undefined ? undefined : findVisibleTarget(world, human, decision.targetId, approaching ? 'approach' : undefined)
+    const target = decision.targetId === undefined ? undefined : findVisibleTarget(world, human, decision.targetId, approaching && !waypoint ? 'approach' : undefined)
     if (decision.targetId !== undefined && !target) return
+    if (waypoint) human.moveWaypoint = { ...waypoint }
     human.activity = 'acting'
     human.moveDirection = step
-    if (decision.reason === 'avoid') logHuman(human, target ? `Évite ${nouns[target.kind]}.` : 'S’éloigne d’un danger mémorisé.')
+    if (decision.reason === 'avoid' && !waypoint) logHuman(human, target ? `Évite ${nouns[target.kind]}.` : 'S’éloigne d’un danger mémorisé.')
     if (decision.reason === 'startled') logHuman(human, 'S’éloigne de l’endroit qui lui a fait peur.')
     if (decision.reason === 'regroup' && target?.kind === 'human') logHuman(human, `Se replie vers ${target.name}.`)
-    if (decision.reason === 'recall') logHuman(human, 'Retourne vers un lieu mémorisé.')
+    if (decision.reason === 'recall' && !waypoint) logHuman(human, 'Retourne vers un lieu mémorisé.')
     if (human.logs.length === 0) logHuman(human, 'Explore les environs.')
     return
   }

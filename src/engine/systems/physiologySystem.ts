@@ -7,6 +7,7 @@ import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { updateBodyExposure, type BodyExposure } from '../exposure'
 import { speciesLabel } from '../family'
 import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
+import { humanMetabolicRates } from '../humanMetabolism'
 import { logHuman, recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
 import { ageAfter, hasReachedAge, remainingSeconds } from '../time'
@@ -27,11 +28,7 @@ export function emptyKnowledge(): Human['knowledge'] {
 }
 
 function needs(human: Human, exposure: BodyExposure) {
-  const sleeping = human.activity === 'sleeping', active = human.activity === 'acting'
-  const waterUse = sleeping ? 0.8 : active ? 1.2 : 1
-  const foodUse = sleeping ? 5 / 6 : active ? 4 / 3 : 1
-  const thirstRate = HYDRATION.thirstPerSecond * waterUse * (1 + 2 * exposure.heat)
-  const hungerRate = PHYSIOLOGY.hungerPerSecond * foodUse * (1 + 1.4 * exposure.cold)
+  const { thirstRate, hungerRate } = humanMetabolicRates(human.activity, exposure.heat, exposure.cold)
   const thirst = human.thirst ?? HYDRATION.initialThirst
   const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
   const timeToStarvation = Math.max(0, (100 - human.hunger) / hungerRate)

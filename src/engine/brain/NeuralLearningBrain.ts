@@ -1,3 +1,4 @@
+import type { ReportIntention } from '../illumination/mind'
 import type { NeuralKind } from '../../types/neural'
 import type { MaterialAction } from '../../types/materials'
 import type { Knowledge } from '../../types/simulation'
@@ -12,9 +13,9 @@ const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
 export class NeuralLearningBrain extends LocalLearningBrain {
   observeOutcome = trainNeuralMemory
 
-  override decide(view: AgentPerception, random: () => number): AgentDecision {
+  override decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision {
     const memory = view.neuralMemory
-    if (!memory) return super.decide(view, random)
+    if (!memory) return super.decide(view, random, report)
     const context = view.neuralContext ?? {
       time: view.time, hunger: view.hunger, energy: view.energy, thirst: view.thirst ?? 0,
     }
@@ -53,6 +54,6 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       craftKnowledge: view.fibresHere && !view.basket ? interpret('basket', view.craftKnowledge) : view.craftKnowledge,
       guardKnowledge: view.barkHere && !view.barkGuard ? interpret('barkGuard', view.guardKnowledge) : view.guardKnowledge,
       hideKnowledge: view.hideSourceHere ? interpret('hide', view.hideKnowledge) : view.hideKnowledge,
-    }, random)
+    }, random, report)
   }
 }

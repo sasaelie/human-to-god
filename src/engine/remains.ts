@@ -88,7 +88,11 @@ export function leaveRemains(world: World, entity: Animal | Human, cause?: strin
     const age = years ? formatAgeYears(years) : `${completedAgeMonths(entity.age)} mois`
     const outcome = `succombé ${reason} à ${age}.`
     logHuman(entity, `A ${outcome}`)
-    archiveDeath(world, entity, { cause: reason, at, age: entity.age, logs: [...entity.logs] })
+    const history = entity.illuminationMind?.history
+    archiveDeath(world, entity, {
+      cause: reason, at, age: entity.age, logs: [...entity.logs],
+      ...(history?.length && { decisions: history.slice(-6) }),
+    })
     recordIslandEvent(world, 'human', `${entity.name} a ${outcome}`, entity.id, at)
     dropMaterialsAtDeath(world, entity)
     remains.push({ ...atDeath, species: 'human', name: entity.name })

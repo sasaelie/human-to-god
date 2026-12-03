@@ -1,3 +1,6 @@
+import type { IlluminationMind, ReportIntention } from '../illumination/mind'
+import type { IlluminationNavigation } from '../illumination/routes'
+import type { ProjectPerception } from '../illumination/projects'
 import type { MeetingOpportunity } from '../humanCourtship'
 import type { MealAction, MealPerception } from '../cooking'
 import type { ApparitionMemory } from '../../types/apparitionMemory'
@@ -13,6 +16,9 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly id: string
   readonly kind: KnowledgeKind | WaterKind
   readonly species?: AnimalSpecies
+  readonly kin?: 'child' | 'parent' | 'sibling'
+  readonly label?: string
+  readonly motionHeading?: number
   readonly rallyFor?: string
   readonly sleeping?: boolean
   readonly inReach: boolean
@@ -38,6 +44,11 @@ export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
   readonly illuminated?: boolean
+  readonly navigation?: IlluminationNavigation
+  readonly illuminationMind?: Readonly<IlluminationMind>
+  readonly illuminationProject?: ProjectPerception
+  readonly travelSpeed?: number
+  readonly availableStrength?: number
   readonly anticipatedRelief?: { direction: Readonly<Position>; score: number }
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
@@ -87,7 +98,7 @@ export type ToolDecision =
   | { type: 'discardStored' }
 
 export type CollectiveDecision =
-  | { type: 'warnPeer'; targetId: string }
+  | { type: 'warnPeer'; targetId: string; predatorId?: string }
   | { type: 'rally'; targetId: string; leaderId?: string }
 
 export type AgentDecision =
@@ -100,7 +111,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
+  | { type: 'move'; direction: Position; waypoint?: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 
@@ -211,7 +222,7 @@ export type Experience = MealExperience | WornExperience | ThermalExperience | S
  * intent (or a local fallback) here without blocking the simulation clock.
  */
 export interface AgentBrain {
-  decide(view: AgentPerception, random: () => number): AgentDecision
+  decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision
   learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge
   /** Called for an observed consequence. Divine revelations and testimony do not call this hook. */
   observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience): NeuralMemory

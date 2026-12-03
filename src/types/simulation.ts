@@ -1,3 +1,4 @@
+import type { IlluminationMind } from '../engine/illumination/mind'
 import type { AnimalTrack } from './tracks'
 import type { SensoryMemory } from './sensoryMemory'
 import type { ApparitionMemory } from './apparitionMemory'
@@ -119,6 +120,7 @@ export interface Human extends Entity {
   age: number
   /** Chronological age at the first Illumination, including zero for an illuminated newborn. */
   illuminatedAtAge?: number
+  illuminationMind?: IlluminationMind
   health: number
   hunger: number
   thirst?: number
@@ -178,6 +180,7 @@ export interface Human extends Entity {
   /** The brain supplies the intent; physiology resolves effort, motion and sleep. */
   activity?: 'idle' | 'acting' | 'sleeping'
   moveDirection?: Position
+  moveWaypoint?: Position
   reproductionCooldown: number
   slowRemaining: number
 }
@@ -314,7 +317,7 @@ export interface FamilyRecord {
   parentIds: [string, string] | null
   generation: number
   /** Recorded deaths retain their cause and final journal. Some older animals have no recorded age. */
-  death?: { cause: string; at: number; age?: number; logs: string[] }
+  death?: { cause: string; at: number; age?: number; logs: string[]; decisions?: string[] }
 }
 
 export const treeSpeciesKinds = ['oak', 'alder', 'pine'] as const

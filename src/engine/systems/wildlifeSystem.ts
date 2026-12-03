@@ -55,6 +55,13 @@ function wanderHeading(motion: Motion, random: Random): number {
   return motion.heading
 }
 
+// Observations of this tick's successful steps. A stationary animal has no measured heading.
+const lastStep = new WeakMap<Animal, { at: number; heading: number }>()
+export function observedHeading(animal: Animal, at: number): number | undefined {
+  const step = lastStep.get(animal)
+  return step?.at === at ? step.heading : undefined
+}
+
 function move(
   world: World, animal: Animal, island: IslandId, motion: Motion, heading: number, distance: number,
   permits?: (point: Position) => boolean,
@@ -73,6 +80,7 @@ function move(
     animal.y = next.y
     settleCaveOccupant(world, animal)
     motion.heading = direction
+    if (animal.kind === 'predator') lastStep.set(animal, { at: world.elapsedSeconds, heading: direction })
     return true
   }
   return false

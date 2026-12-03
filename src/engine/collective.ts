@@ -6,6 +6,7 @@ import type { WildlifeBite } from './systems/wildlifeSystem'
 import { animalNames } from './family'
 import { traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
+import { SIGHT_RADIUS } from './systems/perceptionIndex'
 
 import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent } from './brain/collectiveChoice'
 export { SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
@@ -105,12 +106,20 @@ export function observeWolfBites(world: World, bites: readonly WildlifeBite[], b
   }
 }
 
-function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSink): void {
-  const state = caller.cooperation, sight = state?.sighting
-  if (!state || !sight || !recent(sight.at, world.elapsedSeconds, SIGHTING_SECONDS) ||
-      (state.nextCallAt ?? 0) > world.elapsedSeconds || caller.knowledge.predator.value >= 0) return
+function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSink, predatorId?: string): void {
+  if ((caller.cooperation?.nextCallAt ?? 0) > world.elapsedSeconds) return
   const peer = world.humans.find(human => human.id === targetId)
-  if (!peer || peer === caller || peer.health <= 0 || peer.activity === 'sleeping' || !inView(world, caller, peer, CALL_RANGE)) return
+  if (!peer || peer === caller || peer.health <= 0 || !inView(world, caller, peer, CALL_RANGE)) return
+  let sight = caller.cooperation?.sighting
+  if (predatorId !== undefined) {
+    if (caller.illuminatedAtAge === undefined) return
+    const wolf = world.animals.find(animal => animal.id === predatorId && animal.species === 'wolf' && (animal.health ?? 100) > 0)
+    if (!wolf || !inView(world, caller, wolf, SIGHT_RADIUS) || distance(wolf, peer) > SIGHT_RADIUS) return
+    // A warning identifies a visible hazard. It supplies neither a witnessed bite nor an episode of injury.
+    sight = { x: wolf.x, y: wolf.y, at: world.elapsedSeconds, predatorId: wolf.id, strength: 0.9 }
+  } else if (!sight || caller.knowledge.predator.value >= 0 || peer.activity === 'sleeping' ||
+      !recent(sight.at, world.elapsedSeconds, SIGHTING_SECONDS)) return
+  const state = caller.cooperation ??= {}
   const recipient = peer.cooperation ??= {}
   const trust = recipient.ties?.find(tie => tie.id === caller.id)?.trust ?? 0
   const strength = sight.strength * (0.65 + 0.25 * trust)
@@ -119,7 +128,7 @@ function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSi
   peer.nextDecisionAt = world.elapsedSeconds
   state.nextCallAt = world.elapsedSeconds + SIGHTING_SECONDS
   caller.activity = 'acting'
-  logHuman(caller, `A prévenu ${peer.name} en montrant le lieu de la morsure.`, world)
+  logHuman(caller, predatorId === undefined ? `A prévenu ${peer.name} en montrant le lieu de la morsure.` : `A appelé ${peer.name} en lui signalant un loup à proximité.`, world)
   logHuman(peer, `A reçu une alerte de ${caller.name}.`)
   corroborate(world, peer)
   emit?.({ kind: 'transmission', from: { x: caller.x, y: caller.y }, to: { x: peer.x, y: peer.y }, humanId: peer.id })
@@ -224,6 +233,6 @@ export function resolveJointDisplays(world: World, brain: AgentBrain, random: ()
 
 export function applyCollectiveDecision(world: World, human: Human, decision: CollectiveDecision, emit?: WorldEventSink): void {
   if (human.health <= 0 || !world.humans.includes(human)) return
-  if (decision.type === 'warnPeer') warn(world, human, decision.targetId, emit)
+  if (decision.type === 'warnPeer') warn(world, human, decision.targetId, emit, decision.predatorId)
   else offerDisplay(world, human, decision.targetId, decision.leaderId)
 }

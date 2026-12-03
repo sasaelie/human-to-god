@@ -89,7 +89,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
       return attempt
     }
     case 'defend': return 'Cet animal est tout près. Je vais essayer de me défendre avec l’objet que je tiens.'
-    case 'warnPeer': return 'Je vais montrer à cette personne où la morsure a eu lieu.'
+    case 'warnPeer': return decision.predatorId ? 'Je vais signaler le loup que je vois à cette personne.' : 'Je vais montrer à cette personne où la morsure a eu lieu.'
     case 'rally': return 'Je vais essayer un geste commun avec les autres.'
     case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
     case 'weave': return 'Je vais essayer de tresser ces fibres.'

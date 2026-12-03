@@ -190,6 +190,7 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
   const berry = human.basket?.berry
   const contents = berry === 'berry_safe' ? '1 portion · baie ambrée' : '1 portion · baie pourpre'
   const { belief } = human
+  const objective = human.illuminatedAtAge === undefined ? undefined : human.illuminationMind?.thought
   let conviction = 'Aucune'
   let origin = ''
   if (belief) {
@@ -201,12 +202,15 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
   }
   return (
     <>
-      <section className="obs-thought">
+      {objective && <section className="obs-thought">
+        <h3>Objectif actuel</h3><p>{objective}</p>
+      </section>}
+      {(!objective || (human.thought && human.thought.text !== objective)) && <section className="obs-thought">
         <h3>Dernière décision</h3>
         {human.thought ? <><p>{human.thought.text}</p>
           <small>Il y a {coordinate.format(Math.max(0, at - human.thought.at))} s simulées.</small></> :
           <p>En attente de sa première décision observée.</p>}
-      </section>
+      </section>}
       <section className="natural-details" aria-label="Vêtement">
         <dl><div><dt>Peau portée</dt><dd>{human.hide ? animalNames[human.hide] : 'Aucune'}</dd></div></dl>
         {human.illuminatedAtAge !== undefined && <p><strong>Savoir révélé.</strong> Une peau portée peut atténuer le froid.</p>}
@@ -382,6 +386,14 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
   )
 }
 
+export function DecisionHistory({ decisions, title }: { decisions?: readonly string[]; title: string }) {
+  if (!decisions?.length) return null
+  return <section className="natural-details"><h3>{title}</h3>
+    <ol className="obs-journal">{decisions.map((decision, index) =>
+      <li key={`${index}-${decision}`}>{decision}</li>)}</ol>
+  </section>
+}
+
 function Journal({ logs }: { logs: string[] }) {
   if (!logs.length) return <p className="obs-empty"><Feather aria-hidden="true" size={25} />Aucune découverte consignée.</p>
   return <ol className="obs-journal">{logs.slice(-10).reverse().map((text, index) =>
@@ -541,7 +553,11 @@ function InspectorContent({
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
-              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <Journal logs={human.logs} />
+              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <>
+                <DecisionHistory decisions={human.illuminationMind?.history} title="Décisions successives de l’Illuminé" />
+                {human.illuminationMind?.history?.length ? <h3>Événements récents</h3> : null}
+                <Journal logs={human.logs} />
+              </>
           )}
         </section>
       ))}

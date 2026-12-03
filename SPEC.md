@@ -192,6 +192,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Les intentions d’un Illuminé (0.12.0)
+
+Le don apporte une connaissance des effets physiques. Les lieux utiles restent à découvrir par la vue, les souvenirs et les échanges. L’Illuminé estime le temps qu’il peut consacrer à un trajet selon sa faim, sa soif, sa vitesse et son exposition. Il examine les berges et les repas atteignables avec des détours, se souvient des sites aperçus et reprend ses recherches après une interruption. Une gorgée et un repas exigent toujours un contact réel. Le jeu reste en pause en l’absence du joueur.
+
+La vue locale distingue un renard d’un loup. Pour un loup, le cerveau tient compte de sa distance et de la direction de son déplacement observé. Il peut prévenir un proche, tenter une action commune, se défendre ou prendre une issue. Sa décision dépend du lien, de son état et des possibilités qu’il perçoit. Une alerte reçue est un témoignage. Sous la menace d’une pénurie impossible à résoudre ou d’une attaque, les lois de blessure et de décès continuent de s’appliquer.
+
+Lorsque ses besoins lui laissent du temps, l’Illuminé peut choisir un site sec, rejoindre une grotte ou rassembler des matériaux compatibles, les porter, les assembler et déposer leur structure. Il peut revenir constater la protection de son ouvrage sous les précipitations et envisager de le renforcer. La fiche donne l’intention du moment. Les six dernières décisions sont conservées dans le journal individuel et, au décès, avec la cause physique. Ces souvenirs ne confèrent aucune expérience à un autre habitant. Les anciennes sauvegardes commencent à enregistrer les intentions à la reprise.
+
 ### Temps et subsistance en version 0.11.0
 
 | Durée sur l’île | À ×1 | À ×50 |

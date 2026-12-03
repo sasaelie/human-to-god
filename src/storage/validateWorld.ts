@@ -1,3 +1,4 @@
+import { validShelterProject } from '../engine/illumination/projects'
 import { measuredKnowledgeFields } from '../types/simulation'
 import type { Tile, World } from '../types/simulation'
 import { animalSpecies, isAnimalSpecies, isPredatorSpecies, isPreySpecies, treeSizes, treeSpeciesKinds } from '../types/simulation'
@@ -131,7 +132,19 @@ function validParents(parents: unknown, childId: unknown): boolean {
     parents[0] !== parents[1] && !parents.includes(childId))
 }
 
-function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number): boolean {
+function validMind(value: unknown, width: number, height: number, elapsed: number, inside: (point: Fields) => boolean): boolean {
+  const need = (n: unknown) => n === 'water' || n === 'food'
+  const at = (n: unknown) => between(n, 0, elapsed + 1e-8)
+  const note = (s: unknown) => text(s) && s.length <= 240
+  if (!record(value) || !optional(value.project, p => validShelterProject(p, width, height)) ||
+      !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
+      !optional(value.landmarks, l => list(l, p => record(p) && inside(p) && need(p.kind) && at(p.at), 12))) return false
+  return optional(value.survival, s => record(s) && need(s.need) && at(s.since) && optional(s.lastLevel, gauge) &&
+    optional(s.searching, v => v === true) && optional(s.destination, p => record(p) && inside(p) && optional(p.id, text)) &&
+    optional(s.rejected, l => list(l, p => record(p) && inside(p) && need(p.need) && at(p.at), 6)))
+}
+
+function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
   if (!optional(person.courtship, signal => record(signal) && text(signal.targetId) && signal.targetId !== person.id &&
@@ -150,6 +163,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       person.generation > maxGeneration) return false
   if (![person.health, person.hunger, person.energy].every(gauge)) return false
   if (!optional(person.fatalInjury, reason => person.health === 0 && text(reason))) return false
+  if (!optional(person.illuminationMind, mind => person.illuminatedAtAge !== undefined && validMind(mind, width, height, elapsedSeconds, inside)) ||
+      !optional(person.moveWaypoint, point => person.illuminatedAtAge !== undefined && record(point) && inside(point))) return false
   if (person.illuminatedAtAge === undefined) {
     if (!gauge(person.age)) return false
   } else if (!between(person.illuminatedAtAge, 0, PHYSIOLOGY.maxAge) ||
@@ -251,7 +266,7 @@ function validFamilyArchive(entries: unknown, archived: Map<string, string>, nex
         !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id) ||
         !optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
           between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
-          list(death.logs, text, 10))) return false
+          list(death.logs, text, 10) && optional(death.decisions, entries => entry.species === 'human' && list(entries, text, 6)))) return false
     archived.set(entry.id, entry.species)
     return true
   })
@@ -537,7 +552,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
   const livingHumans = new Map<string, Fields>()
   return entities(value.humans, entry => {
     // Births use this counter directly. Parents may have died and left the island.
-    if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds) || !validHumanSerial(entry.id, nextHumanId)) return false
+    if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds, width, height) || !validHumanSerial(entry.id, nextHumanId)) return false
     if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry)
     return true
   }) && entities(value.animals, entry => animal(entry, inside, elapsedSeconds)) && entities(value.resources, resource) &&

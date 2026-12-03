@@ -12,7 +12,10 @@ export function moveHuman(world: World, human: Human, direction: Position, dt: n
 
   const slowTime = Math.min(dt, Math.max(0, human.slowRemaining))
   const equivalentTime = (dt - slowTime) + slowTime * PHYSIOLOGY.toxicSpeedMultiplier
-  const distance = PHYSIOLOGY.walkSpeed * effectiveSpeed(human) * equivalentTime
+  const stride = PHYSIOLOGY.walkSpeed * effectiveSpeed(human) * equivalentTime
+  const remaining = human.moveWaypoint ? Math.hypot(human.moveWaypoint.x - human.x, human.moveWaypoint.y - human.y) : Infinity
+  if (remaining < 1e-8) return
+  const distance = Math.min(stride, remaining)
   const dx = (direction.x / magnitude) * distance
   const dy = (direction.y / magnitude) * distance
   const destination = { x: human.x + dx, y: human.y + dy }

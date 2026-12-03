@@ -41,6 +41,7 @@ function RecordedDeaths({ archive, calendar, onInspect }: Pick<JournalProps, 'ar
       <div>
         <p className="island-journal-meta"><strong>{person.label}</strong>{person.death && <time dateTime={`PT${person.death.at.toFixed(2)}S`}>{islandDate(person.death.at, calendar)}</time>}</p>
         <p>{person.death ? `A succombé ${person.death.cause}${person.death.age === undefined ? '' : ` à ${formatIndividualAge(person.death.age)}`}.` : 'Cause du décès inconnue dans cette archive.'}</p>
+        {person.death?.decisions?.length ? <p><strong>Dernière décision observée</strong> · {person.death.decisions.at(-1)}</p> : null}
         <button type="button" className="island-journal-person" onClick={() => onInspect(person.id)}><ScanEye size={14} aria-hidden="true" />Voir son journal et sa famille</button>
       </div>
     </li>)}

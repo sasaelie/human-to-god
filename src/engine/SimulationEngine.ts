@@ -4,6 +4,7 @@ import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
+import { recordIntention, type Intention } from './illumination/mind'
 import { describeThought } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
@@ -171,11 +172,14 @@ export class SimulationEngine {
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const view = perceive(this.world, human, context, perceptionIndex, signs)
-        const decision = this.brain.decide(view, this.random.next)
+        let intention: Intention | undefined
+        const decision = this.brain.decide(view, this.random.next, view.illuminated ? value => { intention = value } : undefined)
         if (decision.type === 'rally') displayRequested = true
-        human.thought = { at: this.world.elapsedSeconds, text: describeThought(view, decision) }
+        const explanation = describeThought(view, decision)
+        human.thought = { at: this.world.elapsedSeconds, text: explanation }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
+        recordIntention(human, view, decision, intention, explanation)
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
