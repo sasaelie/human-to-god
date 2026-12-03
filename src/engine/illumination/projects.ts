@@ -8,7 +8,7 @@ import { cellAt } from '../disasterTerrain'
 import { canopyCoverAt, coverAt, isWadingAt } from '../exposure'
 import { nearbyTreeBranches } from '../forest'
 import { liftingCapacity } from '../humanLife'
-import { canBind, materialMass, materialNames, materialProperties, materialReach, materialShelterAt, supportedArea, type BindingPiece } from '../materials'
+import { canBind, hideMassKg, materialMass, materialNames, materialProperties, materialReach, materialShelterAt, supportedArea, type BindingPiece } from '../materials'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { availableShrubFiber } from '../systems/resourceSystem'
@@ -122,11 +122,19 @@ export function observeProject(world: World, human: Human, view: AgentPerception
   for (const tree of nearbyTreeBranches(world, human.x, human.y, SIGHT_RADIUS)) {
     if (tree.availableKg >= materialProperties.branch.mass) addSource(tree.id, tree, 'branch', materialProperties.branch.mass)
   }
-  // Body parts can be assessed at arm's length through the normal detach opportunity.
+  const visibleHide = view.visibleHide
+  if (visibleHide?.kind === 'remains') {
+    const body = world.remains?.find(body => body.sourceId === visibleHide.id)
+    if (body && body.species !== 'human') addSource(body.sourceId, body, 'hide', hideMassKg[body.species])
+  }
+  // Other body parts can be assessed at arm’s length through the normal detach opportunity.
   for (const action of pickups.values()) {
     if (action.gesture !== 'detach' || sources.has(action.targetId)) continue
     const body = world.remains?.find(body => body.sourceId === action.targetId && visible(body))
-    if (body) addSource(body.sourceId, body, action.material, materialProperties[action.material].mass)
+    if (body) {
+      const mass = action.material === 'hide' && body.species !== 'human' ? hideMassKg[body.species] : materialProperties[action.material].mass
+      addSource(body.sourceId, body, action.material, mass)
+    }
   }
 
   // Nearby candidates of the same kind are interchangeable for planning only; gestures keep the concrete ID.

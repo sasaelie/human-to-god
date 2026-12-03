@@ -5,6 +5,7 @@ import { applyCollectiveDecision } from '../src/engine/collective'
 import { chooseProtection, kinship, threatPressure } from '../src/engine/illumination/protection'
 import type { KnownRoute } from '../src/engine/illumination/routes'
 import { createFounder } from '../src/engine/mapGenerator'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { perceive } from '../src/engine/systems/interactionSystem'
 import type { Tile, World } from '../src/types/simulation'
 
@@ -99,4 +100,26 @@ test('un signal récent peut provoquer un repli sans inventer un loup à portée
   assert.equal(choice.decision.targetId, undefined)
   assert.ok(choice.reason.includes('signal'))
   assert.equal(chooseProtection({ ...view, time: view.time + 5 }, escape), undefined)
+})
+
+test('un renard laisse le repas se faire, un loup proche l’interrompt puis le repas reprend en sécurité', () => {
+  for (const species of ['fox', 'wolf'] as const) {
+    const world = clearing(), [parent] = world.humans
+    world.humans = [parent]
+    delete parent.illuminatedAtAge
+    parent.hunger = 97
+    parent.basket = { berry: 'berry_safe' }
+    world.animals = [{ id: 'visitor', x: parent.x + 1.5, y: parent.y, kind: 'predator', species, age: 4, hunger: 85 }]
+    const engine = new SimulationEngine(world)
+    assert.ok(engine.usePower({ power: 'illuminate', humanId: parent.id }).ok)
+    engine.advance(0.05)
+    if (species === 'wolf') {
+      assert.equal(parent.basket?.berry, 'berry_safe')
+      assert.ok(parent.health > 0)
+      world.animals = []
+      engine.advance(1.05)
+    }
+    assert.equal(parent.basket?.berry, undefined)
+    assert.ok(parent.hunger < 65)
+  }
 })

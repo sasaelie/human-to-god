@@ -356,7 +356,7 @@ export class LocalLearningBrain implements AgentBrain {
     if (view.illuminated && view.navigation) {
       // A retreating fox should not trigger the generic category-wide flight or hearth reflex.
       const roof = view.illuminationMind?.project?.roofId
-      if (roof && view.materialOptions?.length) view = { ...view, materialOptions: view.materialOptions.filter(action => action.targetId !== roof && action.otherId !== roof) }
+      if (roof && view.materialOptions?.length) view = { ...view, materialOptions: view.materialOptions.filter(action => action.targetId !== roof && (!('otherId' in action) || action.otherId !== roof)) }
       const nearby = view.nearby.filter(actor => actor.kind !== 'predator' || threatPressure(view, actor) > 0.1)
       if (nearby.length !== view.nearby.length) view = { ...view, nearby, senses: { ...view.senses, refuge: undefined } }
     }

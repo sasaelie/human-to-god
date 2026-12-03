@@ -73,3 +73,36 @@ test('la création d’un camp prend en compte les sources connues et la portée
   assert.equal(perceive(world, human).illuminationProject, undefined)
   assert.equal(validShelterProject({ kind: 'roof', phase: 'build', site: { x: Infinity, y: 0 } }, 10, 1), false)
 })
+
+test('un toit trop faible peut être renforcé avec une matière nouvelle et le gain reste à vérifier sous la pluie', () => {
+  const world = camp(), human = world.humans[0], brain = new NeuralLearningBrain()
+  const items = world.objects!, [pole, skin] = items
+  items.splice(items.indexOf(skin), 1)
+  applyDecision(world, human, { type: 'manipulate', action: { gesture: 'take', targetId: pole.id } }, brain, () => 0.99)
+  applyDecision(world, human, { type: 'manipulate', action: { gesture: 'detach', targetId: 'fruit', material: 'fiber' } }, brain, () => 0.99)
+  const fibre = items.find(item => item.parts[0].kind === 'fiber')
+  assert.ok(fibre)
+  applyDecision(world, human, { type: 'manipulate', action: { gesture: 'join', targetId: pole.id, otherId: fibre.id } }, brain, () => 0.99)
+  applyDecision(world, human, { type: 'manipulate', action: { gesture: 'drop', targetId: pole.id } }, brain, () => 0.99)
+  human.illuminationMind = { project: { kind: 'roof', site: { x: human.x, y: human.y }, phase: 'verify', roofId: pole.id } }
+  world.weatherControl = 'wet'
+  const first = chooseProject(perceive(world, human))
+  assert.ok(first?.project.measuredCover && first.project.measuredCover < 0.35)
+  human.illuminationMind.project = first.project
+  skin.location = { kind: 'ground', x: human.x, y: human.y }
+  items.push(skin)
+  world.weatherControl = 'dry'
+  let placed = false
+  for (let i = 0; i < 6 && !placed; i++) {
+    const next = chooseProject(perceive(world, human))
+    assert.ok(next, 'l’amélioration en cours doit pouvoir aller jusqu’au dépôt')
+    human.illuminationMind.project = next.project
+    applyDecision(world, human, next.decision, brain, () => 0.99)
+    placed = next.project.phase === 'verify'
+  }
+  assert.ok(placed)
+  assert.equal(chooseProject(perceive(world, human)), undefined)
+  world.weatherControl = 'wet'
+  const second = chooseProject(perceive(world, human))
+  assert.ok(second?.project.measuredCover && second.project.measuredCover > first.project.measuredCover + 0.1)
+})
