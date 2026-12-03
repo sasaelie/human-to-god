@@ -4,6 +4,7 @@ import { Box, Droplets } from 'lucide-react'
 import { brineConcentration, describeComposition } from '../engine/chemistry'
 import { animalNames, archivedIndividual, individualLabel, remainsLabel } from '../engine/family'
 import { inspectTree } from '../engine/forest'
+import { implementLife } from '../engine/implementUse'
 import { materialLabel, materialMass, materialNames, materialPosition, materialProperties, materialShelterAt } from '../engine/materials'
 import { describePractice } from '../engine/brain/materialLearning'
 import type { BrinePool } from '../types/chemistry'
@@ -72,6 +73,7 @@ function ObjectDetails({ subject, onOpen }: { subject: ReturnType<typeof materia
     <dl className="material-properties">
       <div><dt>Emplacement</dt><dd>{carrier ? <button className="material-link" onClick={() => onOpen(carrier)}>Porté par {carrier.label}</button> : 'Au sol'}</dd></div>
       {object.location.kind === 'carried' && object.location.worn && <div><dt>Port</dt><dd>Sur les épaules</dd></div>}
+      {object.implement && <div><dt>Utilisations restantes</dt><dd>{object.implement.uses} sur {implementLife}</dd></div>}
       {object.location.tool && <div><dt>Façonnage</dt><dd>{object.location.tool === 'basket' ? 'Panier tressé' : 'Brassard d’écorce'}</dd></div>}
       {object.location.kind === 'ground' && object.location.tool === 'basket' && <div><dt>Contenu du panier</dt><dd>{object.location.berry === 'berry_safe' ? 'Baie ambre' : object.location.berry === 'berry_toxic' ? 'Baie pourpre' : 'Vide'}</dd></div>}
       {point && <div><dt>Position</dt><dd>{coordinates(point)}</dd></div>}
@@ -130,7 +132,7 @@ export function MaterialInspector({ subject, onOpen, onClose }: { subject: Mater
     <header className="obs-head">
       <span className="obs-seal"><Icon aria-hidden="true" /></span>
       <div className="obs-head-copy"><p className="obs-eyebrow">{subject.kind === 'pool' ? 'Eaux de l’archipel' : 'Matière de l’archipel'}</p>
-        <h2 id={id}>{subject.kind === 'pool' ? 'Bassin côtier' : subject.object.parts.length > 1 ?
+        <h2 id={id}>{subject.kind === 'pool' ? 'Bassin côtier' : !subject.object.implement && subject.object.parts.length > 1 ?
           `Assemblage de ${subject.object.parts.length} pièces` : materialLabel(subject.object)}</h2>
       </div>
       <CloseObservation onClose={onClose} />

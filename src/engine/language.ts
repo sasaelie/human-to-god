@@ -2,6 +2,11 @@ import type { Human, WordAssociation, WordConcept, World } from '../types/simula
 import type { Experience } from './brain/AgentBrain'
 import { logHuman, recordIslandEvent } from './islandJournal'
 import type { GodResult } from './godPowers'
+import { remember, socialRadius } from './brain/cognitiveMemory'
+import { canSeeAcrossRelief } from './sight'
+import { traversableFraction } from './terrainMovement'
+import { nearbyDrinkSites } from './hydrology'
+import { canHarvestBerry } from './systems/resourceSystem'
 
 export const frenchWords = { water: 'eau', food: 'nourriture', pain: 'douleur', rest: 'repos', person: 'personne' } as const
 export const wordConceptLabels = { water: 'Eau', food: 'Nourriture', pain: 'Douleur', rest: 'Repos', person: 'Personne' } as const
@@ -139,6 +144,65 @@ export function exchangeWords(world: World, first: Human, second: Human): void {
   if (first.language) first.language.nextSpeechAt = now + 5
   if (second.language) second.language.nextSpeechAt = now + 5
   logHuman(recipient, `A repris le mot « ${word.word} » entendu auprès de ${donor.name}.`)
+}
+
+/** A listener can attach a sound to a shared scene, even when neither has used this word before. */
+function understandsUtterance(world: World, speaker: Human, listener: Human, word: WordAssociation): boolean {
+  const known = listener.language?.words.find(entry => entry.word === word.word)
+  if (known) return known.concept === word.concept
+  if (speaker.language?.words.some(synonym => synonym.concept === word.concept &&
+      listener.language?.words.some(entry => entry.word === synonym.word && entry.concept === word.concept))) return true
+  if (word.concept === 'person' || (word.concept === 'pain' && speaker.health < 80)) return true
+  const use = speaker.language?.lastUse
+  if (use?.concept === word.concept && world.elapsedSeconds >= use.at && world.elapsedSeconds - use.at <= 4 &&
+      Math.hypot(listener.x - use.x, listener.y - use.y) <= socialRadius && canSeeAcrossRelief(world, listener, use)) return true
+  const shared = (point: {x: number; y: number}) => Math.hypot(listener.x - point.x, listener.y - point.y) <= socialRadius &&
+    canSeeAcrossRelief(world, listener, point)
+  if (word.concept === 'water') return nearbyDrinkSites(world, speaker, socialRadius).some(site => site.kind === 'fresh_water' && shared(site))
+  if (word.concept === 'food') return world.resources.some(plant => plant.kind === 'berry_safe' && canHarvestBerry(world, plant) &&
+    Math.hypot(speaker.x - plant.x, speaker.y - plant.y) <= socialRadius && shared(plant) && canSeeAcrossRelief(world, speaker, plant))
+  return false
+}
+
+/** Explicit dialogue consumes a decision. A reply can point to an individual's remembered place. */
+export function speakToPeer(world: World, speaker: Human, targetId: string, concept: WordConcept): boolean {
+  const now = world.elapsedSeconds
+  if (speaker.health <= 0 || speaker.activity === 'sleeping' || (speaker.language?.nextSpeechAt ?? 0) > now) return false
+  const listener = world.humans.find(peer => peer.id === targetId)
+  const spoken = strongest(speaker, concept)
+  if (!spoken || !listener || listener === speaker || listener.health <= 0 || listener.activity === 'sleeping' ||
+      Math.hypot(listener.x - speaker.x, listener.y - speaker.y) > socialRadius ||
+      !canSeeAcrossRelief(world, speaker, listener) || traversableFraction(world, speaker, listener) !== 1) return false
+  const understood = understandsUtterance(world, speaker, listener, spoken)
+  const language = listener.language ??= { words: [] }
+  const canReply = (language.nextSpeechAt ?? 0) <= now && listener.energy > 8 && listener.hunger < 90 &&
+    (listener.thirst ?? 0) < 90 && listener.health > 20 &&
+    hash(world.seed, listener.id + '/answer/' + Math.floor(now / 5)) / 0x100000000 < 0.4 + 0.6 * listener.dna.sociability
+  const reply = strongest(listener, concept)
+  const learned = understood && associate(listener, { ...spoken, source: 'heard', confidence: 0.72 * spoken.confidence })
+  speaker.language!.nextSpeechAt = now + 9
+  speaker.activity = 'acting'
+  if (!understood || !canReply || (!learned && !reply)) {
+    logHuman(speaker, `A dit « ${spoken.word} ? » à ${listener.name} et a attendu une réponse.`, world)
+    logHuman(listener, understood ? `A entendu « ${spoken.word} ? » de ${speaker.name} et a gardé le silence.` :
+      `A entendu ${speaker.name} dire « ${spoken.word} ? » sans en reconnaître le sens.`)
+    return true
+  }
+  const answer = reply ?? spoken
+  language.nextSpeechAt = now + 5
+  let answerDetail = ''
+  if (reply && (concept === 'food' || concept === 'water')) {
+    const place = listener.spatialMemory.filter(memory => memory.kind === concept && memory.strength >= 0.25)
+      .sort((a, b) => b.strength - a.strength)[0]
+    if (place) {
+      // The testimony keeps its original location, age and uncertainty. Only arriving there can verify it.
+      remember(speaker, { ...place, strength: place.strength * 0.72 })
+      answerDetail = concept === 'water' ? ' et indiqué un point d’eau de mémoire' : ' et indiqué un lieu de nourriture de mémoire'
+    }
+  }
+  logHuman(speaker, `A demandé « ${spoken.word} ? » à ${listener.name}, qui a répondu « ${answer.word} »${answerDetail}.`, world)
+  logHuman(listener, `A répondu « ${answer.word} » à ${speaker.name}${answerDetail}.`)
+  return true
 }
 
 /** Speech expresses an existing belief and an actual need using an available form. */

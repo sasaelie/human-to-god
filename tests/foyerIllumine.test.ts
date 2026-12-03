@@ -1,0 +1,115 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import { TICK_SECONDS } from '../src/engine/constants'
+import { foodStage } from '../src/engine/cooking'
+import { placeHearthPiece } from '../src/engine/illumination/campCooking'
+import { createFounder } from '../src/engine/mapGenerator'
+import { depositMaterial } from '../src/engine/materials'
+import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { isValidWorld } from '../src/storage/validateWorld'
+import type { World } from '../src/types/simulation'
+
+function clearing(): World {
+  const width = 17, height = 13
+  const human = createFounder('human-1', 'Ayla', { x: 4.5, y: 4.5 }, () => 0.8)
+  Object.assign(human, { energy: 93, thirst: 4, hunger: 32, health: 100, age: 24 })
+  const tiles: World['tiles'] = Array.from({ length: width * height }, () => ({ biome: 'grass', island: 'main', elevation: 0.25 }))
+  tiles[0].island = 'northwest'
+  tiles[tiles.length - 1].island = 'southeast'
+  return { width, height, tiles, seed: 42091, randomState: 73, elapsedSeconds: 0, weatherControl: 'dry',
+    islands: [{ id: 'main', name: 'Clairière', x: 4.5, y: 4.5 }, { id: 'northwest', name: 'Nord', x: 0.5, y: 0.5 },
+      { id: 'southeast', name: 'Sud', x: 16.5, y: 12.5 }], nextHumanId: 2, nextAnimalId: 2, maxGeneration: 1,
+    humans: [human], animals: [], resources: [], objects: [], fireStonesSeeded: true,
+    remains: [{ x: 4.5, y: 4.5, sourceId: 'animal-1', species: 'deer', decay: 0 }] }
+}
+
+function ingredients(world: World) {
+  const first = depositMaterial(world, 'stone', { x: 5.5, y: 5.5 }, 0.6)!
+  const second = depositMaterial(world, 'stone', { x: 8.5, y: 5.5 }, 0.65)!
+  first.parts[0].fireStone = true
+  second.parts[0].fireStone = true
+  return { stones: [first, second], wood: depositMaterial(world, 'branch', { x: 4.5, y: 3.5 }, 0.45)! }
+}
+
+function illuminate(world: World) {
+  const engine = new SimulationEngine(world)
+  assert.ok(engine.usePower({ power: 'illuminate', humanId: world.humans[0].id }).ok)
+  return engine
+}
+
+test('en partant de pièces éparses un Illuminé allume le feu, fait cuire la viande puis mange la portion réelle', () => {
+  const world = clearing(), human = world.humans[0], { stones, wood } = ingredients(world)
+  const engine = illuminate(world)
+  let cookingSave: World | undefined
+  for (let i = 0; i < 50 / TICK_SECONDS; i++) {
+    engine.advance(TICK_SECONDS)
+    const portion = world.objects!.find(o => o.parts[0].kind === 'meat')
+    if (!cookingSave && portion?.location.kind === 'ground' && (portion.parts[0].cooked ?? 0) > 0) cookingSave = structuredClone(world)
+    if (human.mealKnowledge?.cooked?.hungerRelief) break
+  }
+  assert.ok(world.fires?.some(f => f.hearth), 'un vrai foyer allumé avec le bois au sol')
+  assert.ok(stones.every(s => world.objects!.includes(s) && s.location.kind === 'ground'))
+  assert.ok(!world.objects!.includes(wood), 'le bois est devenu le combustible du foyer')
+  assert.ok(cookingSave, 'une portion au sol a commencé à cuire')
+  assert.ok(cookingSave.humans[0].illuminationMind?.camp)
+  assert.equal(world.remains?.[0].meatTaken, true)
+  assert.ok(human.mealKnowledge?.cooked?.hungerRelief && human.hunger < 12)
+  assert.ok(!world.objects!.some(o => foodStage(o)))
+  assert.equal(human.health, 100, 'la cuisinière opère depuis le bord')
+  assert.ok(world.journal?.some(e => e.message.includes('cuite')))
+  const resumed = new SimulationEngine(cookingSave)
+  for (let i = 0; i < 20 / TICK_SECONDS && !cookingSave.humans[0].mealKnowledge?.cooked?.hungerRelief; i++) resumed.advance(TICK_SECONDS)
+  assert.ok(cookingSave.humans[0].mealKnowledge?.cooked?.hungerRelief)
+})
+
+test('un feu faible reçoit du bois sec avant cuisson sans prélever deux fois la même branche', () => {
+  const world = clearing(), human = world.humans[0]
+  const wood = depositMaterial(world, 'branch', { x: 4.5, y: 3.5 }, 0.45)!
+  world.fires = [{ cell: 4 * world.width + 5, fuel: 0.06, intensity: 1, hearth: true }]
+  const engine = illuminate(world)
+  for (let i = 0; i < 16 / TICK_SECONDS && !human.mealKnowledge?.cooked?.hungerRelief; i++) engine.advance(TICK_SECONDS)
+  assert.ok(wood.parts[0].mass < 0.45 && wood.parts[0].lit, 'le bois réel entretient le foyer')
+  assert.equal(wood.location.kind, 'ground')
+  assert.ok(human.mealKnowledge?.cooked?.hungerRelief)
+  assert.ok(!placeHearthPiece(world, human, { type: 'setHearthPiece', targetId: wood.id, cell: 4 * world.width + 5 }))
+})
+
+test('une soif urgente interrompt la cuisine et une branche détrempée ne fait pas démarrer un feu', () => {
+  const world = clearing(), human = world.humans[0], { wood } = ingredients(world)
+  human.thirst = 97
+  wood.wetness = 1
+  world.tiles[4 * world.width + 5].freshwater = 'spring'
+  const engine = illuminate(world)
+  engine.advance(TICK_SECONDS)
+  assert.ok((human.thirst ?? 0) < 70 && human.logs.some(l => l.includes('bu de l’eau douce')))
+  assert.equal(world.fires?.length ?? 0, 0)
+  // Even a stale placement fails if water has since covered the intended site.
+  wood.location = { kind: 'carried', humanId: human.id }
+  assert.equal(placeHearthPiece(world, human, { type: 'setHearthPiece', targetId: wood.id, cell: 4 * world.width + 5 }), false)
+  assert.equal(wood.location.kind, 'carried')
+  assert.equal(placeHearthPiece(world, human, { type: 'setHearthPiece', targetId: wood.id, cell: 4 * world.width + 3 }), false)
+  assert.ok(isValidWorld(world))
+})
+
+
+test('la mémoire d’une pierre hors de vue permet de la rapporter au foyer et de cuire le repas', () => {
+  const world = clearing(), human = world.humans[0]
+  const width = 32
+  world.width = width
+  world.tiles = Array.from({ length: world.height * width }, () => ({ biome: 'grass', island: 'main', elevation: 0.25 }))
+  const { stones } = ingredients(world)
+  const flint = stones[1]
+  flint.location = { kind: 'ground', x: 21.5, y: 5.5 }
+  // Survey first, then start the cooking episode from camp, beyond the range of sight.
+  Object.assign(human, { x: 21.5, y: 4.5, hunger: 0 })
+  const engine = illuminate(world)
+  engine.advance(TICK_SECONDS)
+  assert.ok(human.illuminationMind?.flints?.some(s => s.id === flint.id))
+  Object.assign(human, { x: 4.5, y: 4.5, hunger: 20, thirst: 0, energy: 100, nextDecisionAt: 0 })
+  const resumed = new SimulationEngine(structuredClone(world))
+  const person = resumed.world.humans[0]
+  for (let i = 0; i < 65 / TICK_SECONDS && !person.mealKnowledge?.cooked?.hungerRelief; i++) resumed.advance(TICK_SECONDS)
+  assert.ok(person.mealKnowledge?.cooked?.hungerRelief)
+  const carriedBack = resumed.world.objects?.find(o => o.id === flint.id)?.location
+  assert.ok(carriedBack?.kind === 'ground' && carriedBack.x < 10)
+})

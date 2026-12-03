@@ -12,6 +12,14 @@ const handoffRate = 0.012
 const emberMass = 0.012
 const maxLocalFires = 96
 
+/** Properties shared by physical ignition and an Illuminé's forecast of loose fuel and sparks. */
+export function hearthIngredient(object: MaterialObject): 'stone' | 'wood' | undefined {
+  if (object.location.tool || object.implement || object.parts.length !== 1) return
+  const part = object.parts[0]
+  if (part.kind === 'stone' && part.fireStone) return 'stone'
+  if (part.kind === 'branch' && !part.fragmentOf && part.mass > emberMass && object.wetness < 0.7) return 'wood'
+}
+
 function submerged(world: World, cell: number): boolean {
   const tile = world.tiles[cell]
   return !tile || tile.island === null || !!tile.freshwater || tile.biome === 'deep_water' ||
@@ -98,9 +106,8 @@ export function updateHearths(world: World, seconds: number): BurningTip[] | und
   const torches = new Set<MaterialObject>()
   for (const object of objects) {
     if (object.parts.some(part => part.lit)) torches.add(object)
-    if (object.location.kind !== 'ground' || object.parts.length !== 1) continue
+    if (object.location.kind !== 'ground' || hearthIngredient(object) !== 'stone') continue
     const part = object.parts[0]
-    if (part.kind !== 'stone' || !part.fireStone) continue
     const cell = cellAt(world, object.location)
     const first = stones.get(cell)
     if (!first) stones.set(cell, part.id)
@@ -109,9 +116,7 @@ export function updateHearths(world: World, seconds: number): BurningTip[] | und
   const wood = new Map<number, MaterialObject[]>()
   if (ignition.size || world.fires?.some(fire => fire.hearth)) {
     for (const object of objects) {
-      if (object.location.kind !== 'ground' || object.location.tool || object.parts.length !== 1) continue
-      const part = object.parts[0]
-      if (part.kind !== 'branch' || part.fragmentOf || part.mass <= emberMass || object.wetness >= 0.7) continue
+      if (object.location.kind !== 'ground' || hearthIngredient(object) !== 'wood') continue
       const cell = cellAt(world, object.location)
       if ((!ignition.has(cell) && !flames.get(cell)?.hearth) || submerged(world, cell)) continue
       const pile = wood.get(cell)

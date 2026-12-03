@@ -1,5 +1,6 @@
 import type { Animal, Human, Position, Remains, Resource, World } from '../types/simulation'
 import { BONES_DECAY_START, decayStage, FRESH_DECAY_LIMIT, hasAvailableHide, settledAnimalCount } from '../engine/remains'
+import { drawSettlements } from './settlementIllustration'
 import { maturityAge } from '../engine/animalSociety'
 import { humanFigureHeight, humanSprite, humanSpriteKey, humanUnit, paintPerson } from './humanIllustration'
 export { humanUnit } from './humanIllustration'
@@ -142,10 +143,10 @@ function shrub(ctx: Ink, ripe: boolean, amber: boolean): void {
 
 /** A direct revelation is part of the person, so its steady halo follows the sprite. */
 export function drawRevelationHalo(ctx: Pick<Ink, 'beginPath' | 'ellipse' | 'lineWidth' | 'stroke' | 'strokeStyle'>,
-  human: Human, unit: number, scale: number): void {
+  human: Human, unit: number, scale: number, seated = false): void {
   if (human.health <= 0 || (human.illuminatedAtAge === undefined && human.belief?.source !== 'revelation' && !human.language?.taughtByPlayer)) return
   ctx.beginPath()
-  const height = humanFigureHeight(human)
+  const height = humanFigureHeight(human, seated)
   ctx.ellipse(human.x, human.y - (height / 2 - .7) * unit, 12 * unit, (height / 2 + 5) * unit, 0, 0, Math.PI * 2)
   ctx.strokeStyle = '#79531f'
   ctx.lineWidth = 3.2 / scale
@@ -211,7 +212,7 @@ function groundMaterialAt(world: World, point: Position, scale: number, marked: 
     const object = objects[i], pointOnGround = object.location
     if (pointOnGround.kind !== 'ground' || object.id === exceptId) continue
     if (Math.abs(point.x - pointOnGround.x) <= 10 * objectUnit + margin &&
-        point.y >= pointOnGround.y - (object.parts.some(part => part.lit) ? 17 : 10) * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
+        point.y >= pointOnGround.y - (object.parts.some(part => part.lit) ? 17 : object.implement ? 12 : 10) * objectUnit - margin && point.y <= pointOnGround.y + 4 * objectUnit + margin &&
         marked(pointOnGround, objectUnit, ctx => paintMaterial(ctx, materialSprite(object, pointOnGround)))) {
       return object
     }
@@ -262,8 +263,9 @@ export function pickIllustration(world: World, point: Position, scale: number, r
   for (let i = world.humans.length - 1; i >= 0; i--) {
     const human = world.humans[i]
     const unit = humanUnit(human, scale)
-    if (human.health > 0 && covers(human, 7 * unit, humanFigureHeight(human) * unit) &&
-      (Math.hypot(point.x - human.x, point.y - human.y) <= unit || marked(human, unit, ctx => paintPerson(ctx, humanSprite(human))))) {
+    const seated = world.canoes?.some(boat => boat.pilotId === human.id) ?? false
+    if (human.health > 0 && covers(human, 7 * unit, humanFigureHeight(human, seated) * unit) &&
+      (Math.hypot(point.x - human.x, point.y - human.y) <= unit || marked(human, unit, ctx => paintPerson(ctx, humanSprite(human, seated))))) {
       return { humanId: human.id, entityId: human.id }
     }
   }
@@ -501,6 +503,7 @@ export class EntityIllustrations {
     for (const plant of world.resources) {
       this.drawPlant(ctx, plant, plantSize, world.elapsedSeconds)
     }
+    drawSettlements(ctx, world, scale)
     for (const individual of world.animals) {
       const facesLeft = individual.motion && Math.cos(individual.motion.heading) < 0
       const growth = growthOfAnimal(individual)
@@ -508,15 +511,17 @@ export class EntityIllustrations {
       const key = individual.species + (facesLeft ? '-left' : '') + (juvenileHorns ? '-young' : '')
       this.stamp(ctx, individual, animalUnit(scale, growth), animalBox, key, drawAnimal)
     }
+    const pilots = new Set((world.canoes ?? []).map(boat => boat.pilotId))
     for (const human of world.humans) {
       if (human.health <= 0) continue
-      const figure = humanSprite(human)
+      const seated = pilots.has(human.id)
+      const figure = humanSprite(human, seated)
       const unit = humanUnit(human, scale)
-      drawRevelationHalo(ctx, human, unit, scale)
+      drawRevelationHalo(ctx, human, unit, scale, seated)
       this.stamp(ctx, figure, unit, personBox, humanSpriteKey(figure), paintPerson)
       const held = inHand.get(human.id)
       if (held) for (const [index, item] of held.entries()) {
-        const point = { x: human.x + (index ? -5.4 : 5.4) * unit, y: human.y - (figure.stage === 'infant' ? 3.8 : 7.2) * unit }
+        const point = { x: human.x + (index ? -5.4 : 5.4) * unit, y: human.y - (figure.stage === 'infant' ? 3.8 : seated ? 1.8 : 7.2) * unit }
         const shape = materialSprite(item, point)
         this.stamp(ctx, shape, unit * .55, materialBox, materialSpriteKey(shape), paintMaterial)
       }

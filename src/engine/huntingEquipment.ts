@@ -1,3 +1,7 @@
+import { useImplement, workingImplement } from './implementUse'
+import { canSeeAcrossRelief } from './sight'
+import { traversableFraction } from './terrainMovement'
+import { WILDLIFE } from './constants'
 import { applyInjury } from './bodyHealth'
 import { materialKinds, type ImplementPractice, type MaterialKind, type MaterialObject, type MaterialOpportunity, type MaterialPart } from '../types/materials'
 import type { Animal, Human, World } from '../types/simulation'
@@ -69,9 +73,12 @@ function rememberUse(human: Human, object: MaterialObject, reward: number): void
 }
 
 function handTool(human: Human, held: readonly MaterialObject[]): MaterialObject | undefined {
+  const staff = held.find(item => item.implement?.kind === 'huntingStaff' && item.implement.uses > 0 &&
+    item.parts[0].kind === 'branch' && !item.parts[0].lit)
+  if (staff) return staff
   let best: MaterialObject | undefined, score = -Infinity
   for (const item of held) {
-    if (item.location.kind !== 'carried' || item.location.humanId !== human.id || item.location.tool || item.location.worn) continue
+    if (item.location.kind !== 'carried' || item.location.humanId !== human.id || item.location.tool || item.location.worn || item.implement) continue
     const estimate = estimatedUse(human, item.parts)
     if (estimate > score) { best = item; score = estimate }
   }
@@ -86,9 +93,9 @@ export interface ImplementPerception {
   preparation?: MaterialOpportunity
 }
 
-type Vicinity = { held: MaterialObject[]; ground: { object: MaterialObject }[] }
+type Vicinity = { held: MaterialObject[]; equipped?: MaterialObject[]; ground: { object: MaterialObject }[] }
 export function senseImplements(human: Human, options: MaterialOpportunity[], vicinity: Vicinity): ImplementPerception | undefined {
-  const held = handTool(human, vicinity.held)
+  const held = handTool(human, vicinity.equipped?.length ? [...vicinity.held, ...vicinity.equipped] : vicinity.held)
   const belief = held ? familiarity(human, held.parts) : 0
   if (human.illuminatedAtAge === undefined && !human.implementMemory?.length) {
     return held ? { heldId: held.id, familiarity: 0 } : undefined
@@ -127,9 +134,11 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
 
 /** The actor has chosen to pursue prey. Practice and usable material influence the same hunting roll. */
 export function assistedHunt(world: World, human: Human, base: number, random: () => number): boolean {
-  const object = handTool(human, carriedObjects(world, human.id))
+  const staff = workingImplement(world, human, 'huntingStaff')
+  const object = staff ?? handTool(human, carriedObjects(world, human.id))
   const bonus = object ? implementQuality(object.parts) * (0.18 + 0.12 * familiarity(human, object.parts)) : 0
-  const success = random() < Math.min(0.98, base + bonus)
+  const success = random() < Math.min(0.98, base + bonus + (staff ? 0.18 : 0))
+  if (staff) useImplement(world, human, 'huntingStaff')
   if (object) {
     rememberUse(human, object, success ? 1 : -0.3)
     logHuman(human, `${success ? 'A capturé une proie' : 'A manqué une proie'} avec son outil (${materialLabel(object)}).`, world)
@@ -138,11 +147,15 @@ export function assistedHunt(world: World, human: Human, base: number, random: (
 }
 
 /** Called after the engine has rechecked visibility and physical contact with the predator. */
-export function defendWithImplement(world: World, human: Human, animal: Animal, objectId: string, random: () => number): void {
+export function defendWithImplement(world: World, human: Human, animal: Animal, objectId: string, random: () => number, pursuit = false): void {
   if (animal.kind !== 'predator' || human.energy < 2 || !world.animals.includes(animal)) return
   const object = carriedObjects(world, human.id).find(item => item.id === objectId && item.location.kind === 'carried' && !item.location.worn && !item.location.tool)
   if (!object) return
-  const quality = implementQuality(object.parts), strength = effectiveStrength(human)
+  const staff = workingImplement(world, human, 'huntingStaff')?.id === object.id
+  if (object.implement && !staff) return
+  const quality = staff ? Math.max(0.72, implementQuality(object.parts)) : implementQuality(object.parts)
+  const strength = effectiveStrength(human)
+  if (staff) useImplement(world, human, 'huntingStaff')
   human.energy -= 2
   human.activity = 'acting'
   const landed = random() < Math.min(0.95, 0.25 + 0.24 * strength + 0.16 * familiarity(human, object.parts))
@@ -150,9 +163,23 @@ export function defendWithImplement(world: World, human: Human, animal: Animal, 
   const loss = applyInjury(animal, harm)
   rememberUse(human, object, loss > 0 ? Math.min(1, loss / 18) : -0.3)
   if (animal.health === 0) {
-    leaveRemains(world, animal, 'des suites de blessures lors d’une défense')
+    leaveRemains(world, animal, pursuit ? 'des suites de blessures lors d’une chasse' : 'des suites de blessures lors d’une défense')
     world.animals.splice(world.animals.indexOf(animal), 1)
   }
   const outcome = animal.health === 0 ? 'L’animal a succombé.' : harm > 0 ? 'L’animal est blessé.' : 'L’animal a échappé au geste.'
-  logHuman(human, `A tenté de se défendre avec son outil (${materialLabel(object)}). ${outcome}`, world)
+  const intent = pursuit ? 'A tenté de chasser le loup avec son bâton de chasse.' : `A tenté de se défendre avec son outil (${materialLabel(object)}).`
+  logHuman(human, `${intent} ${outcome}`, world)
+}
+
+/** A reported or distant wolf cannot be injured. Check the actual holder, dry contact and live target again. */
+export function huntWolfWithImplement(world: World, human: Human, wolfId: string, staffId: string, random: () => number): void {
+  if (!world.humans.includes(human) || human.health <= 0 || human.energy < 2 ||
+      workingImplement(world, human, 'huntingStaff')?.id !== staffId) return
+  const wolf = world.animals.find(a => a.id === wolfId && a.species === 'wolf' && (a.health ?? 100) > 0)
+  if (!wolf || Math.hypot(wolf.x - human.x, wolf.y - human.y) > WILDLIFE.contactRange ||
+      !canSeeAcrossRelief(world, human, wolf)) return
+  const island = world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x)]?.island
+  if (!island || traversableFraction(world, human, wolf, tile =>
+    tile.island === island && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') !== 1) return
+  defendWithImplement(world, human, wolf, staffId, random, true)
 }

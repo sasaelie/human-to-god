@@ -1,3 +1,7 @@
+import { validCampPlan } from '../engine/illumination/campCooking'
+import { validHuts } from '../engine/illumination/huts'
+import { validCanoes } from '../engine/illumination/canoes'
+import { pursuits } from '../engine/illumination/mind'
 import { validShelterProject } from '../engine/illumination/projects'
 import { measuredKnowledgeFields } from '../types/simulation'
 import type { Tile, World } from '../types/simulation'
@@ -15,6 +19,7 @@ import { GROUND_CLIMATE_BANDS, MAX_SNOW_CM, WAVE_GROUND_INTERVAL } from '../engi
 import { APPARITION_DURATION_SECONDS, MAX_APPARITIONS } from '../engine/divinePresence'
 import { ILLUMINATION_YEARS } from '../engine/humanLife'
 import { validImplementMemory } from '../engine/huntingEquipment'
+import { acceptsStock, implementLife, isImplementKind, shapingAbrasionLimit } from '../engine/implementUse'
 import { validCaveSmoke } from '../engine/caveSmoke'
 import { validTracks } from '../engine/tracks'
 import { validWolfScents } from '../engine/scent'
@@ -136,7 +141,13 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
   const need = (n: unknown) => n === 'water' || n === 'food'
   const at = (n: unknown) => between(n, 0, elapsed + 1e-8)
   const note = (s: unknown) => text(s) && s.length <= 240
+  const place = (p: unknown) => record(p) && inside(p)
   if (!record(value) || !optional(value.project, p => validShelterProject(p, width, height)) ||
+      !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
+      !optional(value.flints, items => list(items, p => record(p) && inside(p) && text(p.id), 6)) || !optional(value.survey, place) ||
+      !optional(value.visited, items => list(items, place, 16)) ||
+      !optional(value.occupation, o => record(o) && pursuits.some(kind => kind === o.focus) && at(o.since) &&
+        record(o.attempted) && Object.entries(o.attempted).every(([key, time]) => pursuits.some(kind => kind === key) && at(time))) ||
       !optional(value.suspended, s => s === true) || !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
       !optional(value.landmarks, l => list(l, p => record(p) && inside(p) && need(p.kind) && at(p.at), 12))) return false
   return optional(value.survival, s => record(s) && need(s.need) && at(s.since) && optional(s.lastLevel, gauge) &&
@@ -149,6 +160,9 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
+  if (!optional(person.sex, sex => sex === 'female' || sex === 'male') ||
+      !optional(person.courtshipAttempt, a => record(a) && text(a.targetId) && a.targetId !== person.id &&
+        between(a.startedAt, 0, elapsedSeconds) && optional(a.retryAt, nonNegative))) return false
   if (!optional(person.courtship, signal => record(signal) && text(signal.targetId) && signal.targetId !== person.id &&
       between(signal.at, 0, elapsedSeconds) && gauge(signal.healthAtChoice))) return false
   if (!optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
@@ -313,6 +327,15 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
         !Array.isArray(object.parts) || !record(object.parts[0]) || object.parts[0].id !== object.id) return false
     const location = object.location
     const tool = location.tool
+    const craft = object.implement
+    if (craft !== undefined) {
+      const part = object.parts[0]
+      const stock = materialKinds.find(kind => kind === part.kind)
+      if (!record(craft) || !isImplementKind(craft.kind) || !between(craft.uses, 0, implementLife) || !Number.isInteger(craft.uses) ||
+          object.parts.length !== 1 || !stock || !finite(part.mass) || !acceptsStock(craft.kind, stock, part.mass) ||
+          part.fireStone !== undefined || part.lit !== undefined || tool !== undefined || location.worn !== undefined ||
+          (craft.uses === 0 ? object.abrasion !== 1 : object.abrasion >= shapingAbrasionLimit)) return false
+    }
     if (tool !== undefined && ((tool !== 'basket' && tool !== 'barkGuard') || object.parts.length !== 1 ||
         object.parts[0].kind !== (tool === 'basket' ? 'fiber' : 'branch'))) return false
     if (location.kind === 'carried') {
@@ -323,6 +346,10 @@ function validObjects(world: Fields, inside: (point: Fields) => boolean, living:
         if (location.worn !== undefined || !owner[tool]) return false
         const slot = location.humanId + '/' + tool
         if (tools.has(slot)) return false
+        tools.add(slot)
+      } else if (record(craft)) {
+        const slot = location.humanId + '/' + craft.kind
+        if (!craft.uses || tools.has(slot)) return false
         tools.add(slot)
       } else if (location.worn === undefined) {
         const count = (hands.get(location.humanId) ?? 0) + 1
@@ -564,6 +591,8 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
 /** Reconstruct tree IDs only after validating their seed, terrain and all dynamic records. */
 export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
   if (!validWorldFields(value, validatedTiles)) return false
+  if (value.canoes !== undefined && !validCanoes(value.canoes, value)) return false
+  if (value.huts !== undefined && !validHuts(value.huts, value.width, value.height)) return false
   if (!value.treeHarvests?.length) return true
   const sources = new Set(forestTrees(value).map(tree => tree.id))
   return value.treeHarvests.every(harvest => sources.has(harvest.treeId))

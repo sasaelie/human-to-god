@@ -37,6 +37,12 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
     view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
       'Je me rappelle avoir eu moins froid en portant une peau.'
   switch (decision?.type) {
+    case 'speak': return 'Je vais adresser quelques mots à cette personne.'
+    case 'buildHut': return 'Je vais apporter cette matière au chantier de la cabane.'
+    case 'craftImplement': return 'Je vais travailler cette pièce pour en faire un outil.'
+    case 'huntPredator': return 'Je vais tenter de chasser le prédateur qui menace cet endroit.'
+    case 'canoe': return 'Je m’occupe de la pirogue et de ma traversée.'
+    case 'setHearthPiece': return 'Je vais placer cette pièce au foyer.'
     case 'court': return view.courtship?.invited ? 'Je vais répondre à son geste et me rapprocher.' : 'J’ai envie de me rapprocher de cette personne.'
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate':

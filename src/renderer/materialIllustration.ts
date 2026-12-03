@@ -1,4 +1,4 @@
-import type { MaterialKind, MaterialObject } from '../types/materials'
+import type { CraftedImplementKind, MaterialKind, MaterialObject } from '../types/materials'
 import type { Position } from '../types/simulation'
 import { paintTorchFlame } from './landmarkIllustration'
 import { dot, ink, strokeInk } from './atlasInk'
@@ -16,6 +16,7 @@ export interface MaterialSprite extends Position {
   cooking?: 'raw' | 'heating' | 'cooked'
   fragment?: boolean
   tool?: MaterialObject['location']['tool']
+  implement?: CraftedImplementKind
 }
 
 export function materialSprite(object: MaterialObject, point: Position): MaterialSprite {
@@ -23,12 +24,12 @@ export function materialSprite(object: MaterialObject, point: Position): Materia
   const second = object.parts.length > 1 ? object.parts.find(part => part.kind !== first)?.kind ?? first : undefined
   const meat = object.parts.find(part => part.kind === 'meat')
   const cooking = meat && ((meat.cooked ?? 0) >= 1 ? 'cooked' : meat.cooked ? 'heating' : 'raw')
-  return { x: point.x, y: point.y, first, second, cooking, burning: object.parts.some(part => part.lit),
+  return { x: point.x, y: point.y, first, second, cooking, implement: object.implement?.kind, burning: object.parts.some(part => part.lit),
     fireStone: object.parts.some(part => part.fireStone), wet: object.wetness >= .6, fragment: !second && !!object.parts[0].fragmentOf, tool: object.location.tool }
 }
 
 export function materialSpriteKey(shape: MaterialSprite): string {
-  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}/${shape.tool ?? ''}/${!!shape.fireStone}/${!!shape.burning}/${shape.cooking ?? ''}`
+  return `material/${shape.first}/${shape.second ?? ''}/${shape.wet}/${!!shape.fragment}/${shape.tool ?? ''}/${!!shape.fireStone}/${!!shape.burning}/${shape.cooking ?? ''}/${shape.implement ?? ''}`
 }
 
 function drawPart(ctx: Ink, kind: MaterialKind) {
@@ -79,14 +80,26 @@ export function paintMaterial(ctx: Ink, shape: MaterialSprite) {
   ctx.save()
   if (shape.fragment) ctx.scale(.74, .74)
   dot(ctx, 0, 1, 8.8, 2.1, 'rgba(42,49,41,.25)')
-  if (shape.second) {
+  if (shape.second && !shape.implement) {
     ctx.save()
     ctx.translate(-1.6, -.8)
     ctx.rotate(.44)
     drawPart(ctx, shape.second)
     ctx.restore()
   }
-  if (shape.tool === 'basket') {
+  if (shape.implement === 'scraper') {
+    const face = shape.first === 'bone' ? '#e5d6b3' : shape.first === 'mineral' ? '#ae8060' : '#bab9a6'
+    ink(ctx, 'M-7.7 -.1 -6 -3.2 -1 -7.5 3.2 -8.7 6.7 -7 7.5 -4.7 4.5 -2.2 -4.2 2.4 -6.4 2.2Z', face, '#555448', .9)
+    ink(ctx, 'M-5.8 -.5 -1.5 -5.3 2.2 -6.7 3.3 -5 -1.1 -2.8Z', 'rgba(255,244,204,.65)')
+    strokeInk(ctx, 'M1 -5.1 3.5 -5.8 M-4.1 .6 -1.8 -.4', '#ada98d', .8)
+  } else if (shape.implement === 'mallet') {
+    const face = shape.first === 'branch' ? '#ad8052' : shape.first === 'mineral' ? '#a67051' : '#989887'
+    ink(ctx, 'M-7.7 1.6 Q-7.2 .1 -6 -.4 L-.4 -4.9 -1.6 -6.3 Q-2.2 -7.4 -.8 -8.9 L1.5 -10 Q2.8 -10.3 4.8 -8.7 L7.7 -6.1 Q8.7 -4.9 7.2 -3.2 L5.3 -1.8 Q3.8 -.9 2 -3.2 L-5.5 2.9 Q-7.2 3.8 -7.7 1.6Z', face, '#594f3f', 1)
+    strokeInk(ctx, 'M-.4 -7.7 1.7 -8.9 6.1 -5.1 M-5.9 1.2 -1.3 -2.6', 'rgba(245,224,182,.75)', .8)
+  } else if (shape.implement === 'huntingStaff') {
+    ink(ctx, 'M-8.5 2.6 Q-8.7 1.9 -7.7 1.2 L2.1 -6.7 9.6 -11.8 4.1 -5.4 -7.3 3.1 Q-8.3 3.6 -8.5 2.6Z', '#ae8051', '#5b4530', .85)
+    strokeInk(ctx, 'M-6.3 1.2 1.6 -5.2 M3.1 -6.5 7.4 -9.8', '#e3bd83', .65)
+  } else if (shape.tool === 'basket') {
     strokeInk(ctx, 'M-4.9 -4 Q-4.5 -11.2 .1 -11 Q5.1 -11.2 5 -4', '#8e7849', 1.6)
     ink(ctx, 'M-8 -5.3 Q-.2 -7 8 -5.3 L5.3 1.2 Q.3 4 -5.6 1.2Z', '#c4a26c', '#62523a')
     strokeInk(ctx, 'M-6.7 -3 Q0 -.8 6.7 -3 M-6 -.7 Q0 1.2 6 -.8 M-4.6 -4.8 L-3.1 1.5 M-1.6 -5.2 L-1.1 2 M2 -5 L1.6 2 M5.4 -4.9 L4.2 1.3', '#806742', .65)

@@ -1,3 +1,4 @@
+import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
 import { threatPressure } from '../illumination/protection'
@@ -171,6 +172,23 @@ function chooseHide(view: AgentPerception, energy: number, warmth: number): Tool
   return options
 }
 
+function makeshiftShelterOption(view: AgentPerception): ToolOption | undefined {
+  const shelter = shelterChoice(view)
+  if (shelter) return { decision: { type: 'manipulate', action: shelter.action, purpose: 'shelter' },
+    score: shelter.score, trialWeight: 0 }
+}
+
+/** Before leaving to work, compare a real coat and a rain cover that can be assembled here. */
+function weatherProtection(view: AgentPerception): AgentDecision | undefined {
+  // A roof already spread on this spot remains useful in the rain. Lifting it to replace it gains no cover.
+  const shelter = view.shelter && view.shelter.expectedRelief > (view.neuralContext?.canopyCover ?? 0)
+    ? makeshiftShelterOption(view) : undefined
+  if (!view.visibleHide || view.wornHideId || (view.thermalLoad ?? 0) > -18) return shelter?.decision
+  const coat = chooseHide(view, clamp01(view.energy / 100), warmthInterest(view))
+    .find(option => 'purpose' in option.decision && option.decision.purpose === 'warmth')
+  return coat && coat.score >= (shelter?.score ?? 0) ? coat.decision : shelter?.decision
+}
+
 /** A remembered place competes with food, water and rest only when the corresponding bodily need returns. */
 function thermalOptions(view: AgentPerception): ToolOption[] {
   const load = view.thermalLoad ?? 0
@@ -206,12 +224,13 @@ function thermalOptions(view: AgentPerception): ToolOption[] {
 
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options = thermalOptions(view)
+  const hut = ordinaryHutOption(view)
+  if (hut) options.push(hut)
   options.push(...sensoryOptions(view, appetite, (direction, reason) => steer(view, direction, reason)))
   if (view.anticipatedRelief) options.push({ decision: { type: 'move', reason: 'anticipateExposure',
     direction: view.anticipatedRelief.direction }, score: view.anticipatedRelief.score, trialWeight: 0 })
-  const shelter = shelterChoice(view)
-  if (shelter) options.push({ decision: { type: 'manipulate', action: shelter.action, purpose: 'shelter' },
-    score: shelter.score, trialWeight: 0 })
+  const shelter = makeshiftShelterOption(view)
+  if (shelter) options.push(shelter)
   const energy = clamp01(view.energy / 100)
   if (view.meals) options.push(...mealOptions(view.meals, appetite, energy, !!view.illuminated, (fire, cell) => {
     const movement = steer(view, { x: fire.x - view.x, y: fire.y - view.y }, 'seekCookingFire')
@@ -351,7 +370,7 @@ export class LocalLearningBrain implements AgentBrain {
   }
 
   decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision {
-    const planned = deliberate(view, report)
+    const planned = deliberate(view, report, weatherProtection)
     if (planned) return planned
     if (view.illuminated && view.navigation) {
       // A retreating fox should not trigger the generic category-wide flight or hearth reflex.

@@ -114,6 +114,7 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
       strength: inherit(first.dna.strength, second.dna.strength),
       sociability: inherit(first.dna.sociability, second.dna.sociability),
     },
+    sex: random() < 0.5 ? 'female' : 'male',
     parentIds: [first.id, second.id], generation: Math.max(first.generation, second.generation) + 1,
     knowledge: emptyKnowledge(), waterKnowledge: emptyWaterKnowledge(), spatialMemory: [], logs: [],
     reproductionCooldown: 0, slowRemaining: 0,

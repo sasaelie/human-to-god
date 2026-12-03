@@ -8,7 +8,15 @@ export interface Landmark extends Position {
   at: number
 }
 
+export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship', 'exploration', 'survey', 'shelter'] as const
+export type Pursuit = typeof pursuits[number]
+
 export interface IlluminationMind {
+  flints?: import('./campCooking').SparkSite[]
+  camp?: import('./campCooking').CampPlan
+  occupation?: { focus: Pursuit; since: number; attempted: Partial<Record<Pursuit, number>> }
+  survey?: Position
+  visited?: Position[]
   survival?: SurvivalIntent
   project?: ShelterProject
   landmarks?: Landmark[]
@@ -18,6 +26,9 @@ export interface IlluminationMind {
 }
 
 export interface Intention {
+  camp?: import('./campCooking').CampPlan
+  pursuit?: Pursuit
+  survey?: Position
   thought: string
   survival?: SurvivalIntent
   project?: ShelterProject
@@ -47,7 +58,9 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   if (!view.illuminated) return
   const mind = human.illuminationMind ??= {}
   let thought = intention?.thought ?? explanation
-  const acted = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping'
+  const acted = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
+    (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time) ||
+    (decision.type === 'canoe' && decision.verb === 'wait' && view.canoe?.aboard && view.canoe.boat?.id === decision.boatId)
   if (acted && mind.suspended && !intention?.interrupted) {
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
@@ -63,6 +76,20 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   if (intention?.survival) mind.survival = intention.survival
   else if (!intention?.interrupted) delete mind.survival
   if (intention?.project && acted) mind.project = intention.project
+  if (intention?.camp && acted) mind.camp = intention.camp
+  if (view.campCooking && (view.campCooking.flints.length || mind.flints)) mind.flints = view.campCooking.flints
+  if (intention?.pursuit) {
+    const focus = intention.pursuit
+    const old = mind.occupation
+    mind.occupation = { focus, since: old?.focus === focus ? old.since : view.time,
+      attempted: { ...old?.attempted, [focus]: view.time } }
+    if (intention.survey && acted) mind.survey = { ...intention.survey }
+  }
+  const visited = mind.visited ??= []
+  if (!visited.some(place => Math.hypot(view.x - place.x, view.y - place.y) < 5)) {
+    visited.push({ x: view.x, y: view.y })
+    if (visited.length > 16) visited.shift()
+  }
   mind.landmarks = updateLandmarks(view)
   mind.thought = thought.slice(0, 240)
   const history = mind.history ??= []

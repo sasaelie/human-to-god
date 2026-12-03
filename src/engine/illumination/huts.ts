@@ -1,0 +1,153 @@
+import type { MaterialKind, MaterialObject } from '../../types/materials'
+import type { Human, Position, World } from '../../types/simulation'
+import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { climateOf } from '../climate'
+import { dryHutGround, HUT_CAPACITY, HUT_COVER_KG, HUT_FRAME_KG, HUT_RADIUS, hutComplete, hutOccupants, viableHutSite } from '../hutStructure'
+import { logHuman } from '../islandJournal'
+import { materialReach } from '../materials'
+import { canSeeAcrossRelief } from '../sight'
+import { SIGHT_RADIUS } from '../systems/perceptionIndex'
+import { traversableFraction } from '../terrainMovement'
+import { workingImplement, useImplement } from '../implementUse'
+import { chooseSite } from './projects'
+import { routeTo } from './routes'
+
+export { HUT_CAPACITY, HUT_COVER_KG, HUT_FRAME_KG, HUT_RADIUS, canEnterHut, hasHutSpaceForNewborn, hutComplete,
+  hutOccupants, refreshHuts, validHuts, type Hut } from '../hutStructure'
+
+const range = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
+const workReach = 0.95
+const epsilon = 1e-8
+const frame = 'frameKg', cover = 'coverKg'
+const requirement = { frameKg: HUT_FRAME_KG, coverKg: HUT_COVER_KG }
+const budget = (kind: MaterialKind) => kind === 'branch' ? frame : kind === 'fiber' || kind === 'hide' ? cover : undefined
+type StockField = 'frameKg' | 'coverKg'
+type SiteView = Position & { frameKg: number; coverKg: number; occupants: number; inside: boolean; direct: boolean }
+export interface HutPerception { sites: SiteView[]; wetWeather: boolean }
+export type HutAction = { type: 'buildHut'; site: Position; objectId: string }
+interface Choice { decision: AgentDecision; thought: string; excursionSeconds?: number }
+
+export function observeHuts(world: World, human: Human): HutPerception | undefined {
+  if (!world.huts?.length) return
+  const sites: SiteView[] = []
+  for (const hut of world.huts) {
+    if (range(human, hut) > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, hut) || !dryHutGround(world, hut)) continue
+    const residents = hutOccupants(world, hut)
+    sites.push({ x: hut.x, y: hut.y, frameKg: hut.frameKg, coverKg: hut.coverKg, inside: residents.includes(human.id),
+      occupants: residents.length, direct: traversableFraction(world, human, hut) === 1 })
+  }
+  return sites.length ? { sites: sites.sort((a, b) => range(a, human) - range(b, human)), wetWeather: climateOf(world).weather !== 'clear' } : undefined
+}
+
+function walk(view: AgentPerception, site: Position, reach: number, thought: string): Choice | undefined {
+  const way = routeTo(view, site, reach)
+  if (!way?.complete || way.distance <= 0.001) return
+  return { thought, excursionSeconds: way.seconds,
+    decision: { type: 'move', reason: 'approach', direction: way.direction, waypoint: way.waypoint } }
+}
+
+export function chooseHut(view: AgentPerception): Choice | undefined {
+  const survey = view.illuminationProject
+  if (!view.illuminated || !survey || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  const sites = view.huts?.sites ?? []
+  const finished = sites.find(site => hutComplete(site) && (site.inside || site.occupants < HUT_CAPACITY))
+  if (finished) {
+    if (!finished.inside && (survey.wetWeather || (view.thermalLoad ?? 0) < -20 || view.energy < 34)) {
+      return walk(view, finished, HUT_RADIUS * 0.65, 'Il reste une place dans la cabane. Je vais y prendre abri.')
+    }
+    if (finished.inside && ((view.neuralContext?.wetness ?? 0) > 15 || (view.thermalLoad ?? 0) < -20)) {
+      return { thought: 'Je reste dans la cabane pour me réchauffer et sécher.', decision: { type: 'idle', reason: 'thermalRelief' } }
+    }
+    return
+  }
+  if (view.energy < 32 || view.hunger > 64 || (view.thirst ?? 0) > 60) return
+  let site = sites.find(s => !hutComplete(s))
+  if (!site) {
+    const stock = survey.buildingStock
+    if (!stock || stock.frameKg + epsilon < HUT_FRAME_KG / 2 || stock.coverKg + epsilon < HUT_COVER_KG / 3 || !survey.hutSites?.length) return
+    const candidate = chooseSite(view, { ...survey, shelterSites: survey.hutSites })
+    if (!candidate) return
+    site = { ...candidate, frameKg: 0, coverKg: 0, inside: false, occupants: 0, direct: true }
+  }
+  const needs = (kind: MaterialKind) => {
+    const field = budget(kind)
+    return field && site[field] + epsilon < requirement[field]
+  }
+  const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
+  const carried = pieces.find(piece => piece.held)
+  if (carried) {
+    if (range(view, site) > workReach) return walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.')
+    return { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
+      thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
+  }
+  const local = pieces.find(piece => piece.action)
+  if (local?.action) return { decision: { type: 'manipulate', action: local.action }, thought: 'Je prélève les matériaux de la cabane commune.' }
+  for (const piece of pieces) {
+    const trip = walk(view, piece.position, materialReach * 0.8, 'Je vais chercher les matériaux qui manquent à la cabane.')
+    if (trip) return trip
+  }
+}
+
+export function ordinaryHutOption(view: AgentPerception): { decision: AgentDecision; score: number; trialWeight: number } | undefined {
+  if (view.illuminated || !view.huts) return
+  const site = view.huts.sites.find(s => hutComplete(s) && (s.inside || s.occupants < HUT_CAPACITY) && s.direct)
+  if (!site) return
+  const load = view.thermalLoad ?? 0
+  const felt = Math.abs(load) / 55
+  const relief = load < 0 ? 'coldRelief' : 'heatRelief'
+  const memory = felt > 0 ? view.spatialMemory.find(m => m.kind === relief && range(m, site) <= HUT_RADIUS) : undefined
+  const company = Math.min(1, site.occupants / 3) * view.dna.sociability
+  const score = ((memory?.strength ?? 0) * felt + 0.2 * company) / (1 + 0.07 * range(view, site))
+  const trialWeight = view.dna.curiosity * (0.25 + company) * (view.huts.wetWeather ? 1.5 : 1)
+  if (site.inside) return { decision: { type: 'idle', ...(memory && felt > 0 ? { reason: 'thermalRelief' as const } : {}) }, score, trialWeight }
+  const dx = site.x - view.x, dy = site.y - view.y
+  let best: Position | undefined, furthest = 0
+  for (const step of view.walkableDirections) {
+    const gain = dx * step.x + dy * step.y
+    if (gain > furthest) { furthest = gain; best = step }
+  }
+  if (best) return { decision: { type: 'move', reason: memory ? 'thermalRecall' : 'explore', direction: { ...best } }, score, trialWeight }
+}
+
+function buildingPart(object: MaterialObject, humanId: string): { field: StockField; mass: number } | undefined {
+  const loc = object.location
+  if (loc.kind !== 'carried' || loc.humanId !== humanId || loc.worn || loc.tool || object.implement || object.parts.length !== 1) return
+  const part = object.parts[0], field = budget(part.kind)
+  if (field && !part.lit && part.mass > 0) return { field, mass: part.mass }
+}
+
+/** Move the mass from a specific piece in this person's hands into the structure exactly once. */
+export function applyHutWork(world: World, human: Human, action: HutAction): boolean {
+  if (human.illuminatedAtAge === undefined || human.health <= 0 || !world.objects || !world.humans.includes(human)) return false
+  const site = action.site
+  if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.y) || range(human, site) > workReach ||
+      !dryHutGround(world, site) || traversableFraction(world, human, site) !== 1 || !canSeeAcrossRelief(world, human, site)) return false
+  const index = world.objects.findIndex(object => object.id === action.objectId)
+  if (index < 0) return false
+  const part = buildingPart(world.objects[index], human.id)
+  if (!part) return false
+  const id = 'hut-' + (Math.floor(site.y) * world.width + Math.floor(site.x))
+  let hut = world.huts?.find(h => h.id === id)
+  if (hut && (hut[part.field] + epsilon >= requirement[part.field] || range(site, hut) > epsilon)) return false
+  if (!hut && (Math.abs(site.x % 1 - 0.5) > epsilon || Math.abs(site.y % 1 - 0.5) > epsilon || !viableHutSite(world, site))) return false
+  const mallet = workingImplement(world, human, 'mallet')
+  const cost = mallet ? 0.55 : 1
+  if (human.energy < cost) return false
+  if (!hut) {
+    hut = { id, x: site.x, y: site.y, builderId: human.id, frameKg: 0, coverKg: 0, residents: [] }
+    const huts = world.huts ??= []
+    huts.push(hut)
+  }
+  world.objects.splice(index, 1)
+  hut[part.field] += part.mass
+  human.energy -= cost
+  human.activity = 'acting'
+  if (mallet) useImplement(world, human, 'mallet')
+  if (hutComplete(hut)) {
+    hut.residents = hutOccupants(world, hut)
+    logHuman(human, 'A terminé une cabane commune qui peut accueillir cinq personnes.', world)
+  } else {
+    logHuman(human, part.field === frame ? 'A posé du bois sur la charpente de la cabane.' : 'A ajouté de la matière à la couverture de la cabane.')
+  }
+  return true
+}

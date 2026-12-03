@@ -13,6 +13,12 @@ import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } f
 import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
+import { observeWorkshop, resolveImplement } from '../illumination/implements'
+import { observeHuts, applyHutWork, canEnterHut } from '../illumination/huts'
+import { perceiveCanoe, resolveCanoe, aboardCanoe } from '../illumination/canoes'
+import { perceiveCampCooking, placeHearthPiece } from '../illumination/campCooking'
+import { observeSocialLife } from '../illumination/socialLife'
+import { speakToPeer } from '../language'
 import { observeProject } from '../illumination/projects'
 import { kinship } from '../illumination/protection'
 import { perceiveNavigation } from '../illumination/routes'
@@ -90,7 +96,7 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
 
 function walkable(world: World, human: Human, direction: Position): boolean {
   const next = { x: human.x + direction.x, y: human.y + direction.y }
-  return traversableFraction(world, human, next) === 1
+  return traversableFraction(world, human, next) === 1 && canEnterCave(world, human, next) && canEnterHut(world, human, next)
 }
 
 /** Local, pre-action conditions. The learner receives neither hidden effects nor future weather. */
@@ -145,6 +151,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    huts: observeHuts(world, human),
     courtship: meetingOpportunity(world, human, visiblePeers),
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
@@ -191,7 +198,9 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const local: AgentPerception = { ...view, navigation, availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
     illuminationMind: human.illuminationMind && structuredClone(human.illuminationMind) }
-  return { ...local, illuminationProject: observeProject(world, human, local) }
+  return { ...local, illuminationProject: observeProject(world, human, local),
+    workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
+    campCooking: perceiveCampCooking(world, human, local), socialLife: observeSocialLife(world, human, visiblePeers) }
 }
 
 function reinforced(
@@ -378,6 +387,12 @@ export function applyDecision(
   delete human.moveWaypoint
   if (decision?.type !== 'court') delete human.courtship
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
+  if (decision?.type === 'canoe') { resolveCanoe(world, human, decision); return }
+  if (aboardCanoe(world, human.id)) return
+  if (decision?.type === 'speak') { speakToPeer(world, human, decision.targetId, decision.concept); return }
+  if (decision?.type === 'craftImplement' || decision?.type === 'huntPredator') { resolveImplement(world, human, decision, random); return }
+  if (decision?.type === 'buildHut') { applyHutWork(world, human, decision); return }
+  if (decision?.type === 'setHearthPiece') { placeHearthPiece(world, human, decision); return }
   if (decision?.type === 'followHint') {
     if (!wasSleeping) followGuide(world, human, decision.sourceId, decision.direction)
     return
@@ -415,7 +430,7 @@ export function applyDecision(
       const dx = waypoint.x - human.x, dy = waypoint.y - human.y
       const range = Math.hypot(dx, dy)
       if (!(range > 0 && range <= SIGHT_RADIUS + 1) || (step.x * dx + step.y * dy) / range < 0.999 ||
-          traversableFraction(world, human, waypoint) !== 1 || !canEnterCave(world, human, waypoint)) return
+          traversableFraction(world, human, waypoint) !== 1 || !canEnterCave(world, human, waypoint) || !canEnterHut(world, human, waypoint)) return
     } else if (!walkable(world, human, step)) return
     if (decision.reason === 'followPrint') {
       if (!decision.print || !beginTrail(world, human, decision.print)) return

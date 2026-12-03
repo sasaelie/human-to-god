@@ -110,6 +110,8 @@ interface Entity extends Position {
 }
 
 export interface Human extends Entity {
+  /** Missing in worlds saved before 0.13; humanSex resolves a stable value for these residents. */
+  sex?: 'male' | 'female'
   smokeLoad?: number
   sensoryMemory?: SensoryMemory
   apparitionMemory?: ApparitionMemory
@@ -126,6 +128,7 @@ export interface Human extends Entity {
   thirst?: number
   /** Moisture on the body from 0 (dry) to 100 (soaked); missing in older worlds. */
   wetness?: number
+  courtshipAttempt?: { targetId: string; startedAt: number; retryAt?: number }
   courtship?: { targetId: string; at: number; healthAtChoice: number }
   /** A game index of body strain, from severe cold (-100) through comfort (0) to severe heat (+100). */
   thermalLoad?: number
@@ -384,6 +387,8 @@ export interface WorldCalendar {
 }
 
 export interface World {
+  huts?: import('../engine/illumination/huts').Hut[]
+  canoes?: import('../engine/illumination/canoes').Canoe[]
   calendar?: WorldCalendar
   caveResidents?: Partial<Record<IslandId, string[]>>
   caveSmoke?: Partial<Record<IslandId, number>>

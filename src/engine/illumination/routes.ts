@@ -1,6 +1,7 @@
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
 import { canEnterCave, worldCaves } from '../caves'
+import { canEnterHut, HUT_RADIUS } from '../hutStructure'
 import { PHYSIOLOGY } from '../constants'
 import { effectiveSpeed } from '../humanLife'
 import { canSeeAcrossRelief } from '../sight'
@@ -78,6 +79,15 @@ export function perceiveNavigation(world: World, human: Human, _observed?: reado
       for (let x = Math.floor(cave.x - cave.radius); x <= Math.floor(cave.x + cave.radius); x++) {
         const point = { x: x + 0.5, y: y + 0.5 }, index = indexOf(nav,point)
         if (cells[index] === open && !canEnterCave(world,human,point)) cells[index] = closed
+      }
+    }
+  }
+  for (const hut of world.huts ?? []) {
+    if (distance(human, hut) > SIGHT_RADIUS + HUT_RADIUS || canEnterHut(world, human, hut)) continue
+    for (let y = Math.floor(hut.y - HUT_RADIUS); y <= Math.floor(hut.y + HUT_RADIUS); y++) {
+      for (let x = Math.floor(hut.x - HUT_RADIUS); x <= Math.floor(hut.x + HUT_RADIUS); x++) {
+        const point = { x: x + 0.5, y: y + 0.5 }, index = indexOf(nav, point)
+        if (cells[index] === open && distance(hut, point) <= HUT_RADIUS) cells[index] = closed
       }
     }
   }
@@ -360,7 +370,10 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
     const dx = point.x - view.x, dy = point.y - view.y, range = Math.hypot(dx,dy)
     const beyond = indexOf(nav, { x: point.x + dx / range, y: point.y + dy / range })
     const frontier = beyond < 0 || nav.cells[beyond] === unseen
-    const score = (frontier ? 2 : 0) + range + (dx * heading.x + dy * heading.y) * 0.42 - 0.7 * tree.costs[node]
+    const visits = view.illuminationMind?.visited
+    // Prefer a new patch over repeatedly walking the same stretch of beach.
+    const revisited = visits?.some(place => distance(point, place) < 4) ? 5 : 0
+    const score = (frontier ? 2 : 0) - revisited + range + (dx * heading.x + dy * heading.y) * 0.42 - 0.7 * tree.costs[node]
     if (score > best) { best = score; chosen = node }
   }
   if (chosen >= 0) return itinerary(view,tree,chosen,centerOf(nav,chosen))

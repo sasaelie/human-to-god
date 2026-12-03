@@ -1,3 +1,4 @@
+import { humanSex } from '../engine/humanSex'
 import { frightLevel } from '../engine/apparitionExperience'
 import type { GuideResponse } from '../types/apparitionMemory'
 import {
@@ -549,7 +550,8 @@ function InspectorContent({
                   {human.cooperation.lastFollow && <p>Dernière personne suivie · {contacts[human.cooperation.lastFollow.leaderId] ?? human.cooperation.lastFollow.leaderId}, il y a {coordinate.format(Math.max(0, at - human.cooperation.lastFollow.at))} s simulées.</p>}
                 </section>}
                 <section className="natural-details"><h3>Reproduction</h3>
-                  <p>Deux adultes d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou une grotte pleine peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
+                  <dl><div><dt>Sexe</dt><dd>{humanSex(human) === 'female' ? 'Féminin' : 'Masculin'}</dd></div></dl>
+                  <p>Deux adultes de sexes différents, sans parenté proche et âgés d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou un abri sans place pour le nouveau-né peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>

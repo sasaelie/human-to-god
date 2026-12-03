@@ -11,6 +11,11 @@ import { canSeeAcrossRelief } from './sight'
 import { SIGHT_RADIUS } from './systems/perceptionIndex'
 import { traversableFraction } from './terrainMovement'
 import { hasReachedAge } from './time'
+import { humanSex } from './humanSex'
+import { archivedIndividual } from './family'
+import { canEnterHut, hasHutSpaceForNewborn } from './hutStructure'
+import { aboardCanoe } from './illumination/canoes'
+export { humanSex } from './humanSex'
 
 export interface MeetingOpportunity {
   targetId: string
@@ -28,9 +33,19 @@ function ready(human: Human, at: number): boolean {
     frightLevel(human, at) < 0.2
 }
 
-function related(a: Human, b: Human): boolean {
-  return !!(a.parentIds?.includes(b.id) || b.parentIds?.includes(a.id) ||
-    a.parentIds?.some(id => b.parentIds?.includes(id)))
+function related(world: World, a: Human, b: Human): boolean {
+  if (!a.parentIds && !b.parentIds) return false
+  function family(person: Human): Set<string> {
+    const ids = new Set([person.id, ...(person.parentIds ?? [])])
+    for (const id of person.parentIds ?? []) {
+      const parent = world.humans.find(candidate => candidate.id === id) ?? archivedIndividual(world, id)
+      for (const ancestor of parent?.parentIds ?? []) ids.add(ancestor)
+    }
+    return ids
+  }
+  const first = family(a)
+  for (const relative of family(b)) if (first.has(relative)) return true
+  return false
 }
 
 function signalled(human: Human, targetId: string, at: number): boolean {
@@ -41,7 +56,7 @@ function signalled(human: Human, targetId: string, at: number): boolean {
 
 function safeLocation(world: World, human: Human): boolean {
   const cell = cellAt(world, human)
-  return !isFlooded(world, cell) &&
+  return !aboardCanoe(world, human.id) && !isFlooded(world, cell) &&
     !world.fires?.some(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
 }
 
@@ -62,17 +77,22 @@ function noticesDanger(world: World, human: Human, at: number): boolean {
   const evidence = -known.value * known.confidence
   if (evidence <= 0) return false
   return world.animals.some(animal => {
-    if (animal.kind !== 'predator' || (animal.health ?? 100) <= 0) return false
+    if (animal.kind !== 'predator' || (animal.health ?? 100) <= 0 ||
+        (human.illuminatedAtAge !== undefined && animal.species === 'fox')) return false
     const distance = Math.hypot(animal.x - human.x, animal.y - human.y)
     return distance <= SIGHT_RADIUS && dangerPressure(evidence, human.dna.caution, human.health, distance) > minimumDangerPressure &&
       canSeeAcrossRelief(world, human, animal) && landPath(world, human, animal)
   })
 }
 
+export function readyToMeet(world: World, person: Human): boolean {
+  return ready(person, world.elapsedSeconds) && safeLocation(world, person) && !noticesDanger(world, person, world.elapsedSeconds)
+}
+
 function possibleApproach(world: World, human: Human, peer: Human, distance: number): boolean {
   if (peer === human || !isAdult(peer) || peer.activity === 'sleeping' || peer.health <= 0 ||
-      related(human, peer) || distance > SIGHT_RADIUS) return false
-  if (!canEnterCave(world, human, peer)) return false
+      humanSex(human) === humanSex(peer) || distance > SIGHT_RADIUS || related(world, human, peer)) return false
+  if (aboardCanoe(world, peer.id) || !canEnterCave(world, human, peer) || !canEnterHut(world, human, peer)) return false
   const shelter = shelteredCave(world, human)
   if (distance > PHYSIOLOGY.reproductionRadius && shelter && caveAt(world, peer.x, peer.y)?.id !== shelter.id) return false
   return landPath(world, human, peer)
@@ -80,11 +100,13 @@ function possibleApproach(world: World, human: Human, peer: Human, distance: num
 
 /** The observer knows their own needs and can see a gesture, not a neighbour's private gauges. */
 export function meetingOpportunity(world: World, human: Human, visiblePeers: readonly Human[]): MeetingOpportunity | undefined {
-  if (!visiblePeers.length || !ready(human, world.elapsedSeconds) || !safeLocation(world, human) || noticesDanger(world, human, world.elapsedSeconds)) return
+  if (!visiblePeers.length || !readyToMeet(world, human)) return
   let best: MeetingOpportunity | undefined
   for (const peer of visiblePeers) {
     const distance = Math.hypot(peer.x - human.x, peer.y - human.y)
     const invited = signalled(peer, human.id, world.elapsedSeconds)
+    const attempt = human.courtshipAttempt
+    if (!invited && attempt?.targetId === peer.id && (attempt.retryAt ?? 0) > world.elapsedSeconds) continue
     if (best && (best.invited && !invited || best.invited === invited && distance >= best.distance)) continue
     if (possibleApproach(world, human, peer, distance)) best = { targetId: peer.id, distance, invited }
   }
@@ -110,6 +132,26 @@ export function approachPartner(world: World, human: Human, peer: Human | undefi
 
 export function beginCourtship(world: World, human: Human, targetId: string): void {
   const peer = world.humans.find(candidate => candidate.id === targetId)
+  if (peer && human.illuminatedAtAge !== undefined) {
+    const now = world.elapsedSeconds
+    const old = human.courtshipAttempt
+    const answered = signalled(peer, human.id, now)
+    const distance = Math.hypot(peer.x - human.x, peer.y - human.y)
+    if (old?.targetId === targetId && !answered && (old.retryAt ?? 0) > now) {
+      cancelCourtship(human)
+      return
+    }
+    if (distance <= PHYSIOLOGY.reproductionRadius && readyToMeet(world, human) && possibleApproach(world, human, peer, distance)) {
+      if (!old || old.targetId !== targetId || answered || old.retryAt !== undefined || !signalled(human, targetId, now)) {
+        human.courtshipAttempt = { targetId, startedAt: now }
+      } else if (now - old.startedAt >= 3 * DECISION_SECONDS) {
+        old.retryAt = now + 18 * DECISION_SECONDS
+        cancelCourtship(human)
+        logHuman(human, `Laisse de l’espace à ${peer.name} après une invitation sans réponse.`, world)
+        return
+      }
+    }
+  }
   const previous = human.courtship?.targetId
   human.courtship = { targetId, at: world.elapsedSeconds, healthAtChoice: human.health }
   if (approachPartner(world, human, peer, world.elapsedSeconds) && previous !== targetId && peer) {
@@ -130,5 +172,5 @@ export function canHaveChildHere(world: World, first: Human, second: Human, at: 
   if (distance > PHYSIOLOGY.reproductionRadius || !possibleApproach(world, first, second, distance) ||
       !canSeeAcrossRelief(world, first, second) || !canSeeAcrossRelief(world, second, first) ||
       !safeLocation(world, first) || !safeLocation(world, second) || noticesDanger(world, first, at) || noticesDanger(world, second, at)) return false
-  return hasRoomForNewborn(world, first)
+  return hasRoomForNewborn(world, first) && hasHutSpaceForNewborn(world, first)
 }

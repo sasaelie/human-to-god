@@ -13,6 +13,7 @@ import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { availableShrubFiber } from '../systems/resourceSystem'
 import { routeTo } from './routes'
+import { viableHutSite } from '../hutStructure'
 
 const range = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 const point = (p: Position): Position => ({ x: p.x, y: p.y })
@@ -49,6 +50,8 @@ interface Piece extends BindingPiece {
 export interface ProjectPerception {
   previous?: ShelterProject
   shelterSites: Position[]
+  hutSites?: Position[]
+  buildingStock?: { frameKg: number; coverKg: number }
   caves: Position[]
   pieces: Piece[]
   capacity: number
@@ -95,9 +98,10 @@ export function observeProject(world: World, human: Human, view: AgentPerception
   if (view.onBurningGround || view.energy < 30 || view.hunger > 72 || (view.thirst ?? 0) > 66) return result
 
   const held: Piece[] = [], loose: Piece[] = []
+  const stock = result.buildingStock = { frameKg: 0, coverKg: 0 }
   for (const object of objects) {
     const loc = object.location
-    if (loc.tool || object.parts.some(part => part.lit || part.kind === 'meat')) continue
+    if (loc.tool || object.implement || object.parts.some(part => part.lit || part.kind === 'meat')) continue
     const inHand = loc.kind === 'carried'
     if (loc.kind === 'carried' ? loc.humanId !== human.id || loc.worn : !visible(loc)) continue
     const pos = loc.kind === 'ground' ? loc : human
@@ -106,23 +110,30 @@ export function observeProject(world: World, human: Human, view: AgentPerception
     if (!inHand && object.parts.length > 1 && object.id !== prior?.roofId && supportedArea(object.parts) * 0.75 > perceptible) continue
     const candidate: Piece = { id: object.id, position: point(pos), held: inHand, action, wetness: object.wetness,
       parts: object.parts.map(({ id, kind, mass }) => ({ id, kind, mass })) }
+    if (candidate.parts.length === 1) {
+      const part = candidate.parts[0]
+      if (part.kind === 'branch') stock.frameKg += part.mass
+      if (part.kind === 'hide' || part.kind === 'fiber') stock.coverKg += part.mass
+    }
     if (inHand) held.push(candidate)
     else loose.push(candidate)
   }
   const sources = new Set(loose.map(item => item.id))
-  const addSource = (id: string, pos: Position, kind: MaterialOpportunity['material'], mass: number) => {
+  const addSource = (id: string, pos: Position, kind: MaterialOpportunity['material'], mass: number, stockKg = mass) => {
     if (sources.has(id) || !visible(pos)) return
     const action = pickups.get(id)
     if (range(human, pos) <= materialReach && !action) return
     sources.add(id)
+    if (kind === 'branch') stock.frameKg += stockKg
+    if (kind === 'fiber' || kind === 'hide') stock.coverKg += stockKg
     loose.push({ id, position: point(pos), held: false, action, wetness: 0, parts: [{ id, kind, mass }] })
   }
   for (const bush of world.resources) {
     if (range(human, bush) <= SIGHT_RADIUS && availableShrubFiber(world, bush) >= materialProperties.fiber.mass)
-      addSource(bush.id, bush, 'fiber', materialProperties.fiber.mass)
+      addSource(bush.id, bush, 'fiber', materialProperties.fiber.mass, availableShrubFiber(world, bush))
   }
   for (const tree of nearbyTreeBranches(world, human.x, human.y, SIGHT_RADIUS)) {
-    if (tree.availableKg >= materialProperties.branch.mass) addSource(tree.id, tree, 'branch', materialProperties.branch.mass)
+    if (tree.availableKg >= materialProperties.branch.mass) addSource(tree.id, tree, 'branch', materialProperties.branch.mass, tree.availableKg)
   }
   const visibleHide = view.visibleHide
   if (visibleHide?.kind === 'remains') {
@@ -159,6 +170,8 @@ export function observeProject(world: World, human: Human, view: AgentPerception
     if (drySite(world, candidate) && !caveAt(world, candidate.x, candidate.y) &&
       !result.shelterSites.some(site => range(site, candidate) < 1)) result.shelterSites.push(point(candidate))
   }
+  result.hutSites = result.shelterSites.map(site => ({ x: Math.floor(site.x) + 0.5, y: Math.floor(site.y) + 0.5 }))
+    .filter(site => viableHutSite(world, site))
   return result
 }
 
@@ -176,7 +189,7 @@ function walk(view: AgentPerception, project: ShelterProject, target: Position, 
     decision: { type: 'move', reason: 'approach', direction: way.direction, waypoint: way.waypoint } }
 }
 
-function chooseSite(view: AgentPerception, seen: ProjectPerception): Position | undefined {
+export function chooseSite(view: AgentPerception, seen: ProjectPerception): Position | undefined {
   // A base must be able to support a return trip to both provisions. Reliable memories are usable
   // until the survivor observes the place again and finds it empty.
   const source = (kind: 'food' | 'water') => {

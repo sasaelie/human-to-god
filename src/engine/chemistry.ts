@@ -195,6 +195,7 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
       const originalMass = part.mass
       part.kind = 'charcoal'
       if (object.location.tool === 'barkGuard') delete object.location.tool
+      delete object.implement
       part.mass *= CHAR_YIELD
       delete part.heatExposure
       world.emittedMatterKg = (world.emittedMatterKg ?? 0) + originalMass - part.mass

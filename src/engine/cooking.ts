@@ -1,3 +1,4 @@
+import { functionalImplement, useImplement, workingImplement } from './implementUse'
 import { canSeeAcrossRelief } from './sight'
 import type { MaterialObject } from '../types/materials'
 import type { Human, Knowledge, Position, Remains, World } from '../types/simulation'
@@ -23,7 +24,7 @@ export interface MealPerception {
   sawCooking: boolean
 }
 
-const exposureToCook = 5
+export const cookingExposure = 5
 const handRangeSquared = materialReach ** 2
 export const meatServingKg = materialProperties.meat.mass
 const nourishment = { raw: { hunger: 32, energy: 4 }, cooked: { hunger: 54, energy: 9 } } as const
@@ -107,7 +108,8 @@ export function visibleCookingFire(world: World, human: Human, sight: number, ta
 }
 
 export function perceiveMeals(world: World, human: Human, vicinity: MaterialVicinity, sight: number): MealPerception | undefined {
-  const bodyId = availableCarryMass(world, human, vicinity.held) >= meatServingKg && human.energy >= 0.5
+  const cutCost = vicinity.equipped.some(piece => piece.implement?.kind === 'scraper' && functionalImplement(piece)) ? 0.2 : 0.5
+  const bodyId = availableCarryMass(world, human, vicinity.held, vicinity.equipped) >= meatServingKg && human.energy >= cutCost
     ? nearbyBody(world, human)?.sourceId : undefined
   const portions: MealPerception['portions'] = []
   for (const object of vicinity.held) {
@@ -138,15 +140,18 @@ export function placeMeatFromRemains(world: World, body: Remains, point: Positio
 }
 
 function cutMeat(world: World, human: Human, id: string): void {
-  if (human.energy < 0.5 || availableCarryMass(world, human) < meatServingKg) return
+  const scraper = workingImplement(world, human, 'scraper')
+  const cost = scraper ? 0.2 : 0.5
+  if (human.energy < cost || availableCarryMass(world, human) < meatServingKg) return
   const body = nearbyBody(world, human, id)
   if (!body) return
   const meal = placeMeatFromRemains(world, body, body)
   if (!meal) return
   meal.location = { kind: 'carried', humanId: human.id }
-  human.energy -= 0.5
+  human.energy -= cost
+  if (scraper) useImplement(world, human, 'scraper')
   human.activity = 'acting'
-  logHuman(human, 'A prélevé un morceau de viande fraîche sur la dépouille.', world)
+  logHuman(human, scraper ? 'A prélevé un morceau de viande fraîche avec son racloir.' : 'A prélevé un morceau de viande fraîche sur la dépouille.', world)
 }
 
 export interface MealResult {
@@ -202,7 +207,7 @@ export function updateCooking(world: World, seconds: number): void {
     const intensity = heat.get(cellAt(world, place))
     if (!intensity) continue
     const part = piece.parts[0]
-    part.cooked = Math.min(1, (part.cooked ?? 0) + seconds * intensity / exposureToCook)
+    part.cooked = Math.min(1, (part.cooked ?? 0) + seconds * intensity / cookingExposure)
     if (part.cooked < 1) continue
     recordIslandEvent(world, 'nature', 'Une portion de viande a cuit au feu.')
     for (const human of world.humans) {

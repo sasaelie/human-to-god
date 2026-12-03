@@ -4,6 +4,8 @@ import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
+import { refreshHuts } from './illumination/huts'
+import { updateCanoes } from './illumination/canoes'
 import { recordIntention, type Intention } from './illumination/mind'
 import { describeThought } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
@@ -183,6 +185,7 @@ export class SimulationEngine {
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
+      updateCanoes(this.world, TICK_SECONDS)
       let movement: CompletedMovement | undefined
       if (fire) {
         moveActingHumans(this.world, TICK_SECONDS)
@@ -199,6 +202,7 @@ export class SimulationEngine {
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds = nextWorldTick(before)
       resolveHumanBirths(this.world, this.random.next)
+      refreshHuts(this.world, TICK_SECONDS)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)
       updateApparitions(this.world)
       recordClimateChange(this.world, before)

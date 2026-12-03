@@ -29,7 +29,10 @@ export interface MaterialPart {
   decay?: number
 }
 
+export type CraftedImplementKind = 'scraper' | 'mallet' | 'huntingStaff'
+
 export interface MaterialObject {
+  implement?: { kind: CraftedImplementKind; uses: number }
   id: string
   parts: MaterialPart[]
   location: ({ kind: 'ground'; tool?: 'basket' | 'barkGuard'; berry?: BerryKind } & Position) | { kind: 'carried'; humanId: string; worn?: true; tool?: 'basket' | 'barkGuard' }

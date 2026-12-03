@@ -8,6 +8,7 @@ import { forestRevision } from '../engine/forest'
 import { CanvasRenderer, type MapLayers } from '../renderer/CanvasRenderer'
 import { bindCamera, Camera, chargeAt, type ChargeMode, type ChargePress, type MapBounds, type MapView } from '../renderer/camera'
 import { pickTrack } from '../renderer/sensoryIllustration'
+import { pickSettlement } from '../renderer/settlementIllustration'
 import { pickCave, pickHearth } from '../renderer/landmarkIllustration'
 import { canHarvestMeat } from '../engine/cooking'
 import { groundDropPoint, pickBody, pickGroundMaterial, pickIllustration, type MapHit } from '../renderer/entityIllustration'
@@ -298,6 +299,14 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       }
       if (inspecting && !hit.apparitionId) {
         hit.landmark = pickHearth(world, point, scale)
+        if (!hit.landmark && layers.entities) {
+          const site = pickSettlement(world, point, scale)
+          if (site) {
+            // A tap on a rider's body opens the person; the gunwales and roof open the structure.
+            const actual = hit.entityId ? pickIllustration(world, point, scale, true) : undefined
+            if (!actual?.animalId && !actual?.humanId) hit.landmark = site
+          }
+        }
         if (!hit.landmark && layers.relief && !hit.entityId && !hit.objectId && !hit.remainsId && !hit.poolId) {
           hit.landmark = pickCave(world, point, scale)
         }

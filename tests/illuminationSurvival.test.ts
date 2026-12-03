@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { deliberate } from '../src/engine/illumination/deliberate'
 import { chooseSurvival } from '../src/engine/illumination/survival'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -120,4 +121,43 @@ test('la préparation sans progrès s’arrête après trois gestes et un repas 
   assert.equal(chooseSurvival({ ...view, time: view.time + 4, implement: { ...implement, quality: 0.2 } }, choice?.intent)?.decision.type, 'manipulate')
   const berry = { id: 'ripe-fruit', kind: 'berry_safe' as const, x: view.x, y: view.y, inReach: true }
   assert.deepEqual(chooseSurvival({ ...view, nearby: [berry] }, choice?.intent)?.decision, { type: 'interact', targetId: berry.id })
+})
+
+test('en double privation, il peut rejoindre une source connue avant de reprendre une recherche sans piste', () => {
+  const { world, human } = viewpoint({ x: 13, freshwater: 'spring' })
+  Object.assign(human, { hunger: 100, thirst: 100, energy: 0, thermalLoad: -72 })
+  const view = { ...perceive(world, human), anticipatedRelief: { direction: { x: -1, y: 0 }, score: 0.1 } }
+  const selected = chooseSurvival(view)
+  assert.ok(selected?.urgent && selected.intent.need === 'water')
+  const action = deliberate(view)
+  assert.ok(action?.type === 'move' && action.reason === 'recall' && action.direction.x > 0)
+  const engine = new SimulationEngine(world)
+  for (let second = 0; second < 16 && (human.thirst ?? 0) > 90; second++) engine.advance(1)
+  assert.ok((human.thirst ?? 100) < 90, 'la jauge doit baisser après avoir réellement atteint l’eau')
+})
+
+test('entre deux ressources aux directions opposées, des jauges saturées ne font pas repartir vers la plus éloignée à chaque pas', () => {
+  const { world, human } = viewpoint({ x: 3, freshwater: 'spring' })
+  Object.assign(human, { hunger: 100, thirst: 100, energy: 0 })
+  world.resources.push({ id: 'resource-754', x: 12.5, y: human.y, kind: 'berry_safe', regrowthRemaining: 0 })
+  const first = chooseSurvival(perceive(world, human))
+  assert.equal(first?.intent.need, 'water')
+  human.x -= 0.6
+  const closer = chooseSurvival(perceive(world, human), first?.intent)
+  assert.equal(closer?.intent.need, 'water')
+  assert.deepEqual(closer?.intent.destination, first?.intent.destination)
+})
+
+test('en cherchant à manger, un voyageur épuisé peut récupérer les forces nécessaires pour chasser', () => {
+  const { world, human } = viewpoint()
+  Object.assign(human, { energy: 0, hunger: 95, thermalLoad: -70 })
+  const local = perceive(world, human)
+  const prey = { id: 'moving-rabbit', kind: 'prey' as const, x: human.x, y: human.y, inReach: true }
+  const scene = { ...local, nearby: [prey] }
+  const rest = chooseSurvival(scene)
+  assert.deepEqual(rest?.decision, { type: 'sleep' })
+  const fit = chooseSurvival({ ...scene, energy: 5 }, rest?.intent)
+  assert.deepEqual(fit?.decision, { type: 'interact', targetId: prey.id })
+  const ripe = { ...prey, id: 'edible-fruit', kind: 'berry_safe' as const }
+  assert.deepEqual(chooseSurvival({ ...scene, nearby: [ripe, prey] })?.decision, { type: 'interact', targetId: ripe.id })
 })

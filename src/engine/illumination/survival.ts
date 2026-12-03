@@ -22,6 +22,7 @@ export interface SurvivalIntent {
 
 export interface SurvivalChoice {
   intent: SurvivalIntent
+  urgent: boolean
   decision: AgentDecision
   reason: string
 }
@@ -185,6 +186,19 @@ function morePressing(first: Assessment, second: Assessment): Assessment {
     return !!a.option?.ready && !b.option?.ready && (!b.option || a.option.seconds + b.option.seconds < b.remaining ||
       a.margin <= b.margin)
   }
+  if (first.margin <= 0 && second.margin <= 0) {
+    // Both gauges may already be causing damage. A more distant meal is not more urgent
+    // merely because its journey is longer. Settle a reachable need, then reassess.
+    if (!first.option && second.option) return second
+    if (!second.option && first.option) return first
+    if (first.option && second.option) {
+      if (first.option.ready !== second.option.ready) return first.option.ready ? first : second
+      const damageRate = (a: Assessment) => a.need === 'water' ? HYDRATION.dehydrationDamagePerSecond : PHYSIOLOGY.starvationDamagePerSecond
+      const delayFirst = second.option.seconds * damageRate(first)
+      const delaySecond = first.option.seconds * damageRate(second)
+      return delayFirst >= delaySecond ? first : second
+    }
+  }
   if (canPauseFor(first, second)) return first
   if (canPauseFor(second, first)) return second
   // A known reachable meal need not be abandoned for a blind search for water (and vice versa).
@@ -213,7 +227,16 @@ export function chooseSurvival(view: AgentPerception, previous?: Readonly<Surviv
     ...(checked.length && { rejected: checked }),
     ...(hunt?.retryAt !== undefined && { hunt }),
   }
+  const urgent = chosen.margin <= safetyReserve
   const changedHunt = chosen.need === 'food' && hunt?.retryAt !== undefined ? 'La chasse n’aboutit pas. ' : ''
+  // At zero energy the traveller can still walk, but can neither hunt nor cut food.
+  // When there is no attainable meal, a short real rest makes those actions possible again.
+  const huntingReserve = WILDLIFE.huntAttemptEnergy + 4 * DECISION_SECONDS * PHYSIOLOGY.actionEnergyPerSecond
+  if (chosen.need === 'food' && !chosen.option && !view.onBurningGround &&
+      (view.energy < WILDLIFE.huntAttemptEnergy || (view.isSleeping && view.energy < huntingReserve))) {
+    intent.searching = true
+    return { intent, urgent, decision: { type: 'sleep' }, reason: 'Je suis trop épuisé pour chasser. Je reprends des forces avant de continuer ma recherche.' }
+  }
   if (chosen.option) {
     const { target, decision, reason } = chosen.option
     // Detach coordinates even for a portion in hand. No perception or map is persisted.
@@ -224,7 +247,7 @@ export function chooseSurvival(view: AgentPerception, previous?: Readonly<Surviv
         id: quarry.id, distance: quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry), progressAt: view.time,
       }
     }
-    return { intent, decision, reason: changedHunt + reason }
+    return { intent, urgent, decision, reason: changedHunt + reason }
   }
   intent.searching = true
   if (chosen.need === 'food') {
@@ -242,14 +265,14 @@ export function chooseSurvival(view: AgentPerception, previous?: Readonly<Surviv
         steps < 3 && view.time - startedAt < safetyReserve &&
         chosen.remaining + view.health / PHYSIOLOGY.starvationDamagePerSecond > safetyReserve) {
       intent.preparation = { x: view.x, y: view.y, steps: steps + 1, quality, startedAt }
-      return { intent, decision: { type: 'manipulate', action },
+      return { intent, urgent, decision: { type: 'manipulate', action },
         reason: 'Je n’ai repéré aucun repas. Je peux améliorer ici un outil pour ma prochaine chasse.' }
     }
   }
   const route = explorationRoute(view, previous?.need === chosen.need && previous.searching ? previous.destination : undefined)
   if (route && route.distance > 0.001) {
     intent.destination = { ...route.destination }
-    return { intent, decision: walk(route), reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
+    return { intent, urgent, decision: walk(route), reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
   }
-  return { intent, decision: view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle' }, reason: 'Je cherche ' + needName[chosen.need] + '. Depuis ici, je ne vois aucun passage sûr.' }
+  return { intent, urgent, decision: view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle' }, reason: 'Je cherche ' + needName[chosen.need] + '. Depuis ici, je ne vois aucun passage sûr.' }
 }

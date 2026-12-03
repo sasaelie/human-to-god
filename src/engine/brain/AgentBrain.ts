@@ -37,6 +37,11 @@ export type HideMotive = 'warmth' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
+  readonly workshop?: import('../illumination/implements').WorkshopView
+  readonly huts?: import('../illumination/huts').HutPerception
+  readonly canoe?: import('../illumination/canoes').CanoePerception
+  readonly campCooking?: import('../illumination/campCooking').CampCookingView
+  readonly socialLife?: import('../illumination/socialLife').SocialPerception
   readonly courtship?: Readonly<MeetingOpportunity>
   readonly senses?: import('./sensoryLearning').LocalSenses
   readonly meals?: MealPerception
@@ -102,6 +107,11 @@ export type CollectiveDecision =
   | { type: 'rally'; targetId: string; leaderId?: string }
 
 export type AgentDecision =
+  | import('../illumination/implements').ImplementAction
+  | import('../illumination/canoes').CanoeAction
+  | import('../illumination/campCooking').CampAction
+  | { type: 'buildHut'; site: Position; objectId: string }
+  | { type: 'speak'; targetId: string; concept: import('../../types/simulation').WordConcept }
   | { type: 'court'; targetId: string }
   | MealAction
   | { type: 'placeVentilatedWood'; targetId: string }

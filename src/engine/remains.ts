@@ -1,3 +1,4 @@
+import { releaseCanoe } from './illumination/canoes'
 import type { Animal, Human, Remains, World } from '../types/simulation'
 import { BONES_DECAY_START, RESOURCES } from './constants'
 import type { VisibleHide } from './brain/AgentBrain'
@@ -59,7 +60,7 @@ export function visibleHide(world: World, human: Human, sight: number, vicinity:
   if (human.hide) return
   const held = vicinity.held.find(object => wearableSpecies(object) && (!targetId || object.id === targetId))
   if (held) return { id: held.id, kind: 'held', x: human.x, y: human.y, inReach: true }
-  const free = availableCarryMass(world, human, vicinity.held)
+  const free = availableCarryMass(world, human, vicinity.held, vicinity.equipped)
   let best: VisibleHide | undefined
   let range = sight
   const body = nearestHarvestableHide(world, human, sight, free, targetId)
@@ -80,6 +81,13 @@ export function visibleHide(world: World, human: Human, sight: number, vicinity:
 
 /** Finalize the individual's history before the body begins to decompose. */
 export function leaveRemains(world: World, entity: Animal | Human, cause?: string, at = world.elapsedSeconds): void {
+  if (entity.kind === 'human') {
+    releaseCanoe(world, entity.id)
+    for (const hut of world.huts ?? []) {
+      const index = hut.residents.indexOf(entity.id)
+      if (index >= 0) hut.residents.splice(index, 1)
+    }
+  }
   const remains = world.remains ??= []
   const atDeath = { sourceId: entity.id, x: entity.x, y: entity.y, decay: 0 }
   if (entity.kind === 'human') {

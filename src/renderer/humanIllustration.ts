@@ -15,10 +15,11 @@ interface HumanSprite extends Position {
   variant: number
   stage: Stage
   hide?: Human['hide']
+  seated?: boolean
 }
 
 // Each stage has its own cached illustration. Stature varies continuously between birthdays.
-export function humanSprite(human: Human): HumanSprite {
+export function humanSprite(human: Human, seated = false): HumanSprite {
   const age = biologicalAge(human)
   let stage: Stage = 'adult'
   if (age < 2) stage = 'infant'
@@ -27,7 +28,7 @@ export function humanSprite(human: Human): HumanSprite {
   else if (age >= 70) stage = 'elder'
   else if (age >= 50) stage = 'greying'
   return { x: human.x, y: human.y, variant: human.id.charCodeAt(human.id.length - 1) % complexions.length,
-    stage, hide: human.hide }
+    stage, hide: human.hide, ...(seated && { seated }) }
 }
 
 export function humanUnit(human: Human, scale: number): number {
@@ -37,15 +38,28 @@ export function humanUnit(human: Human, scale: number): number {
   return Math.max(.14, .68 / scale) * (.66 + .34 * growth - .06 * lateLife)
 }
 
-export function humanFigureHeight(human: Human): number {
-  return biologicalAge(human) < 2 ? 16 : 24
+export function humanFigureHeight(human: Human, seated = false): number {
+  return biologicalAge(human) < 2 ? 16 : seated ? 17 : 24
 }
 
 export function humanSpriteKey(shape: HumanSprite): string {
-  return `person/${shape.variant}/${shape.stage}/${shape.hide ?? 'bare'}`
+  return `person/${shape.variant}/${shape.stage}/${shape.hide ?? 'bare'}${shape.seated ? '/seated' : ''}`
 }
 
 export function paintPerson(ctx: CanvasRenderingContext2D, shape: HumanSprite): void {
+  if (shape.seated && shape.stage !== 'infant') {
+    // The lower body is inside the hull. Keep the rider's own face, age and clothing.
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(-9, -23, 18, 24)
+    ctx.clip()
+    ctx.translate(0, 7)
+    paintFigure(ctx, shape)
+    ctx.restore()
+  } else paintFigure(ctx, shape)
+}
+
+function paintFigure(ctx: CanvasRenderingContext2D, shape: HumanSprite): void {
   const { variant, stage } = shape
   const { skin, highlight, hair: naturalHair } = complexions[variant]
   const child = stage === 'child', adolescent = stage === 'adolescent', elder = stage === 'elder'

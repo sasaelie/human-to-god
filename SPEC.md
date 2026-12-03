@@ -2,7 +2,7 @@
 
 ## Intention
 
-Jeu de simulation divine en 2D, à l’aube de l’humanité. Le joueur surplombe une île habitée, entourée d’océan et de deux îlots. Il peut observer les humains, intervenir sur la population, la faune et les ressources, accélérer le temps et transmettre un savoir à un individu. Les deux îlots sont visibles dès la V1 et le joueur peut les peupler grâce à ses pouvoirs. La navigation des humains entre les îles en bateau est prévue en V2.
+Jeu de simulation divine en 2D, à l’aube de l’humanité. Le joueur surplombe une île habitée, entourée d’océan et de deux îlots. Il peut observer les humains, intervenir sur la population, la faune et les ressources, accélérer le temps et transmettre un savoir à un individu. Les deux îlots sont visibles dès la V1 et le joueur peut les peupler grâce à ses pouvoirs. Depuis la version 0.13.0, un Illuminé peut construire une pirogue et traverser vers une autre rive.
 
 ### Règle d’or
 
@@ -192,6 +192,16 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Les techniques et la vie sociale d’un Illuminé (0.13.0)
+
+Le don révèle des usages possibles. Chaque geste dépend encore de ce que l’individu voit, transporte ou a retenu. Il peut explorer pour repérer de l’eau douce, de la nourriture ou un partenaire, et interrompre un chantier pour répondre à un besoin plus pressant. Ses intentions sont visibles dans sa fiche.
+
+- Trois outils occupent des emplacements distincts, pèsent sur le porteur et s’usent à l’usage. Le racloir réduit l’effort nécessaire pour prélever une portion sur une dépouille. Le maillet réduit l’effort de construction. Le bâton de chasse permet de poursuivre et de frapper un loup à portée. Le danger et les forces du chasseur comptent dans sa décision.
+- Un chantier de cabane conserve le bois et la couverture apportés par les habitants. Une cabane achevée accueille cinq habitants. Le toit intercepte la pluie et les parois coupent le vent. Un départ libère une place. La fiche de la cabane indique ses occupants et l’état du chantier.
+- L’Illuminé peut reconnaître des pierres à feu, en mémoriser les emplacements et réunir deux pierres et du bois sec sur un site approprié. Il peut alimenter les flammes, cuire une portion et manger. Le feu agit sur tous les corps qui le touchent.
+- Une pirogue se construit sur une berge avec des matières transportées. Un pilote peut embarquer, pagayer sur des eaux reliées et débarquer à portée d’une berge. La coque et son pilote gardent leur position à la sauvegarde.
+- Un humain peut prendre la parole et recevoir une réponse si l’interlocuteur comprend le mot. Un lieu indiqué provient des souvenirs de celui qui parle. Deux adultes compatibles qui se rencontrent peuvent chacun choisir le rapprochement. Une invitation sans réponse expire. Les besoins des deux adultes, leur parenté et la place disponible conditionnent la naissance. La filiation figure dans le jeu et l’enfant commence avec sa propre mémoire.
+
 ### Les intentions d’un Illuminé (0.12.0)
 
 Le don apporte une connaissance des effets physiques. Les lieux utiles restent à découvrir par la vue, les souvenirs et les échanges. L’Illuminé estime le temps qu’il peut consacrer à un trajet selon sa faim, sa soif, sa vitesse et son exposition. Il examine les berges et les repas atteignables avec des détours, se souvient des sites aperçus et reprend ses recherches après une interruption. Une gorgée et un repas exigent toujours un contact réel. Le jeu reste en pause en l’absence du joueur.
@@ -305,7 +315,7 @@ L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture a
 | Domaine | Ce qui se passe dans le jeu | Limites observables |
 | --- | --- | --- |
 | Terres et pouvoirs | Les placements terrestres fonctionnent sur les trois îles. Foudre, astéroïdes et tsunamis agissent sur leur lieu et leur environnement. Les apparitions peuvent indiquer un lieu ou inspirer de la peur. | Un départ de feu demande du combustible. Les catastrophes et réactions sont simplifiées ; elles ne donnent pas automatiquement une croyance aux habitants. |
-| Eau et déplacements | Le relief des trois îles détermine leurs eaux douces initiales. L’eau douce et l’eau salée ont des effets différents sur la soif. Une rivière ou un haut-fond se traverse à pied. | La source ajoutée par le joueur occupe une case. La pluie et les sources ajoutées en cours de partie ne creusent pas de rivière ni de lac. Le lac et l’océan profond bloquent les déplacements. La nage, la noyade, la pirogue et la pêche restent absentes. |
+| Eau et déplacements | Le relief des trois îles détermine leurs eaux douces initiales. L’eau douce et l’eau salée ont des effets différents sur la soif. Une rivière ou un haut-fond se traverse à pied. Une pirogue permet de traverser un lac ou la mer. | La source ajoutée par le joueur occupe une case. La pluie et les sources ajoutées en cours de partie ne creusent pas de rivière ni de lac. Les humains se déplacent à pied sur les terrains praticables ou embarquent seuls dans une pirogue. La nage et la pêche restent à développer. |
 | Climat | L’accumulation et la fonte de neige, le séchage du sol et le couvert influencent les ressources et le ressenti individuel. Les habitants peuvent revenir aux lieux où leur inconfort s’est atténué. | Les variations régionales de neige et d’humidité utilisent six groupes de terrain. Le ruissellement naturel entre versants et les crues de rivière demandent un autre modèle hydrologique. |
 | Faune et filiation | Humains, lapins, cerfs, loups, bouquetins, castors et renards ont des petits. Les deux espèces de buissons et les trois espèces d’arbres produisent des graines ou des pousses. Les fiches relient parents et descendants identifiés. | Une naissance animale dépend des deux parents, du calme, de l’espace et de la nourriture. Le journal garde 120 événements. Une ancienne partie peut ne pas avoir enregistré certains ancêtres. |
 | Mort et décomposition | Les humains et animaux morts restent au sol. Le froid ralentit la décomposition. Les animaux fournissent jusqu’à une peau, puis laissent un squelette durable. | Les os humains finissent par disparaître. Une peau prélevée ne repousse pas. |
