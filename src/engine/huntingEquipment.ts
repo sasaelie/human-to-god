@@ -81,6 +81,8 @@ function handTool(human: Human, held: readonly MaterialObject[]): MaterialObject
 export interface ImplementPerception {
   heldId?: string
   familiarity: number
+  /** Quality of the implement actually in hand, discernible to an illuminated builder. */
+  quality?: number
   preparation?: MaterialOpportunity
 }
 
@@ -119,7 +121,8 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
       if (piece !== partner && expectsBinding(partner, piece)) prefer(action, [...partner.parts, ...piece.parts])
     }
   }
-  return held || preparation ? { heldId: held?.id, familiarity: belief, preparation } : undefined
+  return held || preparation ? { heldId: held?.id, familiarity: belief, preparation,
+    ...(human.illuminatedAtAge !== undefined && { quality: held ? implementQuality(held.parts) : 0 }) } : undefined
 }
 
 /** The actor has chosen to pursue prey. Practice and usable material influence the same hunting roll. */

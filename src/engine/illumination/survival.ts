@@ -3,7 +3,7 @@ import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { humanMetabolicRates } from '../humanMetabolism'
 import { SECONDS_PER_DAY } from '../worldUnits'
-import { explorationRoute, routeTo, type KnownRoute } from './routes'
+import { arrivalRisk, explorationRoute, routeTo, type KnownRoute } from './routes'
 
 type Need = 'food' | 'water'
 type Destination = Position & { id?: string }
@@ -16,6 +16,8 @@ export interface SurvivalIntent {
   searching?: true
   lastLevel?: number
   rejected?: CheckedSite[]
+  preparation?: Position & { steps: number; quality: number; startedAt: number }
+  hunt?: { id: string; distance: number; progressAt: number; retryAt?: number }
 }
 
 export interface SurvivalChoice {
@@ -29,6 +31,7 @@ interface Opportunity {
   decision: AgentDecision
   seconds: number
   cost: number
+  riskCost: number
   reason: string
   ready: boolean
 }
@@ -74,24 +77,47 @@ function checkedSites(view: AgentPerception, previous?: Readonly<SurvivalIntent>
   return sites.slice(-6)
 }
 
-function opportunities(view: AgentPerception, need: Need, checked: readonly CheckedSite[], previous?: Readonly<SurvivalIntent>): Opportunity | undefined {
-  let best: Opportunity | undefined
-  function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string) {
+/** Measure the remaining known route, so the first steps of a useful detour still count as progress. */
+function updateHunt(view: AgentPerception, previous?: Readonly<SurvivalIntent>): SurvivalIntent['hunt'] {
+  const prior = previous?.hunt
+  if (!prior) return
+  const quarry = view.nearby.find(subject => subject.kind === 'prey' && subject.id === prior.id)
+  if (prior.retryAt !== undefined) {
+    if (view.time < prior.retryAt && !(quarry?.inReach && prior.distance > WILDLIFE.contactRange)) return { ...prior }
+    return
+  }
+  if (!quarry || previous?.destination?.id !== prior.id) return
+  const remaining = quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry)
+  if (remaining < prior.distance - 0.08) return { id: quarry.id, distance: remaining, progressAt: view.time }
+  if (view.time - prior.progressAt >= 6 * DECISION_SECONDS) return { ...prior, retryAt: view.time + 12 * DECISION_SECONDS }
+  return { ...prior }
+}
+
+function opportunities(view: AgentPerception, need: Need, checked: readonly CheckedSite[], huntState: SurvivalIntent['hunt'],
+  previous?: Readonly<SurvivalIntent>): Opportunity | undefined {
+  let best: Opportunity | undefined, fastest: Opportunity | undefined
+  const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
+  function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
+    riskCost = arrivalRisk(view, view) * DECISION_SECONDS) {
     // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
     const committed = previous?.need === need && stillSame(previous.destination, target)
-    const cost = seconds + extra - (committed ? DECISION_SECONDS : 0)
-    if (!best || cost < best.cost) best = { target, decision, seconds, cost, reason, ready: decision.type !== 'move' }
+    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
+    const option = { target, decision, seconds, cost, riskCost, reason, ready: decision.type !== 'move' }
+    if (!fastest || seconds < fastest.seconds) fastest = option
+    if (!best || cost < best.cost) best = option
   }
   function approach(target: Destination, reach: number, extra: number, reason: string) {
     let path = routeTo(view, target, reach)
     if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
     if (!path || path.distance <= 0.001) return
-    offer(target, walk(path), path.seconds + DECISION_SECONDS, extra, reason)
+    const uncertainty = path.complete ? 0 : safetyReserve / 2
+    const riskCost = (path.dangerSeconds ?? 0) + riskHorizon * arrivalRisk(view, path.destination)
+    offer(target, walk(path), path.seconds + DECISION_SECONDS, extra + uncertainty, reason, riskCost)
   }
   for (const subject of view.nearby) {
     const hunt = subject.kind === 'prey'
     if (need === 'water' ? subject.kind !== 'fresh_water' : subject.kind !== 'berry_safe' && !hunt) continue
-    if (hunt && view.energy < WILDLIFE.huntAttemptEnergy) continue
+    if (hunt && (view.energy < WILDLIFE.huntAttemptEnergy || (huntState?.id === subject.id && huntState.retryAt !== undefined))) continue
     const target = { x: subject.x, y: subject.y, id: subject.id }
     // A mobile prey can escape a hunt. Stationary food needs less time and energy at equal distance.
     const huntCost = hunt ? 4 * DECISION_SECONDS : 0
@@ -120,9 +146,12 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     if (view.nearby.some(s => (need === 'water' ? s.kind === 'fresh_water' : s.kind === 'berry_safe' || s.kind === 'prey') && distance(s, point) < 1)) return
     approach(point, 1, (2 - evidence) * 3, 'Je retourne vérifier ' + placeName[need] + ' que je connais.')
   }
-  if (previous?.need === need && !previous.searching && previous.destination) recall(previous.destination, 1)
+  if (previous?.need === need && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) recall(previous.destination, 1)
   for (const place of view.spatialMemory) {
     if (place.kind === need && place.strength > 0) recall({ x: place.x, y: place.y }, place.strength)
+  }
+  if (best && fastest && best !== fastest && fastest.riskCost > best.riskCost + DECISION_SECONDS && best.seconds > fastest.seconds) {
+    best.reason += ' Le trajet le plus court m’exposerait davantage au loup.'
   }
   return best
 }
@@ -172,26 +201,55 @@ export function chooseSurvival(view: AgentPerception, previous?: Readonly<Surviv
   if (!view.illuminated || !view.navigation) return
   if (view.hunger < RESOURCES.safeHungerRelief * 0.45 && (view.thirst ?? HYDRATION.initialThirst) < HYDRATION.freshRelief * 0.45) return
   const checked = checkedSites(view, previous)
-  const water = opportunities(view, 'water', checked, previous)
-  const food = opportunities(view, 'food', checked, previous)
-  const chosen = morePressing(assess(view, 'water', water, food, excursionSeconds, previous),
-    assess(view, 'food', food, water, excursionSeconds, previous))
+  const hunt = updateHunt(view, previous)
+  const water = opportunities(view, 'water', checked, hunt, previous)
+  const food = opportunities(view, 'food', checked, hunt, previous)
+  const hydration = assess(view, 'water', water, food, excursionSeconds, previous)
+  const nutrition = assess(view, 'food', food, water, excursionSeconds, previous)
+  const chosen = morePressing(hydration, nutrition)
   if (!chosen.due) return
   const intent: SurvivalIntent = {
     need: chosen.need, since: previous?.need === chosen.need ? previous.since : view.time, lastLevel: chosen.level,
     ...(checked.length && { rejected: checked }),
+    ...(hunt?.retryAt !== undefined && { hunt }),
   }
+  const changedHunt = chosen.need === 'food' && hunt?.retryAt !== undefined ? 'La chasse n’aboutit pas. ' : ''
   if (chosen.option) {
     const { target, decision, reason } = chosen.option
     // Detach coordinates even for a portion in hand. No perception or map is persisted.
     intent.destination = { x: target.x, y: target.y, ...(target.id && { id: target.id }) }
-    return { intent, decision, reason }
+    const quarry = view.nearby.find(subject => subject.kind === 'prey' && subject.id === target.id)
+    if (quarry) {
+      intent.hunt = hunt?.id === quarry.id && hunt.retryAt === undefined ? hunt : {
+        id: quarry.id, distance: quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry), progressAt: view.time,
+      }
+    }
+    return { intent, decision, reason: changedHunt + reason }
+  }
+  intent.searching = true
+  if (chosen.need === 'food') {
+    // When no food has been located, a usable local implement can make the next hunt possible.
+    // Count unsuccessful gestures even if the resolver cannot take a stale piece. Only a
+    // real quality gain renews the short budget at this spot, within a total time limit.
+    const action = view.implement?.preparation
+    const old = previous?.preparation
+    const sameSite = old && distance(view, old) <= RESOURCES.eatRadius
+    const quality = view.implement?.quality ?? 0
+    const steps = sameSite && quality <= old.quality + 0.001 ? old.steps : 0
+    const startedAt = sameSite ? old.startedAt : view.time
+    if (sameSite) intent.preparation = { ...old }
+    if (action && view.energy >= WILDLIFE.huntAttemptEnergy + 2 && !hydration.due &&
+        steps < 3 && view.time - startedAt < safetyReserve &&
+        chosen.remaining + view.health / PHYSIOLOGY.starvationDamagePerSecond > safetyReserve) {
+      intent.preparation = { x: view.x, y: view.y, steps: steps + 1, quality, startedAt }
+      return { intent, decision: { type: 'manipulate', action },
+        reason: 'Je n’ai repéré aucun repas. Je peux améliorer ici un outil pour ma prochaine chasse.' }
+    }
   }
   const route = explorationRoute(view, previous?.need === chosen.need && previous.searching ? previous.destination : undefined)
-  intent.searching = true
   if (route && route.distance > 0.001) {
     intent.destination = { ...route.destination }
-    return { intent, decision: walk(route), reason: 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
+    return { intent, decision: walk(route), reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
   }
   return { intent, decision: view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle' }, reason: 'Je cherche ' + needName[chosen.need] + '. Depuis ici, je ne vois aucun passage sûr.' }
 }

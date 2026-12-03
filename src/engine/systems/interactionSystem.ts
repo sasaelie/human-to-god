@@ -127,7 +127,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
       for (const entity of group) visit(entity, order++)
     }
   }
-  for (const site of nearbyDrinkSites(world, human, SIGHT_RADIUS)) {
+  for (const site of nearbyDrinkSites(world, human, SIGHT_RADIUS, undefined, human.illuminatedAtAge !== undefined)) {
     const distance = Math.hypot(site.x - human.x, site.y - human.y)
     if (distance > SIGHT_RADIUS) continue
     observations.push({
@@ -349,7 +349,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, purpose
   if (typeof targetId !== 'string') return
   if (targetId.startsWith('water:')) {
     const radius = purpose === 'contact' ? HYDRATION.drinkRadius : SIGHT_RADIUS
-    return nearbyDrinkSites(world, human, radius).find(site => drinkSiteId(site) === targetId && !(purpose && site.directPathBlocked))
+    return nearbyDrinkSites(world, human, radius, undefined, human.illuminatedAtAge !== undefined).find(site => drinkSiteId(site) === targetId && !(purpose && site.directPathBlocked))
   }
   const target = world.resources.find(entity => entity.id === targetId) ??
     world.animals.find(entity => entity.id === targetId) ?? world.humans.find(entity => entity.id === targetId)

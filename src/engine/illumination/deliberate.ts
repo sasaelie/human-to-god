@@ -4,7 +4,7 @@ import { describeThought } from '../brain/describeThought'
 import { chooseProtection } from './protection'
 import { chooseProject } from './projects'
 import { chooseSurvival } from './survival'
-import { dangerousPredators, escapeRoute, routeTo } from './routes'
+import { dangerousPredators, escapeRoute, explorationRoute, routeTo } from './routes'
 import type { Intention, ReportIntention } from './mind'
 
 /** Select one executable action. The engine alone settles that action against the world. */
@@ -18,6 +18,12 @@ export function deliberate(view: AgentPerception, report?: ReportIntention): Age
   if (view.onBurningGround && view.anticipatedRelief) {
     const decision: AgentDecision = { type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction }
     return select(decision, { interrupted: true, thought: 'Le sol brûle sous mes pieds. Je quitte les flammes.' })
+  }
+  if (view.onBurningGround) {
+    const exit = explorationRoute(view)
+    if (exit && exit.distance > 0) return select({ type: 'move', reason: 'anticipateExposure',
+      direction: exit.direction, waypoint: exit.waypoint }, { interrupted: true, thought: 'Le sol brûle. Je tente le passage que je distingue.' })
+    return select({ type: 'idle' }, { interrupted: true, thought: 'Je suis dans les flammes et je cherche une issue praticable.' })
   }
   if (air && air.pressure >= 0.55) {
     const decision: AgentDecision = { type: 'move', reason: 'seekClearAir', direction: air.direction }

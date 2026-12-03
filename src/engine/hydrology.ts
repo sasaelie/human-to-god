@@ -1,4 +1,5 @@
 import { worldCaves } from './caves'
+import { HYDRATION } from './constants'
 import { cellAt, isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
@@ -236,8 +237,45 @@ function waveBins(world: World, front: number[], cols: number): Map<number, numb
   return bins
 }
 
-/** Prefer a visible drinking site on the near bank. If only a far site is visible, report its blocked approach. */
-export function nearbyDrinkSites(world: World, position: Position, radius: number, canApproach: (tile: Tile) => boolean = walkable): DrinkSite[] {
+interface RankedSite { site: DrinkSite; squared: number }
+
+const bankSize = 4
+const distantBankLimit = 12
+
+// A lake's interior is visible, but has no shore from which to drink.
+function besideLand(world: World, col: number, row: number): boolean {
+  const cell = row * world.width + col
+  return (col > 0 && walkable(world.tiles[cell - 1])) ||
+    (col + 1 < world.width && walkable(world.tiles[cell + 1])) ||
+    (row > 0 && walkable(world.tiles[cell - world.width])) ||
+    (row + 1 < world.height && walkable(world.tiles[cell + world.width]))
+}
+
+/** Cover different directions before filling the remaining places with the nearest bank alternatives. */
+function distantBanks(candidates: Map<number, RankedSite>, position: Position): DrinkSite[] {
+  const ranked = [...candidates.values()].sort((a, b) => a.squared - b.squared ||
+    a.site.y - b.site.y || a.site.x - b.site.x)
+  if (ranked.length <= distantBankLimit) return ranked.map(entry => entry.site)
+  const directions = new Set<number>()
+  const picked = new Set<RankedSite>()
+  for (const entry of ranked) {
+    const angle = Math.atan2(entry.site.y - position.y, entry.site.x - position.x)
+    const sector = (Math.round(angle / (Math.PI / 4)) + 8) % 8
+    if (directions.has(sector)) continue
+    directions.add(sector)
+    picked.add(entry)
+  }
+  for (const entry of ranked) {
+    if (picked.size >= distantBankLimit) break
+    picked.add(entry)
+  }
+  return ranked.filter(entry => picked.has(entry)).map(entry => entry.site)
+}
+
+/** The usual perception reports the nearest accessible water of each kind. An illuminated observer
+ * also compares distinct visible banks. All nearby contacts remain addressable by their cell ID. */
+export function nearbyDrinkSites(world: World, position: Position, radius: number,
+  canApproach: (tile: Tile) => boolean = walkable, allFresh = false): DrinkSite[] {
   if (!Number.isFinite(radius) || radius < 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
       position.x < 0 || position.x >= world.width || position.y < 0 || position.y >= world.height) return []
   const index = indexFor(world)
@@ -245,24 +283,46 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
   const maxX = Math.min(index.cols - 1, Math.floor((position.x + radius) / span))
   const minY = Math.max(0, Math.floor((position.y - radius) / span))
   const maxY = Math.min(index.rows - 1, Math.floor((position.y + radius) / span))
-  const sites: Partial<Record<WaterKind, { site: DrinkSite; squared: number }>> = {}
+  const sites: Partial<Record<WaterKind, RankedSite>> = {}
+  const banks = allFresh ? new Map<number, RankedSite>() : undefined
+  const contacts: DrinkSite[] = []
+  const bankColumns = Math.ceil(world.width / bankSize)
+  const drinkRangeSquared = HYDRATION.drinkRadius ** 2
   const limit = radius * radius
   const consider = (site: DrinkSite) => {
     const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy
+    if (squared > limit) return
+    const alternatives = site.kind === 'fresh_water' ? banks : undefined
     const prior = sites[site.kind]
-    if (squared > limit || (prior && !prior.site.directPathBlocked && squared > prior.squared)) return
+    if (!alternatives && prior && !prior.site.directPathBlocked && squared > prior.squared) return
+    const col = Math.floor(site.x), row = Math.floor(site.y)
+    const cell = row * world.width + col
+    const tile = world.tiles[cell]
+    if (alternatives && tile.freshwater === 'lake' && !besideLand(world, col, row)) return
+    // Springs are separate landmarks. Adjacent water tiles describe a stretch of bank.
+    let key = 0
+    if (alternatives && squared > drinkRangeSquared) {
+      const area = tile.freshwater === 'spring' ? -cell - 1 : Math.floor(row / bankSize) * bankColumns + Math.floor(col / bankSize)
+      key = 2 * area
+      if ((alternatives.get(key)?.squared ?? Infinity) < squared && (alternatives.get(key + 1)?.squared ?? Infinity) < squared) return
+    }
     if (!canSeeAcrossRelief(world, position, site)) return
     let destination: Position = site
-    const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
     if (!walkable(tile)) {
       // Drink from the near edge of a lake or deep sea tile without trying to stand in it.
       const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
       destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
     }
-    if (traversableFraction(world, position, destination, canApproach) === 1) {
-      sites[site.kind] = { site, squared }
-    } else if (!prior || (prior.site.directPathBlocked && squared <= prior.squared)) {
-      sites[site.kind] = { site: { ...site, directPathBlocked: true }, squared }
+    const direct = traversableFraction(world, position, destination, canApproach) === 1
+    const visible: DrinkSite = direct ? site : { ...site, directPathBlocked: true }
+    if (alternatives) {
+      if (squared <= drinkRangeSquared) contacts.push({ ...visible })
+      else {
+        const bankKey = direct ? key : key + 1
+        if (squared < (alternatives.get(bankKey)?.squared ?? Infinity)) alternatives.set(bankKey, { site: { ...visible }, squared })
+      }
+    } else if (direct || !prior || (prior.site.directPathBlocked && squared <= prior.squared)) {
+      sites[site.kind] = { site: visible, squared }
     }
   }
   for (let by = minY; by <= maxY; by++) {
@@ -292,7 +352,8 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
       if (cell !== candidates[i - 1]) consider({ kind: 'salt_water', x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 })
     }
   }
-  const result: DrinkSite[] = []
+  const result: DrinkSite[] = contacts
+  if (banks) result.push(...distantBanks(banks, position))
   if (sites.fresh_water) result.push({ ...sites.fresh_water.site })
   if (sites.salt_water) result.push({ ...sites.salt_water.site })
   return result

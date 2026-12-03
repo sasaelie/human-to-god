@@ -137,9 +137,11 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
   const at = (n: unknown) => between(n, 0, elapsed + 1e-8)
   const note = (s: unknown) => text(s) && s.length <= 240
   if (!record(value) || !optional(value.project, p => validShelterProject(p, width, height)) ||
-      !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
+      !optional(value.suspended, s => s === true) || !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
       !optional(value.landmarks, l => list(l, p => record(p) && inside(p) && need(p.kind) && at(p.at), 12))) return false
   return optional(value.survival, s => record(s) && need(s.need) && at(s.since) && optional(s.lastLevel, gauge) &&
+    optional(s.preparation, p => record(p) && inside(p) && between(p.steps, 0, 3) && Number.isInteger(p.steps) &&
+      between(p.quality, 0, 1) && at(p.startedAt)) && optional(s.hunt, h => record(h) && text(h.id) && nonNegative(h.distance) && at(h.progressAt) && optional(h.retryAt, nonNegative)) &&
     optional(s.searching, v => v === true) && optional(s.destination, p => record(p) && inside(p) && optional(p.id, text)) &&
     optional(s.rejected, l => list(l, p => record(p) && inside(p) && need(p.need) && at(p.at), 6)))
 }

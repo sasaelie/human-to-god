@@ -34,6 +34,7 @@ export function validShelterProject(value: unknown, width: number, height: numbe
   const s = p.site
   return !!s && Number.isFinite(s.x) && s.x >= 0 && s.x < width && Number.isFinite(s.y) && s.y >= 0 && s.y < height &&
     (p.kind === 'cave' || p.kind === 'roof') && (p.phase === 'build' || p.phase === 'verify' || p.phase === 'ready') &&
+    (p.kind === 'cave' ? p.phase !== 'build' && p.roofId === undefined && p.measuredCover === undefined : p.phase === 'build' || p.roofId !== undefined) &&
     (p.roofId === undefined || (typeof p.roofId === 'string' && p.roofId.length > 0 && p.roofId.length <= 160)) &&
     (p.measuredCover === undefined || (Number.isFinite(p.measuredCover) && p.measuredCover >= 0 && p.measuredCover <= 1))
 }
@@ -52,7 +53,7 @@ export interface ProjectPerception {
   pieces: Piece[]
   capacity: number
   wetWeather: boolean
-  currentCave: boolean
+  currentCave?: Position
   siteLost: boolean
   roofPresent?: boolean
   measuredCover?: number
@@ -73,9 +74,10 @@ export function observeProject(world: World, human: Human, view: AgentPerception
   const siteSeen = !!prior && visible(prior.site)
   const siteLost = !!prior && siteSeen && (!drySite(world, prior.site) ||
     (prior.kind === 'cave' && (!caveAt(world, prior.site.x, prior.site.y) || !canEnterCave(world, human, prior.site))))
+  const inside = shelteredCave(world, human)
   const result: ProjectPerception = {
     previous: prior && { ...prior, site: point(prior.site) }, pieces: [], shelterSites: [], caves: [],
-    currentCave: !!shelteredCave(world, human), capacity: liftingCapacity(human), wetWeather, siteLost,
+    currentCave: inside && point(inside), capacity: liftingCapacity(human), wetWeather, siteLost,
   }
 
   const options = view.materialOptions ?? []
@@ -278,13 +280,13 @@ export function chooseProject(view: AgentPerception): ProjectChoice | undefined 
   }
   if (!project && wantsCover) {
     for (const cave of seen.caves) {
-      if (!seen.currentCave && !routeTo(view, cave, 0.55)?.complete) continue
+      if ((!seen.currentCave || range(seen.currentCave, cave) > roofReach) && !routeTo(view, cave, 0.55)?.complete) continue
       project = { kind: 'cave', site: cave, phase: 'verify' }
       break
     }
   }
   if (project?.kind === 'cave') {
-    if (!seen.currentCave) return walk(view, project, project.site, 0.55, 'Je rejoins la grotte repérée pour me protéger des intempéries.')
+    if (!seen.currentCave || range(seen.currentCave, project.site) > roofReach) return walk(view, project, project.site, 0.55, 'Je rejoins la grotte repérée pour me protéger des intempéries.')
     if (project.phase !== 'ready') return { project: { ...project, phase: 'ready' }, decision: { type: 'idle' },
       thought: 'Je suis entré dans la grotte. Je peux m’y abriter et y revenir.' }
     if (wantsCover && ((view.neuralContext?.wetness ?? 0) > 15 || (view.thermalLoad ?? 0) < -20))

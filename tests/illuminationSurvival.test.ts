@@ -61,3 +61,29 @@ test('un souvenir vérifié vide ne devient jamais un repas et une baie mûre re
   const ripe = chooseSurvival(perceive(world, human), empty.intent)
   assert.deepEqual(ripe?.decision, { type: 'interact', targetId: 'resource-751' })
 })
+
+test('un même voyage demande davantage d’eau sous la chaleur ressentie', () => {
+  const { world, human } = viewpoint()
+  human.thirst = 32
+  const mild = perceive(world, human)
+  assert.equal(chooseSurvival(mild), undefined)
+  const hot = chooseSurvival({ ...mild, thermalLoad: 60 })
+  assert.ok(hot && hot.intent.need === 'water' && hot.intent.searching)
+})
+
+test('une proie qui conserve son avance cesse de monopoliser le temps du chasseur', () => {
+  const { world, human } = viewpoint()
+  human.hunger = 94
+  const sight = perceive(world, human)
+  const quarry = { id: 'moving-rabbit', kind: 'prey' as const, x: human.x + 5, y: human.y, inReach: false }
+  const view = { ...sight, nearby: [quarry] }
+  const starting = chooseSurvival(view)
+  assert.ok(starting && starting.intent.hunt && starting.decision.type === 'move')
+  const later = { ...view, time: view.time + 8 }
+  const diverted = chooseSurvival(later, starting.intent)
+  assert.ok(diverted?.intent.hunt?.retryAt && diverted.intent.searching)
+  assert.match(diverted.reason, /chasse n’aboutit pas/)
+  const availableBerry = { id: 'ripe-fruit', kind: 'berry_safe' as const, x: human.x, y: human.y, inReach: true }
+  assert.deepEqual(chooseSurvival({ ...later, nearby: [quarry, availableBerry] }, diverted.intent)?.decision,
+    { type: 'interact', targetId: 'ripe-fruit' })
+})

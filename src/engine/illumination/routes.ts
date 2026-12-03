@@ -27,6 +27,8 @@ export interface KnownRoute {
   /** Length/time to the goal, including estimated onward travel for a distant remembered place. */
   distance: number
   seconds: number
+  /** Additional travel-time cost of observed danger along this route, independent of actual elapsed time. */
+  dangerSeconds?: number
   destination: Position
   complete: boolean
 }
@@ -127,6 +129,29 @@ function routeHazards(view: AgentPerception): readonly PerceivedEntity[] {
   return visible
 }
 
+/** Only observed water along the line counts as a barrier. Unexplored terrain gives no protection. */
+function waterBetween(nav: IlluminationNavigation, from: Readonly<Position>, to: Readonly<Position>): boolean {
+  const dx = to.x - from.x, dy = to.y - from.y
+  const samples = Math.ceil(3 * Math.max(Math.abs(dx), Math.abs(dy)))
+  for (let i = 1; i < samples; i++) {
+    const t = i / samples
+    if (nav.cells[indexOf(nav, { x: from.x + t * dx, y: from.y + t * dy })] === water) return true
+  }
+  return false
+}
+
+export function arrivalRisk(view: AgentPerception, position: Readonly<Position>): number {
+  let worst = 0
+  for (const actor of routeHazards(view)) {
+    const pressure = threatPressure(view, actor, position)
+    if (pressure <= worst) continue
+    const separated = view.navigation && waterBetween(view.navigation, actor, position)
+    // A visible barrier buys time, but the animal might reach a bank or find a way around.
+    worst = Math.max(worst, separated ? 0.30 * pressure : pressure)
+  }
+  return Math.min(1, worst)
+}
+
 export function dangerousPredators(view: AgentPerception): PerceivedEntity[] {
   return routeHazards(view).filter(actor => threatPressure(view, actor) > 0.10)
 }
@@ -195,8 +220,7 @@ function routes(view: AgentPerception): Tree | undefined {
       const to = centerOf(nav,next)
       if (index === origin && !clearSegment(nav, from, to)) continue
       if (risk[next] < 0) {
-        let pressure = 0
-        for (const actor of hazards) pressure = Math.max(pressure, threatPressure(view, actor, to))
+        const pressure = hazards.length ? arrivalRisk(view,to) : 0
         risk[next] = 8 * pressure * pressure
       }
       const step = distance(from,to)
@@ -229,9 +253,13 @@ function itinerary(view: AgentPerception, tree: Tree, node: number, end: Positio
     // On a safe straight stretch, one action can cover several tiles without crossing a planned turn.
     if (!tree.hazards.length && clearSegment(nav, view, end)) waypoint = end
   }
-  const length = tree.walked[node] + distance(pivot,end) + onward
+  const last = distance(pivot,end)
+  const length = tree.walked[node] + last + onward
+  const exposure = tree.costs[node] - tree.walked[node] + last * 8 * arrivalRisk(view,end) ** 2
+  const seconds = travelSeconds(view, nav, length)
+  const dangerSeconds = exposure > 0 && Number.isFinite(seconds) ? travelSeconds(view, nav, length + exposure) - seconds : 0
   return { direction: { x: waypoint.x - view.x, y: waypoint.y - view.y }, waypoint: { ...waypoint },
-    destination: { ...end }, distance: length, seconds: travelSeconds(view, nav, length), complete: onward === 0 }
+    destination: { ...end }, distance: length, seconds, dangerSeconds, complete: onward === 0 }
 }
 
 function contactPoint(nav: IlluminationNavigation, from: Position, target: Position, reach: number): Position | undefined {
@@ -267,6 +295,7 @@ export function routeTo(view: AgentPerception, target: Readonly<Position>, reach
   const tree = routes(view)
   if (!tree) return
   const { origin } = tree
+  const hazardsHere = tree.hazards.length > 0
   let best = Infinity, chosen = -1, end: Position | undefined, onward = 0
   for (const node of tree.reached) {
     const pos = node === origin ? { x: view.x, y: view.y } : centerOf(nav,node)
@@ -282,7 +311,8 @@ export function routeTo(view: AgentPerception, target: Readonly<Position>, reach
     if (remaining > 1.5) continue
     const finish = contactPoint(nav, pos, target, reach)
     if (!finish) continue
-    const estimate = tree.costs[node] + distance(pos,finish)
+    const risk = hazardsHere ? arrivalRisk(view,finish) : 0
+    const estimate = tree.costs[node] + distance(pos,finish) * (1 + 8 * risk * risk)
     if (estimate < best) { best = estimate; chosen = node; end = finish; onward = 0 }
   }
   if (end) return itinerary(view,tree,chosen,end,onward)

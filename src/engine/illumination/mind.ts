@@ -14,6 +14,7 @@ export interface IlluminationMind {
   landmarks?: Landmark[]
   thought?: string
   history?: string[]
+  suspended?: true
 }
 
 export interface Intention {
@@ -31,14 +32,15 @@ function updateLandmarks(view: AgentPerception): Landmark[] {
   for (const entity of view.nearby) {
     if (entity.kind !== 'fresh_water' && entity.kind !== 'berry_safe') continue
     const kind = entity.kind === 'fresh_water' ? 'water' : 'food'
-    if (seen.filter(s => s.kind === kind).length >= 3 || seen.some(s => s.kind === kind && Math.hypot(s.x-entity.x,s.y-entity.y) < 3)) continue
+    const sameKind = seen.filter(s => s.kind === kind)
+    if (sameKind.length >= 3 || sameKind.some(s => Math.hypot(s.x - entity.x, s.y - entity.y) < 3)) continue
     seen.push({ kind, at: view.time, x: entity.x, y: entity.y })
   }
-  const older = (view.illuminationMind?.landmarks ?? []).filter(site => Math.hypot(site.x-view.x, site.y-view.y) > 1.5 &&
-    !seen.some(s => s.kind === site.kind && Math.hypot(site.x-s.x,site.y-s.y) < 3))
+  const older = (view.illuminationMind?.landmarks ?? []).filter(site => Math.hypot(site.x - view.x, site.y - view.y) > 1.5 &&
+    !seen.some(s => s.kind === site.kind && Math.hypot(site.x - s.x, site.y - s.y) < 3))
   // Keep the most recent observations of each resource, including when a shore contains many drinking sites.
   const entries = [...seen, ...older]
-  return [...entries.filter(s => s.kind === 'water').slice(0,6), ...entries.filter(s => s.kind === 'food').slice(0,6)]
+  return [...entries.filter(s => s.kind === 'water').slice(0, 6), ...entries.filter(s => s.kind === 'food').slice(0, 6)]
 }
 
 export function recordIntention(human: Human, view: AgentPerception, decision: AgentDecision, intention: Intention | undefined, explanation: string): void {
@@ -46,7 +48,18 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   const mind = human.illuminationMind ??= {}
   let thought = intention?.thought ?? explanation
   const acted = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping'
+  if (acted && mind.suspended && !intention?.interrupted) {
+    if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
+    else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
+  }
+  if (intention?.interrupted && (mind.survival || mind.project)) mind.suspended = true
+  else if (!intention?.interrupted) delete mind.suspended
   if (!acted && intention) thought = 'Je dois réévaluer mon action. ' + thought
+  if (decision.type === 'interact' && view.thirst !== undefined && human.thirst !== undefined && human.thirst < view.thirst) {
+    thought = 'J’ai bu de l’eau douce. Ma soif a diminué.'
+  } else if (intention?.survival?.need === 'food' && human.hunger < view.hunger) {
+    thought = 'J’ai mangé. Ma faim a diminué.'
+  }
   if (intention?.survival) mind.survival = intention.survival
   else if (!intention?.interrupted) delete mind.survival
   if (intention?.project && acted) mind.project = intention.project
