@@ -1,10 +1,13 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { humanMetabolicRates } from '../humanMetabolism'
 import { chooseCanoe } from './canoes'
 import { chooseHut } from './huts'
 import { chooseCraft } from './implements'
 import type { Intention, Pursuit } from './mind'
 import { chooseProject } from './projects'
 import { explorationRoute } from './routes'
+import { travelTimeToProvision } from './knownProvisions'
 import { chooseSocialLife } from './socialLife'
 import { continueStoneSearch } from './woodSearch'
 
@@ -14,18 +17,24 @@ interface Work extends Intention {
   excursionSeconds?: number
 }
 
-function survey(view: AgentPerception): Work | undefined {
-  const knows = (kind: 'food' | 'water') =>
-    view.illuminationMind?.landmarks?.some(site => site.kind === kind) ||
-    view.spatialMemory.some(site => site.kind === kind && site.strength > 0.1) ||
-    view.nearby.some(site => kind === 'water' ? site.kind === 'fresh_water' : site.kind === 'berry_safe' || site.kind === 'prey')
-  const water = knows('water'), food = knows('food')
-  if (water && food) return
+function survey(view: AgentPerception, freeToExplore: boolean): Work | undefined {
+  const water = travelTimeToProvision(view, 'water'), food = travelTimeToProvision(view, 'food')
+  const supplied = water !== undefined && food !== undefined
+  if (supplied && (!freeToExplore || view.health < 65 || view.energy < 55 || view.isSleeping)) return
   const route = explorationRoute(view, view.illuminationMind?.survey)
   if (!route || route.distance < 0.05) return
-  const sought = water ? 'de la nourriture' : food ? 'une source d’eau douce' : 'de l’eau douce et de la nourriture'
+  if (supplied) {
+    const roundTrip = 2 * route.seconds
+    const load = (view.thermalLoad ?? 0) / 100
+    const rates = humanMetabolicRates('acting', Math.max(0, load), Math.max(0, -load))
+    if ((view.thirst ?? HYDRATION.initialThirst) + (roundTrip + water) * rates.thirstRate >= 80 ||
+        view.hunger + (roundTrip + food) * rates.hungerRate >= 80 ||
+        view.energy - roundTrip * PHYSIOLOGY.actionEnergyPerSecond < PHYSIOLOGY.fatigueThreshold) return
+  }
+  const sought = water !== undefined ? 'de la nourriture' : food !== undefined ? 'une source d’eau douce' : 'de l’eau douce et de la nourriture'
   return { decision: { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint },
-    thought: 'Je vais repérer ' + sought + ' pendant que j’ai des forces pour le trajet.',
+    thought: supplied ? 'Je sais où boire et manger. J’ai des forces pour découvrir ce qui se trouve plus loin et revenir.' :
+      'Je vais repérer ' + sought + ' pendant que j’ai des forces pour le trajet.',
     pursuit: 'survey', survey: route.destination, excursionSeconds: route.seconds }
 }
 
@@ -52,7 +61,7 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
   if (boat) candidates.push({ ...boat, pursuit: 'canoe' })
   const shelter = chooseProject(view)
   if (shelter && !hut) candidates.push({ ...shelter, pursuit: 'shelter' })
-  const reconnaissance = survey(view)
+  const reconnaissance = social?.purpose === 'exploration' ? undefined : survey(view, candidates.length === 0)
   if (reconnaissance) candidates.push(reconnaissance)
   const previous = view.illuminationMind?.occupation
   // A local conversation, a tool or a site already in reach is a more immediate opportunity than wandering.

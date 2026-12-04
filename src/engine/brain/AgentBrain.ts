@@ -55,7 +55,9 @@ export interface AgentPerception extends Readonly<Position> {
   readonly illuminationProject?: ProjectPerception
   readonly travelSpeed?: number
   readonly availableStrength?: number
-  readonly anticipatedRelief?: { direction: Readonly<Position>; score: number }
+  readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number }
+  readonly recoveringInPlace?: boolean
+  readonly restSites?: readonly import('../exposure').RestSite[]
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]

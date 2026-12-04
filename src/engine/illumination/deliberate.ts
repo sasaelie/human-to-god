@@ -1,5 +1,6 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { THERMAL_STRAIN_DAMAGE } from '../exposure'
+import { MAX_THERMAL_DAMAGE_PER_SECOND, THERMAL_STRAIN_DAMAGE } from '../exposure'
+import { DECISION_SECONDS, PHYSIOLOGY } from '../constants'
 import { CALL_RANGE } from '../brain/collectiveChoice'
 import { describeThought } from '../brain/describeThought'
 import { chooseProtection } from './protection'
@@ -8,7 +9,7 @@ import { chooseCampCooking } from './campCooking'
 import { chooseCanoe, chooseResourcePassage } from './canoes'
 import { choosePredatorHunt } from './implements'
 import { chooseSurvival } from './survival'
-import { dangerousPredators, escapeRoute, explorationRoute, routeTo } from './routes'
+import { dangerousPredators, escapeRoute, routeOffFire, routeTo } from './routes'
 import type { Intention, ReportIntention } from './mind'
 
 /** Select one executable action. The engine alone settles that action against the world. */
@@ -26,11 +27,12 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   }
   const air = view.senses?.air
   if (view.onBurningGround && view.anticipatedRelief) {
-    const decision: AgentDecision = { type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction }
+    const decision: AgentDecision = { type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction,
+      waypoint: view.anticipatedRelief.waypoint }
     return select(decision, { interrupted: true, thought: 'Le sol brûle sous mes pieds. Je quitte les flammes.' })
   }
   if (view.onBurningGround) {
-    const exit = explorationRoute(view)
+    const exit = routeOffFire(view)
     if (exit && exit.distance > 0) return select({ type: 'move', reason: 'anticipateExposure',
       direction: exit.direction, waypoint: exit.waypoint }, { interrupted: true, thought: 'Le sol brûle. Je tente le passage que je distingue.' })
     return select({ type: 'idle' }, { interrupted: true, thought: 'Je suis dans les flammes et je cherche une issue praticable.' })
@@ -50,13 +52,42 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   const provisions = memories?.length ? { ...view, spatialMemory: [...view.spatialMemory,
     ...memories.map(s => ({ x: s.x, y: s.y, kind: s.kind, timestamp: s.at, strength: 0.75 }))] } : view
   const survival = chooseSurvival(provisions, view.illuminationMind?.survival, project?.excursionSeconds)
-  // A marginally warmer step must not reverse a time-critical route to water or food on every decision.
   const strain = Math.abs(view.thermalLoad ?? 0)
-  if ((!survival || (!survival.urgent && survival.decision.type === 'move')) && strain >= THERMAL_STRAIN_DAMAGE && view.anticipatedRelief) {
-    const thought = (view.thermalLoad ?? 0) < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
-      'La chaleur me fait du mal. Je gagne un endroit moins exposé.'
-    return select({ type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction },
-      { thought, interrupted: true, survival: survival?.intent })
+  // An approaching body still has to eat or drink. Compare the remaining known leg with its health reserve
+  // before letting a one-cell comfort difference repeatedly undo progress to the same supply.
+  const destination = survival?.decision.type === 'move' && !survival.intent.searching ? survival.intent.destination : undefined
+  const committed = destination?.id && view.illuminationMind?.survival?.destination?.id === destination.id &&
+    !view.illuminationMind.suspended
+  const fixedSupply = committed && (view.nearby.some(e => e.id === destination.id && (e.kind === 'berry_safe' || e.kind === 'fresh_water')) ||
+    view.campCooking?.supplies.some(s => s.id === destination.id))
+  const canFinish = fixedSupply && (survival?.arrivalSeconds ?? Infinity) * MAX_THERMAL_DAMAGE_PER_SECOND < view.health
+  if ((!survival || (!survival.urgent && !canFinish && survival.decision.type === 'move')) && strain >= THERMAL_STRAIN_DAMAGE) {
+    if (view.anticipatedRelief) {
+      const thought = (view.thermalLoad ?? 0) < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
+        'La chaleur me fait du mal. Je gagne un endroit moins exposé.'
+      return select({ type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction, waypoint: view.anticipatedRelief.waypoint },
+        { thought, interrupted: true, survival: survival?.intent })
+    }
+    if (view.recoveringInPlace) {
+      const cover = weatherProtection?.(view)
+      if (cover && cover.type !== 'move') return select(cover, { interrupted: true, survival: survival?.intent, thought: describeThought(view, cover) })
+      const recover: AgentDecision = view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle', reason: 'thermalRelief' }
+      return select(recover,
+        { thought: 'Ici mon corps peut récupérer. Je reste un moment avant de repartir.', interrupted: true, survival: survival?.intent })
+    }
+  }
+  if (survival?.decision.type === 'sleep' && view.restSites?.length) {
+    let best: ReturnType<typeof routeTo>
+    let bestGain = 0
+    for (const site of view.restSites) {
+      const path = routeTo(view, site, 0)
+      if (!path?.complete || path.distance < 0.1 || path.dangerSeconds || path.seconds * MAX_THERMAL_DAMAGE_PER_SECOND >= view.health) continue
+      const travel = Math.max(DECISION_SECONDS, path.seconds)
+      const gain = site.energyGain - travel * (site.sleepRate + PHYSIOLOGY.actionEnergyPerSecond * (1 + strain / 200))
+      if (gain > bestGain) { best = path; bestGain = gain }
+    }
+    if (best) return select({ type: 'move', reason: 'anticipateExposure', direction: best.direction, waypoint: best.waypoint },
+      { thought: 'Je peux mieux reprendre des forces à cet endroit tout proche. Je le rejoins pour dormir.', interrupted: true, survival: survival.intent })
   }
   const cooking = chooseCampCooking(view, survival)
   if (cooking) return select(cooking.decision, { thought: cooking.thought, camp: cooking.camp })

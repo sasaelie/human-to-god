@@ -1,13 +1,16 @@
 import { SECONDS_PER_DAY } from './worldUnits'
-import { caveAt, caveClimateTemperature, shelteredCave } from './caves'
+import { canEnterCave, caveAt, caveClimateTemperature, shelteredCave, worldCaves } from './caves'
 import { nearHearth, torchHeatAt } from './hearth'
 import { isFlooded } from './disasterTerrain'
 import type { Human, Position, World } from '../types/simulation'
 import { climateOf, localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
 import { materialShelterAt } from './materials'
-import { shelteredHut } from './hutStructure'
+import { canEnterHut, shelteredHut } from './hutStructure'
 import { aboardCanoe } from './illumination/canoes'
+import { DECISION_SECONDS, PHYSIOLOGY } from './constants'
+import { canSeeAcrossRelief } from './sight'
+import { caveSmokeAt } from './caveSmoke'
 
 interface Crown {
   tree: ForestTree
@@ -74,6 +77,7 @@ function outdoorCover(world: World, x: number, y: number): number {
 export const THERMAL_STRAIN_DAMAGE = 55
 const exchangeRate = 18 / SECONDS_PER_DAY
 const maximumDailyThermalDamage = 120
+export const MAX_THERMAL_DAMAGE_PER_SECOND = maximumDailyThermalDamage / SECONDS_PER_DAY
 
 /** Integrate only the part of an exponential body-load curve above the given threshold. */
 function loadAbove(start: number, end: number, target: number, seconds: number, threshold: number): number {
@@ -101,6 +105,41 @@ export interface BodyExposure {
   healthLoss: number
 }
 
+export interface RestSite extends Position {
+  energyGain: number
+  healthSaved: number
+  sleepRate: number
+}
+
+/** Compare sleeping in place with a nearby visible resting spot under current weather. */
+export function observeRestSites(world: World, human: Human, directions: readonly Position[]): RestSite[] | undefined {
+  if (human.energy >= PHYSIOLOGY.fatigueThreshold || Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
+  const climate = climateOf(world)
+  const interval = 15 * DECISION_SECONDS
+  const rest = (point: Position) => updateBodyExposure(world, { ...human, x: point.x, y: point.y,
+    activity: 'sleeping', moveDirection: undefined }, climate, interval)
+  const current = rest(human)
+  const sites: RestSite[] = []
+  function consider(point: Position) {
+    const distance = Math.hypot(point.x - human.x, point.y - human.y)
+    if (distance < 0.1 || distance > 8 || !canSeeAcrossRelief(world, human, point) ||
+        !canEnterCave(world, human, point) || !canEnterHut(world, human, point)) return
+    const cell = Math.floor(point.y) * world.width + Math.floor(point.x)
+    if (world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ||
+        caveSmokeAt(world, point.x, point.y, human) > 0.14) return
+    const alternative = rest(point)
+    const energyGain = interval * PHYSIOLOGY.sleepEnergyPerSecond * (alternative.restEfficiency - current.restEfficiency)
+    const healthSaved = current.healthLoss - alternative.healthLoss
+    // A longer walk will be priced using the route the traveller can actually follow.
+    if (energyGain <= 0 || healthSaved < 0) return
+    sites.push({ x: point.x, y: point.y, energyGain, healthSaved, sleepRate: PHYSIOLOGY.sleepEnergyPerSecond * alternative.restEfficiency })
+  }
+  for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
+  for (const cave of worldCaves(world)) consider(cave)
+  for (const hut of world.huts ?? []) consider(hut)
+  return sites.length ? sites : undefined
+}
+
 /** Project the effect of current, visible conditions on a copy of the person's body. */
 export function anticipateExposure(world: World, human: Human, directions: readonly Position[]) {
   const cellAt = (x: number, y: number) => Math.floor(y) * world.width + Math.floor(x)
@@ -110,18 +149,24 @@ export function anticipateExposure(world: World, human: Human, directions: reado
   const climate = climateOf(world)
   const strainAt = (x: number, y: number) => {
     if (activeFire(cellAt(x, y))) return 200
-    const body = { ...human, x, y }
+    // Compare places under the same conditions, including stopping to recover after arrival.
+    const body: Human = { ...human, x, y, activity: 'idle', moveDirection: undefined }
     updateBodyExposure(world, body, climate, 5)
     return Math.abs(body.thermalLoad ?? 0)
   }
   const current = strainAt(human.x, human.y)
-  let best = current
+  let best = current, worst = current
   let direction: Position | undefined
   for (const step of directions) {
     const strain = strainAt(human.x + step.x, human.y + step.y)
+    if (strain > worst && strain <= 100) worst = strain
     if (strain < best) { best = strain; direction = step }
   }
-  if (direction && current - best > 1) return { direction, score: (current - best) / 20 }
+  if (direction && current - best > 1) {
+    // The benefit was measured at this point. Faster bodies must stop there to reassess it.
+    return { anticipatedRelief: { direction, waypoint: { x: human.x + direction.x, y: human.y + direction.y }, score: (current - best) / 20 } }
+  }
+  if (Math.abs(human.thermalLoad ?? 0) - current > 1 && worst - current > 1) return { recoveringInPlace: true as const }
 }
 
 // Active fires are sparse. Compute their radiant field once per ground cell per tick.

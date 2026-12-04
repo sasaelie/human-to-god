@@ -29,7 +29,7 @@ import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
 import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
-import { anticipateExposure, coverAt } from '../exposure'
+import { anticipateExposure, coverAt, observeRestSites } from '../exposure'
 import { beginWornExposure, measuredWornRelief } from '../brain/wornExposure'
 import { beginCourtship, meetingOpportunity } from '../humanCourtship'
 import { applyInjury } from '../bodyHealth'
@@ -154,7 +154,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     huts: observeHuts(world, human),
     courtship: meetingOpportunity(world, human, visiblePeers),
-    ...(human.illuminatedAtAge !== undefined && { illuminated: true, anticipatedRelief: anticipateExposure(world, human, walkableDirections) }),
+    ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections),
+      restSites: observeRestSites(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,

@@ -1,6 +1,7 @@
 import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
+import { explorationRoute } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
 import { WILDLIFE } from '../constants'
 import { sensoryOptions } from './sensoryLearning'
@@ -127,6 +128,17 @@ function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecis
   return steer(view, { x: target.x - view.x, y: target.y - view.y }, 'approach', target.id)
 }
 
+function explore(view: AgentPerception, report?: ReportIntention): AgentDecision {
+  if (!view.illuminated || !view.navigation) return steer(view, wanderHeading(view), 'explore')
+  const route = explorationRoute(view, view.illuminationMind?.survey)
+  if (!route) {
+    report?.({ thought: 'Je connais déjà les passages accessibles depuis ici. Je m’arrête et j’observe.' })
+    return { type: 'idle' }
+  }
+  report?.({ thought: 'Je rejoins un passage où je pourrai observer du terrain nouveau.', pursuit: 'survey', survey: route.destination })
+  return { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint }
+}
+
 interface ToolOption {
   decision: AgentDecision
   score: number
@@ -228,7 +240,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   if (hut) options.push(hut)
   options.push(...sensoryOptions(view, appetite, (direction, reason) => steer(view, direction, reason)))
   if (view.anticipatedRelief) options.push({ decision: { type: 'move', reason: 'anticipateExposure',
-    direction: view.anticipatedRelief.direction }, score: view.anticipatedRelief.score, trialWeight: 0 })
+    direction: view.anticipatedRelief.direction, waypoint: view.anticipatedRelief.waypoint }, score: view.anticipatedRelief.score, trialWeight: 0 })
   const shelter = makeshiftShelterOption(view)
   if (shelter) options.push(shelter)
   const energy = clamp01(view.energy / 100)
@@ -476,11 +488,12 @@ export class LocalLearningBrain implements AgentBrain {
         draw -= option.trialWeight
         if (draw < 0) return option.decision
       }
-      return steer(view, wanderHeading(view), 'explore')
+      return explore(view, report)
     }
 
     let recalled: Readonly<Position> | undefined
-    for (const place of view.spatialMemory) {
+    // The illuminated survival policy has already assessed the route and the evidence for every remembered resource.
+    for (const place of view.illuminated && view.navigation ? [] : view.spatialMemory) {
       if (place.kind !== 'food' && place.kind !== 'water') continue
       const range = distance(view, place)
       if (range < 2.5) continue
@@ -508,6 +521,6 @@ export class LocalLearningBrain implements AgentBrain {
     if (tool) return tool
     if (recalled) return steer(view, { x: recalled.x - view.x, y: recalled.y - view.y }, 'recall')
     if (target) return investigate(view, target)
-    return steer(view, wanderHeading(view), 'explore')
+    return explore(view, report)
   }
 }

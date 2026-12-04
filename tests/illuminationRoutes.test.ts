@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentPerception, PerceivedEntity } from '../src/engine/brain/AgentBrain'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { escapeRoute, routeTo, type IlluminationNavigation } from '../src/engine/illumination/routes'
 
 const neutral = { value: 0, confidence: 0 }
@@ -13,6 +14,24 @@ function view(map: string[], x: number, y: number, nearby: PerceivedEntity[] = [
     knowledge:{ berry_safe:neutral, berry_toxic:neutral, predator:{value:-1,confidence:1}, prey:neutral, human:neutral },
     spatialMemory:[], nearby, walkableDirections:[], navigation }
 }
+
+test('un Illuminé cesse de tourner sur un îlot entièrement observé et réagit aux baies qui y apparaissent', () => {
+  const island = ['~~~~~', '~...~', '~...~', '~...~', '~~~~~']
+  const observer = {
+    ...view(island, 2.5, 2.5), hunger: 0, thirst: 0, energy: 100,
+    walkableDirections: [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }],
+  }
+  const brain = new LocalLearningBrain()
+  for (const firstDraw of [0.001, 0.99]) {
+    const draws = [firstDraw, 0.99]
+    assert.equal(brain.decide(observer, () => draws.shift() ?? 0.99).type, 'idle')
+  }
+  const ordinary = brain.decide({ ...observer, illuminated: false }, () => 0.99)
+  assert.ok(ordinary.type === 'move' && ordinary.reason === 'explore')
+  const berry: PerceivedEntity = { id: 'repousse', kind: 'berry_safe', x: 2.7, y: 2.5, inReach: true }
+  const hungry = brain.decide({ ...observer, hunger: 90, nearby: [berry] }, () => 0.99)
+  assert.deepEqual(hungry, { type: 'interact', targetId: berry.id })
+})
 
 test('la voie contourne la mer, atteint la berge et ne passe jamais en diagonale entre deux obstacles', () => {
   const corridor = ['~~~~~~~','~.....~','~.~~~.~','~.~~~.~','~.~~~.~','~.~~~.~','~~~~~~~']

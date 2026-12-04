@@ -2,6 +2,7 @@ import { validCampPlan } from '../engine/illumination/campCooking'
 import { validHuts } from '../engine/illumination/huts'
 import { validCanoes } from '../engine/illumination/canoes'
 import { pursuits } from '../engine/illumination/mind'
+import { validExplorationMemory } from '../engine/illumination/explorationMemory'
 import { validShelterProject } from '../engine/illumination/projects'
 import { measuredKnowledgeFields } from '../types/simulation'
 import type { Tile, World } from '../types/simulation'
@@ -143,11 +144,15 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
   const at = (n: unknown) => between(n, 0, elapsed + 1e-8)
   const note = (s: unknown) => text(s) && s.length <= 240
   const place = (p: unknown) => record(p) && inside(p)
+  const checkedSites = (sites: unknown) => list(sites, p => record(p) && inside(p) && need(p.need) && at(p.at), 6)
   if (!record(value) || !optional(value.project, p => validShelterProject(p, width, height)) ||
+      !optional(value.terrain, terrain => validExplorationMemory(terrain, width, height)) ||
+      !optional(value.checkedSites, checkedSites) ||
       !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
       !optional(value.toolStones, items => list(items, place, 4)) ||
       !optional(value.woodTrip, p => record(p) && (p.project === 'cabane' || p.project === 'pirogue') &&
-        text(p.treeId) && p.treeId.length <= 160 && place(p.origin) && at(p.startedAt) && optional(p.destination, place)) ||
+        text(p.treeId) && p.treeId.length <= 160 && place(p.origin) && at(p.startedAt) && optional(p.destination, place) &&
+        optional(p.finished, flag => flag === true)) ||
       !optional(value.flints, items => list(items, p => record(p) && inside(p) && text(p.id), 6)) || !optional(value.survey, place) ||
       !optional(value.visited, items => list(items, place, 16)) ||
       !optional(value.occupation, o => record(o) && pursuits.some(kind => kind === o.focus) && at(o.since) &&
@@ -158,7 +163,7 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
     optional(s.preparation, p => record(p) && inside(p) && between(p.steps, 0, 3) && Number.isInteger(p.steps) &&
       between(p.quality, 0, 1) && at(p.startedAt)) && optional(s.hunt, h => record(h) && text(h.id) && nonNegative(h.distance) && at(h.progressAt) && optional(h.retryAt, nonNegative)) &&
     optional(s.searching, v => v === true) && optional(s.destination, p => record(p) && inside(p) && optional(p.id, text)) &&
-    optional(s.rejected, l => list(l, p => record(p) && inside(p) && need(p.need) && at(p.at), 6)))
+    optional(s.rejected, checkedSites))
 }
 
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {

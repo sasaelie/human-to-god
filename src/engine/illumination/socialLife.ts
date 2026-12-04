@@ -1,9 +1,10 @@
-import type { Human, WordConcept, World } from '../../types/simulation'
+import type { Human, Position, WordConcept, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { socialRadius } from '../brain/cognitiveMemory'
 import { humanSex, readyToMeet } from '../humanCourtship'
 import { humanMetabolicRates } from '../humanMetabolism'
-import { routeTo, explorationRoute } from './routes'
+import { explorationRoute } from './routes'
+import { travelTimeToProvision } from './knownProvisions'
 
 export interface SocialPerception {
   wantsPartner: boolean
@@ -17,6 +18,7 @@ interface SocialChoice {
   thought: string
   purpose: 'conversation' | 'courtship' | 'exploration'
   excursionSeconds?: number
+  survey?: Position
 }
 
 /** Only an awake neighbour already within the observer's field of view can be addressed. */
@@ -64,20 +66,17 @@ export function chooseSocialLife(view: AgentPerception): SocialChoice | undefine
         `Je propose à ${peer?.label ?? 'cette personne'} de se rapprocher et j’attends sa décision.` }
   }
   if (!local.wantsPartner || !view.navigation) return
-  const memories = [...view.spatialMemory, ...(view.illuminationMind?.landmarks ?? [])]
-  const water = memories.find(site => site.kind === 'water') ?? view.nearby.find(site => site.kind === 'fresh_water')
-
   // Look for a partner once our own needs are covered. We cannot know who lives beyond sight.
-  const trail = explorationRoute(view)
+  const trail = explorationRoute(view, view.illuminationMind?.survey)
   if (!trail || trail.distance < 0.1) return
-  if (water) {
-    const back = routeTo(view, water, 1)
+  const back = travelTimeToProvision(view, 'water')
+  if (back !== undefined) {
     const heat = Math.max(0, view.thermalLoad ?? 0) / 100
     const rate = humanMetabolicRates('acting', heat, 0).thirstRate
-    if (back && (2 * trail.seconds + back.seconds) * rate + (view.thirst ?? 0) >= 95) return
+    if ((2 * trail.seconds + back) * rate + (view.thirst ?? 0) >= 95) return
   }
   const partner = local.soughtSex === 'female' ? 'une partenaire' : 'un partenaire'
   return { decision: { type: 'move', reason: 'explore', direction: trail.direction, waypoint: trail.waypoint },
-    purpose: 'exploration', excursionSeconds: trail.seconds,
+    purpose: 'exploration', survey: trail.destination, excursionSeconds: trail.seconds,
     thought: `Je parcours un secteur accessible pour rencontrer ${partner}. Je regarderai en chemin où boire et manger.` }
 }

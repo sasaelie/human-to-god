@@ -1,8 +1,9 @@
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import type { ShelterProject } from './projects'
-import type { SurvivalIntent } from './survival'
-import { rememberToolStone, type WoodTrip } from './woodSearch'
+import { disprovedResource, type SurvivalIntent } from './survival'
+import { rememberToolStone, settleWoodTrip, type WoodTrip } from './woodSearch'
+import { rememberTerrain, type ExplorationMemory } from './explorationMemory'
 
 export interface Landmark extends Position {
   kind: 'food' | 'water'
@@ -13,6 +14,8 @@ export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship'
 export type Pursuit = typeof pursuits[number]
 
 export interface IlluminationMind {
+  terrain?: ExplorationMemory
+  checkedSites?: SurvivalIntent['rejected']
   toolStones?: Position[]
   woodTrip?: WoodTrip
   flints?: import('./campCooking').SparkSite[]
@@ -51,7 +54,8 @@ function updateLandmarks(view: AgentPerception): Landmark[] {
     if (sameKind.length >= 3 || sameKind.some(s => Math.hypot(s.x - entity.x, s.y - entity.y) < 3)) continue
     seen.push({ kind, at: view.time, x: entity.x, y: entity.y })
   }
-  const older = (view.illuminationMind?.landmarks ?? []).filter(site => Math.hypot(site.x - view.x, site.y - view.y) > 1.5 &&
+  const older = (view.illuminationMind?.landmarks ?? []).filter(site =>
+    !disprovedResource(view, site.kind, site) &&
     !seen.some(s => s.kind === site.kind && Math.hypot(site.x - s.x, site.y - s.y) < 3))
   // Keep the most recent observations of each resource, including when a shore contains many drinking sites.
   const entries = [...seen, ...older]
@@ -64,7 +68,7 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   let thought = intention?.thought ?? explanation
   const acted = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
     (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time) ||
-    (decision.type === 'canoe' && decision.verb === 'wait' && view.canoe?.aboard && view.canoe.boat?.id === decision.boatId)
+    (decision.type === 'canoe' && decision.verb === 'wait' && view.canoe?.aboard === true && view.canoe.boat?.id === decision.boatId)
   if (acted && mind.suspended && !intention?.interrupted) {
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
@@ -77,13 +81,17 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   } else if (intention?.survival?.need === 'food' && human.hunger < view.hunger) {
     thought = 'J’ai mangé. Ma faim a diminué.'
   }
-  if (intention?.survival) mind.survival = intention.survival
+  if (intention?.survival) {
+    mind.survival = intention.survival
+    if (intention.survival.rejected?.length) mind.checkedSites = intention.survival.rejected
+    else delete mind.checkedSites
+  }
   else if (!intention?.interrupted) delete mind.survival
   if (intention?.project && acted) mind.project = intention.project
   if (intention?.camp && acted) mind.camp = intention.camp
-  if (intention?.woodTrip && acted) mind.woodTrip = intention.woodTrip
-  else if (mind.woodTrip && view.workshop?.equipped.stoneAxe &&
-      Math.hypot(view.x - mind.woodTrip.origin.x, view.y - mind.woodTrip.origin.y) < 1.6) delete mind.woodTrip
+  const trip = settleWoodTrip(view, mind.woodTrip, intention?.woodTrip, acted)
+  if (trip) mind.woodTrip = trip
+  else delete mind.woodTrip
   if (view.workshop) {
     const places = rememberToolStone(view)
     if (places.length) mind.toolStones = places
@@ -103,6 +111,8 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     if (visited.length > 16) visited.shift()
   }
   mind.landmarks = updateLandmarks(view)
+  const terrain = rememberTerrain(view, mind.terrain)
+  if (terrain) mind.terrain = terrain
   mind.thought = thought.slice(0, 240)
   const history = mind.history ??= []
   if (history[history.length - 1] !== mind.thought) {

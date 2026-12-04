@@ -7,9 +7,11 @@ import { effectiveSpeed } from '../humanLife'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { reportedWolf, threatPressure } from './protection'
+import { recalledTerrain, rememberTerrain, terrainCell, terrainKey, type RememberedTerrain } from './explorationMemory'
 
 // Cell observations only. The brain never receives the world, entity index or undiscovered resources.
-const unseen = 0, open = 1, water = 2, closed = 3
+const { unseen, open, water, closed, outside } = terrainCell
+const cardinal = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const
 const around = [[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]] as const
 const distance = (a: Readonly<Position>, b: Readonly<Position>) => Math.hypot(a.x - b.x, a.y - b.y)
 
@@ -18,6 +20,7 @@ export interface IlluminationNavigation {
   readonly top: number
   readonly size: number
   readonly cells: Uint8Array
+  readonly ground?: Uint8Array
   readonly speed: number
   readonly slowSeconds: number
 }
@@ -52,9 +55,17 @@ function visibleTerrain(world: World, human: Human, left: number, top: number, s
   for (let row = 0; row < size; row++) {
     for (let col = 0; col < size; col++) {
       const x = col + left, y = row + top
-      if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue
       const center = { x: x + 0.5, y: y + 0.5 }
-      if (distance(human, center) > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, center)) continue
+      if (distance(human, center) > SIGHT_RADIUS) continue
+      if (x < 0 || y < 0 || x >= world.width || y >= world.height) {
+        // The visible outer boundary is an obstacle, not an unexplored continuation of the shore.
+        if (x >= -1 && x <= world.width && y >= -1 && y <= world.height) {
+          const shore = { x: Math.max(0.5, Math.min(world.width - 0.5, center.x)), y: Math.max(0.5, Math.min(world.height - 0.5, center.y)) }
+          if (canSeeAcrossRelief(world, human, shore)) cells[row * size + col] = outside
+        }
+        continue
+      }
+      if (!canSeeAcrossRelief(world, human, center)) continue
       const tile = world.tiles[y * world.width + x]
       cells[row * size + col] = tile.biome === 'deep_water' || tile.freshwater === 'lake' ? water : open
     }
@@ -66,8 +77,9 @@ function visibleTerrain(world: World, human: Human, left: number, top: number, s
 export function perceiveNavigation(world: World, human: Human, _observed?: readonly PerceivedEntity[]): IlluminationNavigation {
   const size = SIGHT_RADIUS * 2 + 1
   const left = Math.floor(human.x) - SIGHT_RADIUS, top = Math.floor(human.y) - SIGHT_RADIUS
-  const cells = visibleTerrain(world,human,left,top,size).slice()
-  const nav = { left, top, size, cells, speed: PHYSIOLOGY.walkSpeed * effectiveSpeed(human), slowSeconds: Math.max(0, human.slowRemaining) }
+  const ground = visibleTerrain(world,human,left,top,size).slice()
+  const cells = ground.slice()
+  const nav = { left, top, size, cells, ground, speed: PHYSIOLOGY.walkSpeed * effectiveSpeed(human), slowSeconds: Math.max(0, human.slowRemaining) }
   for (const fire of world.fires ?? []) {
     if (fire.fuel <= 0 || fire.intensity <= 0) continue
     const index = indexOf(nav, { x: fire.cell % world.width, y: Math.floor(fire.cell / world.width) })
@@ -99,6 +111,15 @@ export function perceiveNavigation(world: World, human: Human, _observed?: reado
 function indexOf(nav: IlluminationNavigation, point: Readonly<Position>): number {
   const x = Math.floor(point.x) - nav.left, y = Math.floor(point.y) - nav.top
   return x < 0 || x >= nav.size || y < 0 || y >= nav.size ? -1 : y * nav.size + x
+}
+
+export function observesCell(view: AgentPerception, point: Readonly<Position>): boolean {
+  const nav = view.navigation
+  if (!nav) return false
+  const i = indexOf(nav, point)
+  if (i < 0) return false
+  const observed = (nav.ground ?? nav.cells)[i]
+  return observed !== unseen && observed !== outside
 }
 
 function centerOf(nav: IlluminationNavigation, index: number): Position {
@@ -306,6 +327,11 @@ export function routeTo(view: AgentPerception, target: Readonly<Position>, reach
   if (!tree) return
   const { origin } = tree
   const hazardsHere = tree.hazards.length > 0
+  // Only personal observations justify a longer detour via land outside current sight.
+  const prior = view.illuminationMind?.terrain
+  if (!known && prior && recalledTerrain(prior)(Math.floor(target.x), Math.floor(target.y)) !== unseen) {
+    return recalledContact(view, tree, target, reach)
+  }
   let best = Infinity, chosen = -1, end: Position | undefined, onward = 0
   for (const node of tree.reached) {
     const pos = node === origin ? { x: view.x, y: view.y } : centerOf(nav,node)
@@ -326,6 +352,7 @@ export function routeTo(view: AgentPerception, target: Readonly<Position>, reach
     if (estimate < best) { best = estimate; chosen = node; end = finish; onward = 0 }
   }
   if (end) return itinerary(view,tree,chosen,end,onward)
+  if (known && prior?.length) return recalledContact(view, tree, target, reach)
 }
 
 export function escapeRoute(view: AgentPerception, threats: readonly PerceivedEntity[] = dangerousPredators(view)): KnownRoute | undefined {
@@ -350,31 +377,112 @@ export function escapeRoute(view: AgentPerception, threats: readonly PerceivedEn
   if (chosen >= 0) return itinerary(view,tree,chosen,centerOf(nav,chosen))
 }
 
-export function explorationRoute(view: AgentPerception, previous?: Readonly<Position>): KnownRoute | undefined {
-  if (previous && distance(view,previous) > 1.5) {
-    const old = routeTo(view,previous,0.25)
-    if (old && old.distance > 0.1) return old
-  }
+export function routeOffFire(view: AgentPerception): KnownRoute | undefined {
   const tree = routes(view)
   if (!tree) return
+  const nearest = tree.reached.find(node => node !== tree.origin)
+  if (nearest !== undefined) return itinerary(view, tree, nearest, centerOf(tree.nav, nearest))
+}
+
+function frontier(terrain: RememberedTerrain, x: number, y: number): boolean {
+  return cardinal.some(([dx, dy]) => terrain(x + dx, y + dy) === unseen)
+}
+
+interface RememberedStep { x: number; y: number; via: number; cost: number }
+interface RememberedPaths {
+  at: Map<number | string, RememberedStep>
+  firstFrontier?: RememberedStep
+}
+const pathsByTree = new WeakMap<Tree, RememberedPaths>()
+
+/** Search only previously observed land beyond the local paths. All goals in this decision can reuse the result. */
+function rememberedPaths(tree: Tree, terrain: RememberedTerrain): RememberedPaths {
+  const cached = pathsByTree.get(tree)
+  if (cached) return cached
   const { nav } = tree
-  const epoch = Math.floor(view.time / 17)
-  let hash = 17 + epoch
-  for (const letter of view.id) hash = Math.imul(hash ^ letter.charCodeAt(0),16777619)
-  const angle = (hash >>> 0) * (2 * Math.PI / 4294967296)
-  const heading = view.heading ?? { x: Math.cos(angle), y: Math.sin(angle) }
-  let best = -Infinity, chosen = -1
+  const queue: QueueEntry[] = [], steps: RememberedStep[] = []
+  const graph: RememberedPaths = { at: new Map() }
+  function offer(x: number, y: number, via: number, cost: number) {
+    if (terrain(x, y) !== open) return
+    const here = indexOf(nav, { x, y })
+    // Present obstacles override memory. Visible land disconnected locally may be reached by going around.
+    if (here >= 0 && nav.cells[here] !== unseen && (nav.cells[here] !== open || Number.isFinite(tree.costs[here]))) return
+    const key = terrainKey(x, y)
+    const prior = graph.at.get(key)
+    if (prior && prior.cost <= cost) return
+    const path = { x, y, via, cost }
+    graph.at.set(key, path)
+    push(queue, { index: steps.push(path) - 1, cost })
+  }
   for (const node of tree.reached) {
     if (node === tree.origin) continue
-    const point = centerOf(nav,node)
-    const dx = point.x - view.x, dy = point.y - view.y, range = Math.hypot(dx,dy)
-    const beyond = indexOf(nav, { x: point.x + dx / range, y: point.y + dy / range })
-    const frontier = beyond < 0 || nav.cells[beyond] === unseen
-    const visits = view.illuminationMind?.visited
-    // Prefer a new patch over repeatedly walking the same stretch of beach.
-    const revisited = visits?.some(place => distance(point, place) < 4) ? 5 : 0
-    const score = (frontier ? 2 : 0) - revisited + range + (dx * heading.x + dy * heading.y) * 0.42 - 0.7 * tree.costs[node]
-    if (score > best) { best = score; chosen = node }
+    const x = nav.left + node % nav.size, y = nav.top + Math.floor(node / nav.size)
+    for (const [dx, dy] of cardinal) offer(x + dx, y + dy, node, tree.costs[node] + 1)
   }
-  if (chosen >= 0) return itinerary(view,tree,chosen,centerOf(nav,chosen))
+  while (queue.length) {
+    const path = steps[pop(queue).index]
+    if (graph.at.get(terrainKey(path.x, path.y)) !== path) continue
+    if (!graph.firstFrontier && frontier(terrain, path.x, path.y)) graph.firstFrontier = path
+    for (const [dx, dy] of cardinal) offer(path.x + dx, path.y + dy, path.via, path.cost + 1)
+  }
+  pathsByTree.set(tree, graph)
+  return graph
+}
+
+function followMemory(view: AgentPerception, tree: Tree, path: RememberedStep): KnownRoute {
+  const via = centerOf(tree.nav, path.via)
+  const route = itinerary(view, tree, path.via, via, path.cost - tree.costs[path.via])
+  return { ...route, complete: true, destination: { x: path.x + 0.5, y: path.y + 0.5 } }
+}
+
+/** A confirmed dry cell or a remembered bank gives a plausible journey, never a remote interaction. */
+function recalledContact(view: AgentPerception, tree: Tree, target: Readonly<Position>, reach: number): KnownRoute | undefined {
+  const memory = rememberTerrain(view, view.illuminationMind?.terrain)
+  if (!memory) return
+  const terrain = recalledTerrain(memory), x = Math.floor(target.x), y = Math.floor(target.y)
+  const surface = terrain(x, y)
+  if (surface === unseen) return
+  const paths = rememberedPaths(tree, terrain)
+  if (surface === open) {
+    const path = paths.at.get(terrainKey(x, y))
+    if (path) return followMemory(view, tree, path)
+  } else if (reach > 0) {
+    // At most the four actual banks can count. A second channel or intervening land cannot extend one's reach.
+    let nearest: RememberedStep | undefined
+    for (const [dx, dy] of cardinal) {
+      const path = paths.at.get(terrainKey(x + dx, y + dy))
+      if (path && distance({ x: path.x + 0.5, y: path.y + 0.5 }, target) <= reach && (!nearest || path.cost < nearest.cost)) nearest = path
+    }
+    if (nearest) return followMemory(view, tree, nearest)
+  }
+}
+
+export function explorationRoute(view: AgentPerception, previous?: Readonly<Position>): KnownRoute | undefined {
+  const tree = routes(view)
+  const memory = rememberTerrain(view, view.illuminationMind?.terrain)
+  if (!tree || !memory) return
+  const terrain = recalledTerrain(memory)
+  if (previous && distance(view, previous) > 0.4) {
+    const node = indexOf(tree.nav, previous)
+    if (node >= 0 && tree.parent[node] >= 0 && frontier(terrain, Math.floor(previous.x), Math.floor(previous.y))) {
+      // A destination is absolute. Replacing it by a contact point slowly moves the goal back towards the traveller.
+      return itinerary(view, tree, node, centerOf(tree.nav, node))
+    }
+  }
+  let hash = 17 + Math.floor(view.time / 17)
+  for (const letter of view.id) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619)
+  const angle = (hash >>> 0) * (2 * Math.PI / 4294967296)
+  const heading = view.heading ?? { x: Math.cos(angle), y: Math.sin(angle) }
+  let best = Infinity, chosen = -1
+  for (const node of tree.reached) {
+    const point = centerOf(tree.nav, node)
+    if (node === tree.origin && distance(view, point) < 0.15) continue
+    if (!frontier(terrain, Math.floor(point.x), Math.floor(point.y))) continue
+    const alignment = (point.x - view.x) * heading.x + (point.y - view.y) * heading.y
+    const score = tree.costs[node] - 0.25 * alignment
+    if (score < best) { best = score; chosen = node }
+  }
+  if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
+  const next = rememberedPaths(tree, terrain).firstFrontier
+  if (next) return followMemory(view, tree, next)
 }

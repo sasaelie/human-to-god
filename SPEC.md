@@ -192,6 +192,12 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Explorer et retrouver son chemin (0.14.1)
+
+Chaque Illuminé garde en mémoire le terrain qu’il a observé. Au fond d’une impasse, il peut revenir au dernier embranchement pour essayer un passage encore inconnu. S’il a inspecté toute la terre accessible, il peut s’arrêter. Sa mémoire du terrain est bornée et sauvegardée. Dans les parties plus anciennes, elle se construit à partir de la reprise.
+
+Lorsqu’il a faim et soif à la fois, il tient compte du temps de trajet et du risque pour sa santé avant de changer de destination. Une baie qu’il a cherchée en vain cesse temporairement de guider ses pas. Une nouvelle observation peut lui apprendre qu’elle a repoussé. Il peut aussi revenir sur ses pas pour boire, transporter du bois ou sortir d’un danger.
+
 ### Du premier outil au bois de charpente (0.14.0)
 
 Les branches tombées peuvent être ramassées à la main. Détacher une branche accessible réduit la réserve de la couronne et laisse l’arbre debout. Si le chantier manque de bois, l’Illuminé peut se procurer une hache de pierre tenue à la main. Une pierre appropriée suffit pour ce premier outil. Il peut aussi reprendre une hache existante.
