@@ -1,6 +1,6 @@
-import type { CraftedImplementKind, MaterialObject } from '../../types/materials'
+import { craftedImplementKinds, type CraftedImplementKind, type MaterialObject } from '../../types/materials'
 import type { Human, Position, World } from '../../types/simulation'
-import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import type { AgentDecision, AgentPerception, ImplementCraftExperience } from '../brain/AgentBrain'
 import { WILDLIFE } from '../constants'
 import { cellAt, isFlooded } from '../disasterTerrain'
 import { nearbyTreeBranches } from '../forest'
@@ -25,10 +25,10 @@ type Candidate = Position & { id: string; kind: CraftedImplementKind; action: 'r
 export interface WorkshopView {
   equipped: Partial<Record<CraftedImplementKind, string>>
   options: Candidate[]
+  shapingEstimates?: Partial<Record<CraftedImplementKind, number>>
 }
 interface Choice { decision: AgentDecision; thought: string; excursionSeconds?: number }
 
-const kinds: readonly CraftedImplementKind[] = ['huntingStaff', 'scraper', 'mallet', 'stoneAxe']
 const effort: Record<CraftedImplementKind, number> = { huntingStaff: 2, scraper: 3, mallet: 3, stoneAxe: 4 }
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 
@@ -46,7 +46,7 @@ export function observeWorkshop(world: World, human: Human, view: AgentPerceptio
   for (const piece of vicinity.equipped) {
     if (piece.implement && functionalImplement(piece)) scene.equipped[piece.implement.kind] = piece.id
   }
-  const needed = kinds.filter(kind => !scene.equipped[kind])
+  const needed = craftedImplementKinds.filter(kind => !scene.equipped[kind])
   if (!needed.length || view.onBurningGround) return scene
   const free = remainingLoad(human, vicinity.held, vicinity.equipped)
   const local: Candidate[] = []
@@ -89,17 +89,20 @@ function chooseWorkshopAction(view: AgentPerception, forWoodcutting: boolean): C
       view.health < 55 || view.hunger >= 70 || (view.thirst ?? 0) >= 65) return
   let best: Choice | undefined
   let cost = Infinity
+  let bestEstimate = -Infinity
   for (const site of workshop.options) {
     if (workshop.equipped[site.kind] || (site.kind === 'stoneAxe') !== forWoodcutting) continue
     const path = site.inReach ? undefined : routeTo(view, site, materialReach * 0.9)
     if (!site.inReach && (!path?.complete || path.distance < 0.001)) continue
     const units = (path?.seconds ?? 0) + (path?.dangerSeconds ?? 0) + (site.action === 'recover' ? 0 : site.action === 'shape' ? 1 : 2)
-    if (units >= cost) continue
+    // At equal travel and work time, compare the cost of shaping that this person has actually felt.
+    const estimate = site.action === 'shape' ? workshop.shapingEstimates?.[site.kind] ?? 0 : 0
+    if (units > cost || (units === cost && estimate <= bestEstimate)) continue
     const name = implementNames[site.kind]
     const mine = site.kind === 'stoneAxe' ? `ma ${name}` : `mon ${name}`
     const item = site.kind === 'stoneAxe' ? `une ${name}` : `un ${name}`
     if (path) {
-      best = { decision: { type: 'move', reason: 'recall', direction: path.direction, waypoint: path.waypoint }, excursionSeconds: path.seconds,
+      best = { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint }, excursionSeconds: path.seconds,
         thought: site.action === 'recover' ? `Je vais chercher ${item} encore utilisable.` : `Je rejoins la matière repérée pour ${mine}.` }
     } else if (site.action === 'recover') {
       best = { decision: { type: 'manipulate', action: { gesture: 'take', targetId: site.id } }, thought: `Je récupère ${item} encore utilisable.` }
@@ -111,6 +114,7 @@ function chooseWorkshopAction(view: AgentPerception, forWoodcutting: boolean): C
         thought: `Je façonne ${mine} avec la pièce à portée.` }
     }
     cost = units
+    bestEstimate = estimate
   }
   return best
 }
@@ -149,7 +153,7 @@ export function choosePredatorHunt(view: AgentPerception): Choice | undefined {
   }
 }
 
-export function resolveImplement(world: World, human: Human, action: ImplementAction, random: () => number): void {
+export function resolveImplement(world: World, human: Human, action: ImplementAction, random: () => number): ImplementCraftExperience | undefined {
   if (human.health <= 0 || !world.humans.includes(human) || human.illuminatedAtAge === undefined) return
   const here = cellAt(world, human)
   if (world.fires?.some(f => f.cell === here && f.fuel > 0 && f.intensity > 0)) return
@@ -158,7 +162,7 @@ export function resolveImplement(world: World, human: Human, action: ImplementAc
     return
   }
   const { kind } = action
-  if (!kinds.includes(kind) || human.energy < effort[kind] || workingImplement(world, human, kind)) return
+  if (!craftedImplementKinds.includes(kind) || human.energy < effort[kind] || workingImplement(world, human, kind)) return
   const piece = world.objects?.find(o => o.id === action.targetId)
   if (!piece || !blankFits(piece, kind)) return
   const location = piece.location
@@ -167,10 +171,13 @@ export function resolveImplement(world: World, human: Human, action: ImplementAc
   const vicinity = materialsInReach(world, human)
   if (location.kind === 'ground' && (vicinity.held.length >= MATERIAL_HAND_LIMIT ||
       remainingLoad(human, vicinity.held, vicinity.equipped) < materialMass(piece))) return
+  const energyBefore = human.energy
   piece.implement = { kind, uses: implementLife }
   piece.location = { kind: 'carried', humanId: human.id }
   human.energy -= effort[kind]
   human.activity = 'acting'
   logHuman(human, kind === 'stoneAxe' ? 'A façonné une hache de pierre et l’a équipée.' :
     `A façonné un ${implementNames[kind]} et l’a équipé.`, world)
+  return { action: 'craftImplement', kind, material: piece.parts[0].kind, objectId: piece.id,
+    position: { x: human.x, y: human.y }, deltaEnergy: human.energy - energyBefore, deltaHealth: 0, deltaHunger: 0 }
 }

@@ -7,7 +7,7 @@ import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { Cooperation } from '../../types/cooperation'
 import type { AnimalSpecies, BerryKind, DNA, Knowledge, KnowledgeKind, Position, SpatialMemory, WaterKind } from '../../types/simulation'
 import type { NeuralContext, NeuralMemory, ThermalExperienceKind } from '../../types/neural'
-import type { MaterialAction, MaterialOpportunity } from '../../types/materials'
+import type { CraftedImplementKind, MaterialAction, MaterialKind, MaterialOpportunity } from '../../types/materials'
 import type { ImplementPerception } from '../huntingEquipment'
 import type { MaterialPractice } from '../../types/materialPractice'
 
@@ -32,6 +32,9 @@ export interface VisibleHide extends Readonly<Position> {
   readonly id: string
   readonly kind: 'remains' | 'ground' | 'held'
   readonly inReach: boolean
+  /** Weight or occupied hands prevent lifting this source, even at arm’s length. */
+  readonly carryBlocked?: true
+  readonly directPathBlocked?: true
 }
 export type HideMotive = 'warmth' | 'imitation'
 
@@ -78,6 +81,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly barkHere?: boolean
   readonly hideSourceHere?: string
   readonly visibleHide?: VisibleHide
+  /** Includes visibleHide when other local sources are available for route comparison. */
+  readonly visibleHides?: readonly VisibleHide[]
   readonly wornHideId?: string
   readonly hideKnowledge?: Readonly<Knowledge>
   readonly hideWarmth?: Readonly<Knowledge>
@@ -157,6 +162,18 @@ export interface CraftExperience {
   readonly deltaHunger: 0
 }
 
+/** A tool now exists in the actor's equipment. Its downstream uses have not happened yet. */
+export interface ImplementCraftExperience {
+  readonly action: 'craftImplement'
+  readonly kind: CraftedImplementKind
+  readonly position: Readonly<Position>
+  readonly material: MaterialKind
+  readonly objectId: string
+  readonly deltaEnergy: number
+  readonly deltaHealth: 0
+  readonly deltaHunger: 0
+}
+
 export interface BasketUse {
   readonly action: 'useBasket'
   readonly kind: 'basket'
@@ -221,7 +238,7 @@ export interface MealExperience {
   readonly deltaEnergy: number
 }
 
-export type Experience = MealExperience | WornExperience | ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | BasketUse | GuardInterception | MaterialExperience | {
+export type Experience = MealExperience | WornExperience | ThermalExperience | SocialExperience | EntityExperience | WaterExperience | CraftExperience | ImplementCraftExperience | BasketUse | GuardInterception | MaterialExperience | {
   readonly action: 'rest'
   readonly kind: 'rest'
   readonly deltaEnergy: number

@@ -130,7 +130,7 @@ test('en double privation, il peut rejoindre une source connue avant de reprendr
   const selected = chooseSurvival(view)
   assert.ok(selected?.urgent && selected.intent.need === 'water')
   const action = deliberate(view)
-  assert.ok(action?.type === 'move' && action.reason === 'recall' && action.direction.x > 0)
+  assert.ok(action?.type === 'move' && action.reason === 'approach' && action.direction.x > 0)
   const engine = new SimulationEngine(world)
   for (let second = 0; second < 16 && (human.thirst ?? 0) > 90; second++) engine.advance(1)
   assert.ok((human.thirst ?? 100) < 90, 'la jauge doit baisser après avoir réellement atteint l’eau')

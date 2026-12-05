@@ -27,16 +27,16 @@ export function emptyKnowledge(): Human['knowledge'] {
   }
 }
 
-function needs(human: Human, exposure: BodyExposure) {
-  const { thirstRate, hungerRate } = humanMetabolicRates(human.activity, exposure.heat, exposure.cold)
+function needs(human: Human, activity: Human['activity'], exposure: BodyExposure) {
+  const { thirstRate, hungerRate } = humanMetabolicRates(activity, exposure.heat, exposure.cold)
   const thirst = human.thirst ?? HYDRATION.initialThirst
   const timeToDehydration = Math.max(0, (100 - thirst) / thirstRate)
   const timeToStarvation = Math.max(0, (100 - human.hunger) / hungerRate)
   return { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation }
 }
 
-function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, smokeLoss: number, safeToRecover: boolean): void {
-  const { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation } = needs(human, exposure)
+function advanceVitals(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure, smokeLoss: number, safeToRecover: boolean): void {
+  const { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation } = needs(human, activity, exposure)
   // This part of a rest can heal. A meal's benefit can run out partway through the same interval.
   if (safeToRecover && human.health > 0 && human.health < 100 && exposure.healthLoss === 0 && smokeLoss === 0 &&
       exposure.heat + exposure.cold < 0.25 && (human.smokeLoad ?? 0) < 0.1) {
@@ -62,10 +62,10 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
     if (causes.length) human.fatalInjury = causes.join(' et ')
   }
 
-  if (human.activity === 'sleeping') {
+  if (activity === 'sleeping') {
     human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency * (1 - 0.6 * (human.smokeLoad ?? 0)))
   } else {
-    const effort = human.activity === 'acting' ? PHYSIOLOGY.actionEnergyPerSecond : PHYSIOLOGY.awakeEnergyPerSecond
+    const effort = activity === 'acting' ? PHYSIOLOGY.actionEnergyPerSecond : PHYSIOLOGY.awakeEnergyPerSecond
     human.energy = Math.max(0, human.energy - seconds * effort * (1 + 0.5 * (exposure.heat + exposure.cold)))
   }
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
@@ -79,13 +79,26 @@ function advanceVitals(human: Human, seconds: number, exposure: BodyExposure, sm
 
 /** Could ongoing hunger or dehydration already have killed this traveller before a later impact?
  * The upper bound avoids projecting the body except when that ordering can change an actual death. */
-export function deprivationBefore(world: World, human: Human, seconds: number, from: { x: number; y: number }, weather: WeatherConditions) {
+export function deprivationBefore(world: World, human: Human, seconds: number, from: { x: number; y: number }, weather: WeatherConditions,
+  walkingSeconds?: number) {
   const hungerDamage = PHYSIOLOGY.starvationDamagePerSecond, thirstDamage = HYDRATION.dehydrationDamagePerSecond
   if (!(seconds > 0) || human.health > seconds * (hungerDamage + thirstDamage)) return
   const projected = { ...human, x: from.x, y: from.y }
-  const { timeToDehydration, timeToStarvation } = needs(human, updateBodyExposure(world, projected, weather, seconds))
+  const walk = Math.min(seconds, walkingSeconds ?? 0)
+  if (walk > 0) {
+    const earlier = deprivationDuring(projected, walk, 'acting', updateBodyExposure(world, projected, weather, walk, true))
+    if (earlier || walk === seconds) return earlier
+  }
+  const remainder = seconds - walk
+  const activity = walkingSeconds === undefined ? human.activity : 'idle'
+  const later = deprivationDuring(projected, remainder, activity, updateBodyExposure(world, projected, weather, remainder, false))
+  if (later) return { ...later, after: walk + later.after }
+}
+
+function deprivationDuring(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure) {
+  const hungerDamage = PHYSIOLOGY.starvationDamagePerSecond, thirstDamage = HYDRATION.dehydrationDamagePerSecond
+  const { hungerRate, thirst, thirstRate, timeToDehydration, timeToStarvation } = needs(human, activity, exposure)
   const first = Math.min(timeToStarvation, timeToDehydration), second = Math.max(timeToStarvation, timeToDehydration)
-  if (first >= seconds) return
   const hungerFirst = timeToStarvation < timeToDehydration
   const firstRate = hungerFirst ? hungerDamage : thirstDamage
   const firstDose = Math.max(0, Math.min(second, seconds) - first) * firstRate
@@ -94,6 +107,9 @@ export function deprivationBefore(world: World, human: Human, seconds: number, f
   if (second < seconds && firstDose + (seconds - second) * combined >= human.health) {
     return { after: second + (human.health - firstDose) / combined, cause: 'de faim et de soif' }
   }
+  human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
+  human.thirst = Math.min(100, thirst + seconds * thirstRate)
+  human.health -= firstDose + Math.max(0, seconds - second) * combined
 }
 
 const CHILD_NAMES = ['Sira', 'Eno', 'Uma', 'Tao', 'Lio', 'Mira', 'Anouk', 'Élia']
@@ -121,23 +137,40 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
   }
 }
 
-function moveForStep(world: World, human: Human, seconds: number, peers?: Map<string, Human>): Map<string, Human> | undefined {
+function moveForStep(world: World, human: Human, seconds: number, tick: { peers?: Map<string, Human> }): number | undefined {
   if (human.courtship) {
-    peers ??= new Map(world.humans.map(peer => [peer.id, peer]))
-    approachPartner(world, human, peers.get(human.courtship.targetId), world.elapsedSeconds)
+    tick.peers ??= new Map(world.humans.map(peer => [peer.id, peer]))
+    approachPartner(world, human, tick.peers.get(human.courtship.targetId), world.elapsedSeconds)
   }
-  if (human.activity === 'acting' && human.moveDirection) moveHuman(world, human, human.moveDirection, seconds)
-  return peers
+  if (human.activity === 'acting' && human.moveDirection) return moveHuman(world, human, human.moveDirection, seconds)
 }
 
 /** A moving flame needs the endpoints of every body before resolving their relative contact. */
-export function moveActingHumans(world: World, seconds: number): void {
-  let peers: Map<string, Human> | undefined
-  for (const human of world.humans) if (human.health > 0) peers = moveForStep(world, human, seconds, peers)
+export function moveActingHumans(world: World, seconds: number): ReadonlyMap<Human, number> {
+  const durations = new Map<Human, number>(), tick = {}
+  for (const human of world.humans) if (human.health > 0) {
+    const walked = moveForStep(world, human, seconds, tick)
+    if (walked !== undefined) durations.set(human, walked)
+  }
+  return durations
 }
 
 export interface CompletedMovement {
+  walkingSeconds: ReadonlyMap<Human, number>
   burned?: ReadonlySet<Human>
+}
+
+function advanceBody(world: World, human: Human, seconds: number, weather: WeatherConditions,
+  activity: Human['activity'], walking: boolean, safeToRecover: boolean): void {
+  const exposure = updateBodyExposure(world, human, weather, seconds, walking)
+  if (human.wornTrial) trackWornExposure(world, human, exposure, weather.weather, seconds)
+  const previousIrritation = human.smokeLoad ?? 0
+  const smokeLoss = breatheCaveAir(world, human, seconds)
+  if (previousIrritation < 0.16 && (human.smokeLoad ?? 0) >= 0.16) {
+    logHuman(human, 'Tousse et ressent une irritation dans la fumée.', world)
+    human.nextDecisionAt = world.elapsedSeconds
+  }
+  advanceVitals(human, seconds, activity, exposure, smokeLoss, safeToRecover)
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
@@ -149,24 +182,20 @@ export function updatePhysiology(
   const weather = climate ?? climateOf(world)
   const endTime = world.elapsedSeconds + seconds
   let survivors = 0
-  let peers: Map<string, Human> | undefined
+  const tick = {}
   for (const human of world.humans) {
     const wasAlive = human.health > 0
     if (wasAlive) {
-      if (!movement) peers = moveForStep(world, human, seconds, peers)
-      const exposure = updateBodyExposure(world, human, weather, seconds)
-      if (human.wornTrial) trackWornExposure(world, human, exposure, weather.weather, seconds)
-      const previousIrritation = human.smokeLoad ?? 0
-      const smokeLoss = breatheCaveAir(world, human, seconds)
-      if (previousIrritation < 0.16 && (human.smokeLoad ?? 0) >= 0.16) {
-        logHuman(human, 'Tousse et ressent une irritation dans la fumée.', world)
-        human.nextDecisionAt = world.elapsedSeconds
-      }
+      const walk = movement ? movement.walkingSeconds.get(human) : moveForStep(world, human, seconds, tick)
       const safeToRecover = human.activity === 'sleeping' && human.health < 100 &&
         !bites.some(bite => bite.humanId === human.id && bite.damage > 0) &&
         !(movement ? movement.burned?.has(human) : world.fires?.some(fire =>
           fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x) && fire.intensity > 0 && fire.fuel > 0))
-      advanceVitals(human, seconds, exposure, smokeLoss, safeToRecover)
+      if (walk === undefined) advanceBody(world, human, seconds, weather, human.activity, false, safeToRecover)
+      else {
+        if (walk > 0) advanceBody(world, human, walk, weather, 'acting', true, false)
+        if (walk < seconds && human.health > 0) advanceBody(world, human, seconds - walk, weather, 'idle', false, false)
+      }
     }
     if (human.health <= 0) {
       const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)

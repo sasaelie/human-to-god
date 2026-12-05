@@ -1,7 +1,6 @@
-import type { MaterialObject } from '../../types/materials'
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { canHarvestMeat, cookingExposure, foodStage, meatServingKg } from '../cooking'
+import { canHarvestMeat, cookingExposure, foodStage, meatCutEnergy, meatServingKg } from '../cooking'
 import { caveAt } from '../caves'
 import { cellAt } from '../disasterTerrain'
 import { nearbyTreeBranches } from '../forest'
@@ -9,8 +8,10 @@ import { HEARTH_BURN_KG_PER_SECOND, hearthIngredient } from '../hearth'
 import { humanMetabolicRates } from '../humanMetabolism'
 import { HUT_RADIUS } from '../hutStructure'
 import { isExposedGround } from '../hydrology'
+import { functionalImplement } from '../implementUse'
 import { logHuman } from '../islandJournal'
-import { availableCarryMass, materialProperties, materialReach } from '../materials'
+import { availableCarryMass, materialProperties, materialReach, type MaterialVicinity } from '../materials'
+import { settledAnimalCount } from '../remains'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
@@ -30,6 +31,7 @@ export interface CampCookingView {
   supplies: Supply[]
   sites: Site[]
   freeKg: number
+  cutEnergy: number
   disposable?: string
 }
 interface Choice { decision: AgentDecision; thought: string; camp: CampPlan }
@@ -62,17 +64,16 @@ export function placeHearthPiece(world: World, person: Human, action: CampAction
   return true
 }
 
-export function perceiveCampCooking(world: World, person: Human, view: AgentPerception): CampCookingView | undefined {
+export function perceiveCampCooking(world: World, person: Human, view: AgentPerception, vicinity: MaterialVicinity): CampCookingView | undefined {
   if (!view.illuminated || view.onBurningGround) return
   const previous = view.illuminationMind?.camp
   const cooking = !!previous?.fetchId || view.hunger >= 15 || (view.thermalLoad ?? 0) <= -25
   const visible = (p: Position) => distance(person, p) <= SIGHT_RADIUS && canSeeAcrossRelief(world, person, p)
-  const supplies: Supply[] = [], hands: MaterialObject[] = []
+  const supplies: Supply[] = []
   for (const o of world.objects ?? []) {
-    if (!cooking && !o.parts[0]?.fireStone) continue
+    if (!cooking && !o.parts[0]?.fireStone && o.parts[0]?.kind !== 'meat') continue
     const loc = o.location, held = loc.kind === 'carried'
     if (o.implement || loc.tool || (held && (loc.humanId !== person.id || loc.worn))) continue
-    if (held) hands.push(o)
     const kind = foodStage(o) ?? hearthIngredient(o)
     if (!kind || (!held && !visible(loc))) continue
     const pos = held ? person : loc
@@ -89,13 +90,18 @@ export function perceiveCampCooking(world: World, person: Human, view: AgentPerc
     if (!visible(stone) && !supplies.some(s => s.id === stone.id)) flints.push({ ...stone })
   }
   flints.splice(6)
-  const sightingsOnly: CampCookingView = { flints, rememberedCamp, supplies, sites: [], freeKg: 0 }
-  if (!cooking) return sightingsOnly
-  for (const body of world.remains ?? []) {
+  const bodies = world.remains ?? []
+  for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
+    const body = bodies[i]
     if (!canHarvestMeat(body) || !visible(body) || !isExposedGround(world, cellAt(world, body))) continue
     supplies.push({ kind: 'body', id: body.sourceId, x: body.x, y: body.y, held: false, atHand: inReach(world, person, body), mass: meatServingKg, cell: cellAt(world, body) })
   }
-  if (!previous?.fetchId && (view.thermalLoad ?? 0) > -25 && !supplies.some(s => s.kind === 'body' || s.kind === 'raw' || s.kind === 'cooked')) return sightingsOnly
+  const freeKg = availableCarryMass(world, person, vicinity.held, vicinity.equipped)
+  const cutEnergy = meatCutEnergy(vicinity.equipped.some(o => o.implement?.kind === 'scraper' && functionalImplement(o)))
+  const sightingsOnly: CampCookingView = { flints, rememberedCamp, supplies, sites: [], freeKg, cutEnergy }
+  // Satiated travellers can see food without choosing a hearth or inspecting firewood.
+  if (!cooking || (!previous?.fetchId && (view.thermalLoad ?? 0) > -25 &&
+      !supplies.some(s => s.kind === 'body' || s.kind === 'raw' || s.kind === 'cooked'))) return sightingsOnly
   const { width, height } = world
   const sites: Site[] = []
   const occupied = (cell: number) => world.humans.some(h => h.health > 0 && cellAt(world, h) === cell) ||
@@ -128,8 +134,8 @@ export function perceiveCampCooking(world: World, person: Human, view: AgentPerc
       atHand: inReach(world, person, tree), mass: materialProperties.branch.mass })
   }
   supplies.sort((a, b) => distance(person, a) - distance(person, b) || a.id.localeCompare(b.id))
-  const disposable = hands.find(o => !o.implement && !hearthIngredient(o) && !foodStage(o) && o.parts.length === 1)
-  return { flints, rememberedCamp, supplies, sites, freeKg: availableCarryMass(world, person, hands), disposable: disposable?.id }
+  const disposable = vicinity.held.find(o => !o.implement && !hearthIngredient(o) && !foodStage(o) && o.parts.length === 1)
+  return { ...sightingsOnly, sites, disposable: disposable?.id }
 }
 
 /** All logistics have physical actions. Releasing the plan for an emergency leaves the pieces where they are. */

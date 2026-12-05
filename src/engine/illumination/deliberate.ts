@@ -48,10 +48,7 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   if (hunt) return select(hunt.decision, { interrupted: true, thought: hunt.thought })
   if (protection) return select(protection.decision, { interrupted: true, thought: protection.reason })
   const project = chooseEndeavour(view)
-  const memories = view.illuminationMind?.landmarks
-  const provisions = memories?.length ? { ...view, spatialMemory: [...view.spatialMemory,
-    ...memories.map(s => ({ x: s.x, y: s.y, kind: s.kind, timestamp: s.at, strength: 0.75 }))] } : view
-  const survival = chooseSurvival(provisions, view.illuminationMind?.survival, project?.excursionSeconds)
+  const survival = chooseSurvival(view, view.illuminationMind?.survival, project?.excursionSeconds)
   const strain = Math.abs(view.thermalLoad ?? 0)
   // An approaching body still has to eat or drink. Compare the remaining known leg with its health reserve
   // before letting a one-cell comfort difference repeatedly undo progress to the same supply.

@@ -1,6 +1,6 @@
 import type { ReportIntention } from '../illumination/mind'
 import type { NeuralKind } from '../../types/neural'
-import type { MaterialAction } from '../../types/materials'
+import type { CraftedImplementKind, MaterialAction } from '../../types/materials'
 import type { Knowledge } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
 import { LocalLearningBrain } from './LocalLearningBrain'
@@ -45,8 +45,16 @@ export class NeuralLearningBrain extends LocalLearningBrain {
     for (const action of view.materialOptions ?? []) {
       if (gestureEstimates[action.gesture] === undefined) gestureEstimates[action.gesture] = predict(action.gesture)
     }
+    const workshop = view.workshop && { ...view.workshop }
+    if (workshop) {
+      const estimates: Partial<Record<CraftedImplementKind, number>> = {}
+      for (const site of workshop.options) {
+        if (site.action === 'shape' && estimates[site.kind] === undefined) estimates[site.kind] = predict(site.kind)
+      }
+      workshop.shapingEstimates = estimates
+    }
     return super.decide({
-      ...view, knowledge, waterKnowledge, gestureEstimates,
+      ...view, knowledge, waterKnowledge, gestureEstimates, workshop,
       meals: view.meals && !view.illuminated ? { ...view.meals,
         raw: interpret('rawMeat', view.meals.raw), cooked: interpret('cookedMeat', view.meals.cooked) } : view.meals,
       thermalPrediction: Math.abs(view.thermalLoad ?? 0) >= 18 ? predict((view.thermalLoad ?? 0) < 0 ? 'coldExposure' : 'heatExposure') : 0,

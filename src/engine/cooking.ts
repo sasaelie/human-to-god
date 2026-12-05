@@ -24,6 +24,9 @@ export interface MealPerception {
   sawCooking: boolean
 }
 
+/** Physical effort required for one cut, with the implement actually held. */
+export function meatCutEnergy(hasScraper: boolean): number { return hasScraper ? 0.2 : 0.5 }
+
 export const cookingExposure = 5
 const handRangeSquared = materialReach ** 2
 export const meatServingKg = materialProperties.meat.mass
@@ -108,7 +111,7 @@ export function visibleCookingFire(world: World, human: Human, sight: number, ta
 }
 
 export function perceiveMeals(world: World, human: Human, vicinity: MaterialVicinity, sight: number): MealPerception | undefined {
-  const cutCost = vicinity.equipped.some(piece => piece.implement?.kind === 'scraper' && functionalImplement(piece)) ? 0.2 : 0.5
+  const cutCost = meatCutEnergy(vicinity.equipped.some(piece => piece.implement?.kind === 'scraper' && functionalImplement(piece)))
   const bodyId = availableCarryMass(world, human, vicinity.held, vicinity.equipped) >= meatServingKg && human.energy >= cutCost
     ? nearbyBody(world, human)?.sourceId : undefined
   const portions: MealPerception['portions'] = []
@@ -141,7 +144,7 @@ export function placeMeatFromRemains(world: World, body: Remains, point: Positio
 
 function cutMeat(world: World, human: Human, id: string): void {
   const scraper = workingImplement(world, human, 'scraper')
-  const cost = scraper ? 0.2 : 0.5
+  const cost = meatCutEnergy(!!scraper)
   if (human.energy < cost || availableCarryMass(world, human) < meatServingKg) return
   const body = nearbyBody(world, human, id)
   if (!body) return

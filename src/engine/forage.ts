@@ -1,7 +1,7 @@
 import { isFlooded } from './disasterTerrain'
 import type { ForagePatch, Position, World } from '../types/simulation'
 import { isBurned } from './burnScars'
-import { snowDepthAt } from './climate'
+import { snowDepthAt, soilMoistureAt } from './climate'
 
 const growthPerSecond = 0.003
 interface ForageIndex { patches: ForagePatch[]; byCell: Map<number, ForagePatch> }
@@ -16,14 +16,20 @@ function indexOf(world: World): ForageIndex {
   return index
 }
 
+function supportsForage(world: World, cell: number): boolean {
+  const tile = world.tiles[cell]
+  return !!tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) && !isFlooded(world, cell)
+}
+
 function edibleCell(world: World, spot: Position): number {
   if (spot.x < 0 || spot.y < 0 || spot.x >= world.width || spot.y >= world.height) return -1
   const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
-  const tile = world.tiles[cell]
-  return tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) && !isFlooded(world, cell) ? cell : -1
+  return supportsForage(world, cell) ? cell : -1
 }
 
-function grown(patch: ForagePatch, at: number): number {
+// Earlier saves only recorded the last harvest. Settle their accrued stock under
+// the old rule up to the saved clock; subsequent ticks account for moisture explicitly.
+function savedStock(patch: ForagePatch, at: number): number {
   return Math.min(1, patch.remaining + Math.max(0, at - patch.at) * growthPerSecond)
 }
 
@@ -38,7 +44,7 @@ export function availableForage(world: World, spot: Position, at = world.elapsed
   const cell = edibleCell(world, spot)
   if (cell < 0) return 0
   const patch = world.foragePatches && indexOf(world).byCell.get(cell)
-  return reachableForage(world, cell, patch ? grown(patch, at) : 1)
+  return reachableForage(world, cell, patch ? savedStock(patch, Math.min(at, world.elapsedSeconds)) : 1)
 }
 
 export function takeForage(world: World, spot: Position, requested: number): number {
@@ -46,7 +52,7 @@ export function takeForage(world: World, spot: Position, requested: number): num
   const cell = edibleCell(world, spot)
   if (cell < 0) return 0
   const index = indexOf(world), prior = index.byCell.get(cell), now = world.elapsedSeconds
-  const stock = prior ? grown(prior, now) : 1
+  const stock = prior ? savedStock(prior, now) : 1
   const taken = Math.min(requested, reachableForage(world, cell, stock))
   if (!taken) return 0
   if (prior) {
@@ -60,14 +66,25 @@ export function takeForage(world: World, spot: Position, requested: number): num
   return taken
 }
 
-/** Drop fully regrown records occasionally; no growth loop for every tile or tick. */
-export function pruneForage(world: World): void {
-  if (!world.foragePatches?.length) return
+/** Integrate just this interval and only on previously grazed patches. Snow hides stock separately. */
+export function advanceForage(world: World, until: number): void {
+  const now = world.elapsedSeconds
+  if (!world.foragePatches?.length || !Number.isFinite(until) || until < now) return
   const index = indexOf(world)
   let keep = 0
   for (const patch of index.patches) {
-    if (grown(patch, world.elapsedSeconds) === 1) index.byCell.delete(patch.cell)
+    const stock = savedStock(patch, now)
+    const duration = Math.max(0, until - Math.max(now, patch.at))
+    const growth = duration > 0 && supportsForage(world, patch.cell)
+      ? duration * growthPerSecond * soilMoistureAt(world, patch.cell) : 0
+    patch.remaining = Math.min(1, stock + growth)
+    patch.at = Math.max(patch.at, until)
+    if (patch.remaining === 1) index.byCell.delete(patch.cell)
     else index.patches[keep++] = patch
   }
   index.patches.length = keep
+}
+
+export function pruneForage(world: World): void {
+  advanceForage(world, world.elapsedSeconds)
 }

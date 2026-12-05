@@ -18,7 +18,7 @@ Une loi appartient au système qui produit l’effet. Un geste divin, un geste h
 
 ## 2. Partir de l’existant
 
-Le moteur distingue déjà dix matières. Les pièces peuvent avoir une masse, une provenance, un emplacement et de l’usure. Les tests suivent notamment les fragments d’os, le bois transporté et le sel entre saumure, cristaux et débordement. L’eau courante, le sol et le climat ont leurs propres représentations. L’humidité et la neige évoluent principalement par bandes de terrain. Le fourrage prélevé repousse aujourd’hui à un taux fixe. [Matières](src/types/materials.ts) · [Chimie](src/engine/chemistry.ts) · [Sol et climat](src/engine/climate.ts) · [Fourrage](src/engine/forage.ts)
+Le moteur distingue déjà dix matières. Les pièces peuvent avoir une masse, une provenance, un emplacement et de l’usure. Les tests suivent notamment les fragments d’os, le bois transporté et le sel entre saumure, cristaux et débordement. L’eau courante, le sol et le climat ont leurs propres représentations. L’humidité et la neige évoluent principalement par bandes de terrain. En 0.14.1, le fourrage prélevé repoussait à un taux fixe. Le premier couplage entre humidité et repousse est décrit dans la [spécification de la 0.14.2](SPEC.md#du-geste-à-sa-conséquence-0142). [Matières](src/types/materials.ts) · [Chimie](src/engine/chemistry.ts) · [Sol et climat](src/engine/climate.ts) · [Fourrage](src/engine/forage.ts)
 
 | Famille | Première question à résoudre | Preuve attendue |
 |---|---|---|

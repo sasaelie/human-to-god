@@ -5,12 +5,14 @@ import { remember } from './brain/cognitiveMemory'
 import { applyInjury } from './bodyHealth'
 import { logHuman, recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
+import { normalSpeedTime, walkTime } from './systems/humanMovement'
 
 type Body = Human | Animal
 type Source = 'hearth' | 'wildfire' | 'torch'
 export interface FlameInterval { duration: number; intensity: number; source: 'hearth' | 'wildfire' }
 interface Start extends Position { body: Body }
-interface MovingTip extends Position { end: Position; duration: number; previousCarrier?: string; carrier?: string }
+interface TravelClock { stopsAt: number; slowUntil: number; normalTime: number }
+interface MovingTip extends Position { end: Position; travel: TravelClock; duration: number; previousCarrier?: string; carrier?: string }
 interface ContactStep {
   dt: number
   cells: ReadonlyMap<number, FlameInterval>
@@ -54,14 +56,28 @@ function visitPath(width: number, from: Position, to: Position, visit: (cell: nu
   }
 }
 
+function travelClock(dt: number, body?: Body, walks?: ReadonlyMap<Human, number>): TravelClock {
+  const walked = body?.kind === 'human' && walks?.get(body)
+  // Bodies carried by a canoe and wildlife follow the supplied start/end positions over the full step.
+  const stopsAt = walked || dt
+  const slowUntil = walked && body?.kind === 'human' ? Math.min(walked, body.slowRemaining) : 0
+  return { stopsAt, slowUntil, normalTime: normalSpeedTime(stopsAt, slowUntil) }
+}
+
+function fractionAt(travel: TravelClock, at: number): number {
+  return at >= travel.stopsAt ? 1 : normalSpeedTime(at, travel.slowUntil) / travel.normalTime
+}
+
 /** Bin the swept tip once; its carrier's body is never considered a contact with its own flame. */
-function indexTips(world: World, step: ContactStep): Map<number, Set<MovingTip>> | undefined {
+function indexTips(world: World, step: ContactStep, walks?: ReadonlyMap<Human, number>): Map<number, Set<MovingTip>> | undefined {
   if (!step.tips.length) return
   const bins = new Map<number, Set<MovingTip>>()
   for (const tip of step.tips) {
     const location = tip.object.location
-    const end = location.kind === 'ground' ? location : step.starts.get(location.humanId)?.body
-    const moving: MovingTip = { x: tip.x, y: tip.y, end: end ?? tip, duration: tip.duration,
+    const carrier = location.kind === 'carried' ? step.starts.get(location.humanId)?.body : undefined
+    const end = location.kind === 'ground' ? location : carrier ?? tip
+    const moving: MovingTip = { x: tip.x, y: tip.y, end: { x: end.x, y: end.y }, duration: tip.duration,
+      travel: travelClock(step.dt, tip.carrier === carrier?.id ? carrier : undefined, walks),
       previousCarrier: tip.carrier, carrier: location.kind === 'carried' ? location.humanId : undefined }
     visitPath(world.width, tip, moving.end, cell => {
       const col = cell % world.width, row = Math.floor(cell / world.width)
@@ -81,39 +97,62 @@ function addEdges(edges: Edge[], start: number, end: number, intensity: number, 
   if (end > start && intensity > 0) edges.push({ time: start, change: intensity, source }, { time: end, change: -intensity, source })
 }
 
-function torchEdges(edges: Edge[], tip: MovingTip, start: Start, dt: number): void {
-  const end = start.body
-  if (tip.carrier === end.id || tip.previousCarrier === end.id) return
-  const x = start.x - tip.x, y = start.y - tip.y
-  const dx = (end.x - start.x) - (tip.end.x - tip.x), dy = (end.y - start.y) - (tip.end.y - tip.y)
+function torchSegment(edges: Edge[], from: number, to: number, x: number, y: number, dx: number, dy: number): void {
   const a = dx * dx + dy * dy, c = x * x + y * y - torchRadius ** 2
   if (!a) {
-    if (c < 0) addEdges(edges, 0, Math.min(dt, tip.duration), torchIntensity, 'torch')
+    if (c < 0) addEdges(edges, from, to, torchIntensity, 'torch')
     return
   }
   const b = x * dx + y * dy, determinant = b * b - a * c
   if (determinant <= 0) return
   const half = Math.sqrt(determinant)
-  addEdges(edges, Math.max(0, dt * (-b - half) / a), Math.min(tip.duration, dt, dt * (-b + half) / a), torchIntensity, 'torch')
+  const duration = to - from
+  addEdges(edges, from + duration * Math.max(0, (-b - half) / a),
+    from + duration * Math.min(1, (-b + half) / a), torchIntensity, 'torch')
 }
 
-function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<number, Set<MovingTip>>) {
+function torchEdges(edges: Edge[], tip: MovingTip, start: Start, travel: TravelClock, dt: number): void {
+  if (tip.carrier === start.body.id || tip.previousCarrier === start.body.id) return
+  const last = Math.min(dt, tip.duration)
+  const changes = [travel.slowUntil, travel.stopsAt, tip.travel.slowUntil, tip.travel.stopsAt]
+    .filter(time => time > 0 && time < last).sort((a, b) => a - b)
+  changes.push(last)
+  const dx = start.body.x - start.x, dy = start.body.y - start.y
+  const tipDx = tip.end.x - tip.x, tipDy = tip.end.y - tip.y
+  let from = 0, x = start.x - tip.x, y = start.y - tip.y
+  for (const to of changes) {
+    if (to <= from) continue
+    const bodyPart = fractionAt(travel, to), tipPart = fractionAt(tip.travel, to)
+    const nextX = start.x - tip.x + bodyPart * dx - tipPart * tipDx
+    const nextY = start.y - tip.y + bodyPart * dy - tipPart * tipDy
+    torchSegment(edges, from, to, x, y, nextX - x, nextY - y)
+    from = to; x = nextX; y = nextY
+  }
+}
+
+function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<number, Set<MovingTip>>, walks?: ReadonlyMap<Human, number>) {
   const body = start.body
   const cell = Math.floor(start.y) * world.width + Math.floor(start.x)
   if (Math.floor(body.x) === Math.floor(start.x) && Math.floor(body.y) === Math.floor(start.y) &&
       !step.cells.has(cell) && !bins?.has(cell)) return
   const edges: Edge[] = []
+  const travel = travelClock(step.dt, body, walks)
   let nearby: Set<MovingTip> | undefined
   visitPath(world.width, start, body, (index, enter, leave) => {
     const fire = step.cells.get(index)
-    if (fire) addEdges(edges, enter * step.dt, Math.min(leave * step.dt, fire.duration), fire.intensity, fire.source)
+    if (fire) addEdges(edges, walkTime(enter * travel.normalTime, travel.slowUntil),
+      Math.min(walkTime(leave * travel.normalTime, travel.slowUntil), fire.duration), fire.intensity, fire.source)
     const group = bins?.get(index)
     if (group) {
       nearby ??= new Set()
       for (const tip of group) nearby.add(tip)
     }
   })
-  if (nearby) for (const tip of nearby) torchEdges(edges, tip, start, step.dt)
+  if (travel.stopsAt < step.dt) {
+    const fire = step.cells.get(Math.floor(body.y) * world.width + Math.floor(body.x))
+    if (fire) addEdges(edges, travel.stopsAt, Math.min(step.dt, fire.duration), fire.intensity, fire.source)
+  }
+  if (nearby) for (const tip of nearby) torchEdges(edges, tip, start, travel, step.dt)
   if (!edges.length) return
   edges.sort((a, b) => a.time - b.time)
   let hearth = 0, wildfire = 0, torch = 0, dose = 0, previous = edges[0].time
@@ -140,8 +179,8 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
     previous = edge.time
   }
   if (!(dose > 0)) return
-  const fraction = at / step.dt
-  return { dose, startsAfter: edges[0].time, cause: causes[source], at: world.elapsedSeconds + at,
+  const fraction = fractionAt(travel, at)
+  return { dose, travel, startsAfter: edges[0].time, cause: causes[source], at: world.elapsedSeconds + at,
     spot: { x: start.x + (body.x - start.x) * fraction, y: start.y + (body.y - start.y) * fraction } }
 }
 
@@ -149,19 +188,20 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
 export function finishFireStep(
   world: World, step: ContactStep,
   priorDeath?: (human: Human, before: number, from: Position) => { after: number; cause: string } | undefined,
+  walks?: ReadonlyMap<Human, number>,
 ): ReadonlySet<Human> | undefined {
   let burned: Set<Human> | undefined
-  const bins = indexTips(world, step)
+  const bins = indexTips(world, step, walks)
   for (const group of [world.humans, world.animals]) {
     for (let i = group.length - 1; i >= 0; i--) {
       const body = group[i], start = step.starts.get(body.id)
       if (!start || (body.health ?? 100) <= 0) continue
-      const contact = contactFor(world, step, start, bins)
+      const contact = contactFor(world, step, start, bins, walks)
       if (!contact) continue
       if (body.kind === 'human' && contact.startsAfter > 0 && priorDeath) {
         const earlier = priorDeath(body, contact.startsAfter, start)
         if (earlier) {
-          const fraction = earlier.after / step.dt
+          const fraction = fractionAt(contact.travel, earlier.after)
           body.x = start.x + (body.x - start.x) * fraction
           body.y = start.y + (body.y - start.y) * fraction
           applyInjury(body, body.health)

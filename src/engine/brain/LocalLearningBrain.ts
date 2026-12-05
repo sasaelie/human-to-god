@@ -1,7 +1,7 @@
 import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
-import { explorationRoute } from '../illumination/routes'
+import { explorationRoute, routeTo } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
 import { WILDLIFE } from '../constants'
 import { sensoryOptions } from './sensoryLearning'
@@ -11,7 +11,7 @@ import { shelterChoice } from './shelterLearning'
 import { dangerPressure, minimumDangerPressure } from './perceivedDanger'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position } from '../../types/simulation'
-import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity } from './AgentBrain'
+import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity, VisibleHide } from './AgentBrain'
 import { isWaterKind } from './waterKnowledge'
 import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
@@ -153,15 +153,30 @@ function warmthInterest(view: AgentPerception): number {
 }
 
 function chooseHide(view: AgentPerception, energy: number, warmth: number): ToolOption[] {
-  const hide = view.visibleHide ?? (view.hideSourceHere ?
-    { x: view.x, y: view.y, id: view.hideSourceHere, kind: 'remains', inReach: true } as const : undefined)
-  if (!hide) return []
+  const first: VisibleHide | undefined = view.visibleHide ?? (view.hideSourceHere ?
+    { x: view.x, y: view.y, id: view.hideSourceHere, kind: 'remains', inReach: true } : undefined)
+  if (!first || first.carryBlocked || view.wornHideId) return []
+  let hide = first
+  let route: ReturnType<typeof routeTo>
+  if (!first.inReach && view.illuminated && view.navigation) {
+    let bestTime = Infinity
+    for (const candidate of view.visibleHides ?? [first]) {
+      if (candidate.carryBlocked) continue
+      // A hide lies on the ground. Unlike drinking from the bank, taking it requires continuous access to its cell.
+      const path = routeTo(view, candidate)
+      if (!path?.complete || path.distance < 1e-8) continue
+      const time = path.seconds + (path.dangerSeconds ?? 0)
+      if (time < bestTime) { bestTime = time; hide = candidate; route = path }
+    }
+    if (!route) return []
+  } else if (hide.directPathBlocked) return []
   const practice = view.hideKnowledge ?? unknown
   const witnessed = view.materialKnowledge?.find(item =>
     item.gesture === 'wear' && item.material === 'hide' && item.source === 'observation')
   let action: AgentDecision
   if (!hide.inReach) {
-    action = steer(view, { x: hide.x - view.x, y: hide.y - view.y }, 'seekHide', hide.id)
+    action = route ? { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'seekHide', targetId: hide.id } :
+      steer(view, { x: hide.x - view.x, y: hide.y - view.y }, 'seekHide', hide.id)
     if (action.type !== 'move') return []
   } else if (hide.kind === 'remains') {
     if (view.energy < 4) return []
@@ -170,7 +185,7 @@ function chooseHide(view: AgentPerception, energy: number, warmth: number): Tool
     if (view.energy < 0.35) return []
     action = { type: 'manipulate', action: { gesture: hide.kind === 'held' ? 'wear' : 'take', targetId: hide.id } }
   }
-  const proximity = hide.inReach ? 1 : 1 / (1 + distance(view, hide) * 0.1)
+  const proximity = hide.inReach ? 1 : 1 / (1 + (route?.distance ?? distance(view, hide)) * 0.1)
   const toolValue = hide.inReach ? Math.max(0, practice.value) * practice.confidence * energy : 0
   // Seeing someone use the material can prompt imitation. Only personal relief or revelation predicts warmth.
   const curiosity = energy * (1 - 0.75 * practice.confidence) * proximity

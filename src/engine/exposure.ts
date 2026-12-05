@@ -213,7 +213,8 @@ export function thermalTarget(exchange: number): number {
 }
 
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
-export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number): BodyExposure {
+export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number,
+  walking = human.activity === 'acting' && !!human.moveDirection): BodyExposure {
   const cave = shelteredCave(world, human)
   const hut = !cave && shelteredHut(world, human, human.id)
   const underRoof = !!cave || !!hut
@@ -244,7 +245,7 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const windLoss = Math.min(1, wind / 36) * (5 * coldAir + 2 * hotAir)
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
   const clothing = human.hide ? 3.5 : 0
-  const work = human.moveDirection && human.activity === 'acting' ? 2 : 0
+  const work = walking ? 2 : 0
   const warmth = flameWarmthAt(world, human)
   const exchange = air + sunlight + work + warmth + 5 * humidity * hotAir
     - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)

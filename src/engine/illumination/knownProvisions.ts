@@ -1,23 +1,212 @@
-import type { AgentPerception } from '../brain/AgentBrain'
-import { HYDRATION, RESOURCES, WILDLIFE } from '../constants'
-import { observesCell, routeTo } from './routes'
+import type { Position } from '../../types/simulation'
+import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
+import { materialReach } from '../materials'
+import { SIGHT_RADIUS } from '../systems/perceptionIndex'
+import { SECONDS_PER_DAY } from '../worldUnits'
+import { arrivalRisk, observesCell, routeTo } from './routes'
 
-/** Before an optional excursion, estimate a journey back to a real provision or an unverified recollection. */
-export function travelTimeToProvision(view: AgentPerception, kind: 'food' | 'water'): number | undefined {
-  const reach = kind === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius
-  for (const entity of view.nearby) {
-    if (kind === 'water' ? entity.kind !== 'fresh_water' : entity.kind !== 'berry_safe' && entity.kind !== 'prey') continue
-    if (entity.inReach) return 0
-    const path = routeTo(view, entity, entity.kind === 'prey' ? WILDLIFE.contactRange : reach)
-    if (path?.complete) return path.seconds
+export type Need = 'food' | 'water'
+type Destination = Position & { id?: string }
+interface CheckedSite extends Position { need: Need; at: number }
+
+export interface SurvivalIntent {
+  need: Need
+  since: number
+  destination?: Destination
+  searching?: true
+  lastLevel?: number
+  rejected?: CheckedSite[]
+  preparation?: Position & { steps: number; quality: number; startedAt: number }
+  hunt?: { id: string; distance: number; progressAt: number; retryAt?: number }
+}
+
+export interface Opportunity {
+  target: Destination
+  decision: AgentDecision
+  seconds: number
+  cost: number
+  riskCost: number
+  reason: string
+  ready: boolean
+}
+
+const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
+const pursuitAllowance = 4 * DECISION_SECONDS
+const placeName = { water: 'un point d’eau', food: 'un lieu où trouver à manger' } as const
+export const safetyReserve = SECONDS_PER_DAY / 10
+
+function stillSame(a: Destination | undefined, b: Destination): boolean {
+  if (!a) return false
+  return a.id && b.id ? a.id === b.id : distance(a, b) < 1
+}
+
+/** Food sightings cover visible entities. Water sightings group distant banks, so only verify emptiness at contact. */
+export function disprovedResource(view: AgentPerception, need: Need, site: Readonly<Position>): boolean {
+  const radius = need === 'water' ? 1.5 : SIGHT_RADIUS - RESOURCES.eatRadius
+  if (distance(view, site) > radius || !observesCell(view, site)) return false
+  return !supplySeenAt(view, need, site)
+}
+
+function supplySeenAt(view: AgentPerception, need: Need, site: Readonly<Position>): boolean {
+  if (need === 'food' && view.campCooking?.supplies.some(s => !s.held && (s.kind === 'body' || s.kind === 'raw' || s.kind === 'cooked') &&
+      distance(s, site) <= RESOURCES.eatRadius)) return true
+  return view.nearby.some(e => distance(e, site) <= (need === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius) &&
+    (need === 'water' ? e.kind === 'fresh_water' : e.kind === 'berry_safe' || e.kind === 'prey'))
+}
+
+function checkedSites(view: AgentPerception, previous?: Readonly<SurvivalIntent>): CheckedSite[] {
+  const prior = previous?.rejected ?? view.illuminationMind?.checkedSites ?? []
+  const sites = prior.filter(site => view.time - site.at < RESOURCES.regrowthSeconds)
+  function check(need: Need, site: Position) {
+    if (!sites.some(s => s.need === need && distance(site, s) < 1) && disprovedResource(view, need, site))
+      sites.push({ need, x: site.x, y: site.y, at: view.time })
   }
-  const memories = [...view.spatialMemory.filter(site => site.strength > 0.1), ...(view.illuminationMind?.landmarks ?? [])]
-  const checked = view.illuminationMind?.survival?.rejected ?? view.illuminationMind?.checkedSites
-  for (const site of memories) {
-    if (site.kind !== kind || observesCell(view, site)) continue
-    if (checked?.some(s => s.need === kind &&
-        view.time - s.at < RESOURCES.regrowthSeconds && Math.hypot(s.x - site.x, s.y - site.y) < 1.5)) continue
-    const path = routeTo(view, site, reach)
-    if (path) return path.seconds
+  for (const site of view.illuminationMind?.landmarks ?? []) check(site.kind, site)
+  for (const memory of view.spatialMemory) {
+    if (memory.kind === 'water' || memory.kind === 'food') check(memory.kind, memory)
   }
+  if (previous?.destination && !previous.searching) check(previous.need, previous.destination)
+  return sites.slice(-6)
+}
+
+/** Measure the remaining known route, so the first steps of a useful detour still count as progress. */
+function updateHunt(view: AgentPerception, previous?: Readonly<SurvivalIntent>): SurvivalIntent['hunt'] {
+  const prior = previous?.hunt
+  if (!prior) return
+  const quarry = view.nearby.find(subject => subject.kind === 'prey' && subject.id === prior.id)
+  if (prior.retryAt !== undefined) {
+    if (view.time < prior.retryAt && !(quarry?.inReach && prior.distance > WILDLIFE.contactRange)) return { ...prior }
+    return
+  }
+  if (!quarry || previous?.destination?.id !== prior.id) return
+  const remaining = quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry)
+  if (remaining < prior.distance - 0.08) return { id: quarry.id, distance: remaining, progressAt: view.time }
+  if (view.time - prior.progressAt >= 6 * DECISION_SECONDS) return { ...prior, retryAt: view.time + 12 * DECISION_SECONDS }
+  return { ...prior }
+}
+
+function opportunities(view: AgentPerception, need: Need, checked: readonly CheckedSite[], huntState: SurvivalIntent['hunt'],
+  previous?: Readonly<SurvivalIntent>): { best?: Opportunity; returnSupply?: Opportunity; huntReserve?: number } {
+  let best: Opportunity | undefined, fastest: Opportunity | undefined, returnSupply: Opportunity | undefined
+  let huntReserve: number | undefined
+  const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
+  function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
+    riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true) {
+    // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
+    const committed = previous?.need === need && stillSame(previous.destination, target)
+    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
+    const option = { target, decision, seconds, cost, riskCost, reason, ready: decision.type !== 'move' }
+    if (!fastest || seconds < fastest.seconds) fastest = option
+    if (!best || cost < best.cost) best = option
+    if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
+  }
+  function canPursue(id: string, seconds: number): boolean {
+    // A real pursuit also spends energy getting to contact. Budget walking and the capture before setting off.
+    const exertion = PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * Math.abs(view.thermalLoad ?? 0) / 100)
+    const ongoing = huntState?.id === id && huntState.retryAt === undefined
+    const expected = WILDLIFE.huntAttemptEnergy + (ongoing ? 0 : seconds * exertion)
+    if (view.energy >= expected) return true
+    huntReserve = Math.min(huntReserve ?? Infinity, expected)
+    return false
+  }
+  function approach(target: Destination, reach: number, extra: number, reason: string,
+    options: { hunt?: boolean; recall?: boolean; subjectId?: string; cutting?: boolean } = {}) {
+    let path = routeTo(view, target, reach)
+    if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
+    if (!path || path.distance <= 0.001 || (options.hunt && target.id && !canPursue(target.id, path.seconds))) return
+    const uncertainty = path.complete ? 0 : safetyReserve / 2
+    const riskCost = (path.dangerSeconds ?? 0) + riskHorizon * arrivalRisk(view, path.destination)
+    const decision: AgentDecision = { type: 'move', direction: path.direction, waypoint: path.waypoint,
+      reason: options.recall ? 'recall' : 'approach', ...(options.subjectId && { targetId: options.subjectId }) }
+    const acquisition = DECISION_SECONDS + (options.hunt ? pursuitAllowance : options.cutting ? DECISION_SECONDS : 0)
+    // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
+    // Planning an optional outing cannot reserve water there just because of that old report.
+    const canBudget = options.recall ? !observesCell(view, target) : path.complete
+    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget)
+  }
+  for (const subject of view.nearby) {
+    const hunt = subject.kind === 'prey'
+    if (need === 'water' ? subject.kind !== 'fresh_water' : subject.kind !== 'berry_safe' && !hunt) continue
+    if (hunt && huntState?.id === subject.id && huntState.retryAt !== undefined) continue
+    const target = { x: subject.x, y: subject.y, id: subject.id }
+    // A mobile prey can escape a hunt. Stationary food needs less time and energy at equal distance.
+    const huntCost = hunt ? pursuitAllowance : 0
+    if (subject.inReach && !subject.directPathBlocked) {
+      if (hunt && !canPursue(subject.id, 0)) continue
+      offer(target, { type: 'interact', targetId: subject.id }, DECISION_SECONDS + huntCost, 0,
+        need === 'water' ? 'Je peux boire ici avant de repartir.' : hunt ? 'Cette proie est à ma portée. J’essaie de la capturer.' : 'Je peux manger cette baie maintenant.')
+    } else {
+      approach(target, hunt ? WILDLIFE.contactRange : need === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius, 0,
+        need === 'water' ? 'Je rejoins la berge où j’ai repéré de l’eau douce.' : hunt ? 'J’essaie de rejoindre la proie que je vois.' : 'Je rejoins les baies comestibles que j’ai repérées.',
+        { hunt, subjectId: subject.id })
+    }
+  }
+  if (need === 'food') {
+    // Debits, cooking, spoilage and a hunt's outcome belong to the interaction system.
+    if (view.basket?.berry === 'berry_safe') offer(view, { type: 'eatStored' }, DECISION_SECONDS, 0.1, 'Je mange la baie que j’avais gardée dans mon panier.')
+    for (const portion of view.meals?.portions ?? []) {
+      offer({ x: view.x, y: view.y, id: portion.id }, { type: 'eatMeat', targetId: portion.id }, DECISION_SECONDS,
+        portion.stage === 'cooked' ? -0.2 : 0.2, portion.stage === 'cooked' ? 'Je mange la viande déjà cuite.' : 'Cette portion est comestible. Je peux manger sans attendre une cuisson.')
+    }
+    const body = view.meals?.bodyId
+    if (body) offer({ x: view.x, y: view.y, id: body }, { type: 'cutMeat', targetId: body }, 2 * DECISION_SECONDS, 0, 'Je peux prélever une portion sur cette dépouille fraîche, puis la manger.')
+    const camp = view.campCooking
+    if (camp) for (const piece of camp.supplies) {
+      if (piece.held || piece.atHand || (piece.kind !== 'body' && piece.kind !== 'cooked' && piece.kind !== 'raw')) continue
+      if (piece.kind === 'body' && (camp.freeKg < piece.mass || view.energy < camp.cutEnergy)) continue
+      approach(piece, materialReach * 0.95, 0,
+        piece.kind === 'body' ? 'Je vais prélever de quoi manger sur la dépouille que je vois.' : 'Je rejoins la portion comestible que je vois au sol.',
+        { cutting: piece.kind === 'body' })
+    }
+  }
+  // Following a report or the last known position cannot consume an unseen entity.
+  // On arrival, the next decision has to find a real target to complete the action.
+  function recall(point: Destination, evidence: number) {
+    if (distance(view, point) <= 1.5 || disprovedResource(view, need, point) || checked.some(s => s.need === need && distance(s, point) < 1.5)) return
+    // Visible supplies already competed above with their actual routes and requirements.
+    // A report near an inaccessible or exhausted prey must not offer a second, cheaper route to the same area.
+    if (supplySeenAt(view, need, point)) return
+    approach(point, 1, (2 - evidence) * 3, 'Je retourne vérifier ' + placeName[need] + ' que je connais.', { recall: true })
+  }
+  if (previous?.need === need && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) recall(previous.destination, 1)
+  for (const place of view.spatialMemory) {
+    if (place.kind === need && place.strength > 0) recall({ x: place.x, y: place.y }, place.strength)
+  }
+  for (const landmark of view.illuminationMind?.landmarks ?? []) {
+    if (landmark.kind === need) recall({ x: landmark.x, y: landmark.y }, 0.75)
+  }
+  if (best && fastest && best !== fastest && fastest.riskCost > best.riskCost + DECISION_SECONDS && best.seconds > fastest.seconds) {
+    best.reason += ' Le trajet le plus court m’exposerait davantage au loup.'
+  }
+  return { best, returnSupply, huntReserve }
+}
+
+interface Provisions {
+  previous?: Readonly<SurvivalIntent>
+  checked: CheckedSite[]
+  hunt: SurvivalIntent['hunt']
+  food: ReturnType<typeof opportunities>
+  water: ReturnType<typeof opportunities>
+}
+
+// The same perception serves social projects, exploration and the final physiological decision.
+const estimates = new WeakMap<AgentPerception, Provisions>()
+
+export function provisionOptions(view: AgentPerception, previous = view.illuminationMind?.survival): Provisions {
+  const cached = estimates.get(view)
+  if (cached && cached.previous === previous) return cached
+  const checked = checkedSites(view, previous)
+  const hunt = updateHunt(view, previous)
+  const options = { previous, checked, hunt,
+    food: opportunities(view, 'food', checked, hunt, previous),
+    water: opportunities(view, 'water', checked, hunt, previous) }
+  estimates.set(view, options)
+  return options
+}
+
+/** Time until the provision can be used, excluding the final act of eating or drinking. */
+export function travelTimeToProvision(view: AgentPerception, need: Need): number | undefined {
+  const option = provisionOptions(view)[need].returnSupply
+  return option && option.seconds - DECISION_SECONDS
 }

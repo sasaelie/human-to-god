@@ -38,7 +38,7 @@ import { traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
 import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
-import { hideWithinReach, visibleHide } from '../remains'
+import { visibleHide, visibleHides } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
 import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire } from '../cooking'
 import { canHarvestBerry, consumeBerry } from './resourceSystem'
@@ -144,7 +144,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   }
   const waterKnowledge = getWaterKnowledge(human)
   const surroundings = materialsInReach(world, human, SIGHT_RADIUS)
-  const hide = visibleHide(world, human, SIGHT_RADIUS, surroundings)
+  const hides = visibleHides(world, human, SIGHT_RADIUS, surroundings)
+  const hide = hides[0]
   const materials = craftMaterialSources(world, human, surroundings)
   const walkableDirections = directions.filter(direction => walkable(world, human, direction)).map(direction => ({ ...direction }))
   const materialOptions = materialOpportunities(world, human, surroundings, localShrubs)
@@ -177,9 +178,9 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     implement: senseImplements(human, materialOptions, surroundings),
     fibresHere: !!materials.fiber, barkHere: !!materials.branch,
     visibleHide: hide,
+    ...(hides.length > 1 && { visibleHides: hides }),
     wornHideId: surroundings.equipped.find(object => object.location.kind === 'carried' && object.location.worn)?.id,
-    hideSourceHere: hide?.kind === 'remains' ? (hide.inReach ? hide.id : undefined) :
-      hide && hideWithinReach(world, human)?.sourceId,
+    hideSourceHere: human.hide ? undefined : hides.find(candidate => candidate.kind === 'remains' && candidate.inReach && !candidate.carryBlocked)?.id,
     hideKnowledge: { ...(human.hideKnowledge ?? unknownRest) },
     hideWarmth: human.hideWarmth && { ...human.hideWarmth },
     barkGuard: !!human.barkGuard,
@@ -202,13 +203,10 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     illuminationMind: human.illuminationMind && structuredClone(human.illuminationMind) }
   return { ...local, illuminationProject: observeProject(world, human, local, surroundings),
     workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
-    campCooking: perceiveCampCooking(world, human, local), socialLife: observeSocialLife(world, human, visiblePeers) }
+    campCooking: perceiveCampCooking(world, human, local, surroundings), socialLife: observeSocialLife(world, human, visiblePeers) }
 }
 
-function reinforced(
-  world: World, human: Human, brain: AgentBrain, previous: Readonly<Knowledge>, experience: Experience, context?: NeuralContext,
-): Knowledge {
-  if (experience.action !== 'useBasket') groundWord(world, human, experience)
+function recordNeuralOutcome(world: World, human: Human, brain: AgentBrain, experience: Experience, context?: NeuralContext): void {
   if (context && brain.observeOutcome) {
     const memory = human.neuralMemory && cloneNeuralMemory(human.neuralMemory)
     const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } })
@@ -216,6 +214,13 @@ function reinforced(
       human.neuralMemory = cloneNeuralMemory(next)
     }
   }
+}
+
+function reinforced(
+  world: World, human: Human, brain: AgentBrain, previous: Readonly<Knowledge>, experience: Experience, context?: NeuralContext,
+): Knowledge {
+  if (experience.action !== 'useBasket') groundWord(world, human, experience)
+  recordNeuralOutcome(world, human, brain, experience, context)
   const result = brain.learn({ ...previous }, experience)
   if (!result || !Number.isFinite(result.value) || !Number.isFinite(result.confidence)) return { ...previous }
   const learned: Knowledge = {
@@ -393,7 +398,11 @@ export function applyDecision(
   if (aboardCanoe(world, human.id)) return
   if (decision?.type === 'workTree') { resolveWoodcutting(world, human, decision); return }
   if (decision?.type === 'speak') { speakToPeer(world, human, decision.targetId, decision.concept); return }
-  if (decision?.type === 'craftImplement' || decision?.type === 'huntPredator') { resolveImplement(world, human, decision, random); return }
+  if (decision?.type === 'craftImplement' || decision?.type === 'huntPredator') {
+    const finishedTool = resolveImplement(world, human, decision, random)
+    if (finishedTool) recordNeuralOutcome(world, human, brain, finishedTool, context)
+    return
+  }
   if (decision?.type === 'buildHut') { applyHutWork(world, human, decision); return }
   if (decision?.type === 'setHearthPiece') { placeHearthPiece(world, human, decision); return }
   if (decision?.type === 'followHint') {
@@ -454,7 +463,9 @@ export function applyDecision(
     if (decision.reason === 'seekHide') {
       if (!decision.targetId) return
       const source = visibleHide(world, human, SIGHT_RADIUS, materialsInReach(world, human, SIGHT_RADIUS), decision.targetId)
-      if (!source || source.inReach || step.x * (source.x - human.x) + step.y * (source.y - human.y) <= 0) return
+      if (human.hide || !source || source.inReach || source.carryBlocked) return
+      if (!waypoint && (source.directPathBlocked || step.x * (source.x - human.x) + step.y * (source.y - human.y) <= 0)) return
+      if (waypoint) human.moveWaypoint = { ...waypoint }
       human.activity = 'acting'
       human.moveDirection = step
       logHuman(human, `Se rapproche pour examiner une peau.${hideMotiveNote(human, decision.purpose)}`)

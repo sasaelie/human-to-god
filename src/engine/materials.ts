@@ -12,6 +12,7 @@ import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, tre
 import { availableShrubFiber, harvestShrubFiber } from './systems/resourceSystem'
 import { SeededRandom } from './random'
 import { traversableFraction } from './terrainMovement'
+import { canSeeAcrossRelief } from './sight'
 
 const islandIds = ['main', 'northwest', 'southeast'] as const
 export const MATERIAL_PART_LIMIT = 6
@@ -274,7 +275,7 @@ export const materialReach = 1.65
 const reachSquared = materialReach ** 2
 function withinReach(world: World, human: Human, point: Position): boolean {
   return (human.x - point.x) ** 2 + (human.y - point.y) ** 2 <= reachSquared &&
-    traversableFraction(world, human, point) === 1
+    traversableFraction(world, human, point) === 1 && canSeeAcrossRelief(world, human, point)
 }
 
 function isHeld(object: MaterialObject, human: Human): boolean {
@@ -437,7 +438,7 @@ export function materialsInReach(world: World, human: Human, sight = 0): Materia
     } else {
       const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
       if (distance <= reachSquared) result.ground.push({ object, distance })
-      if (!human.hide && sight > 0 && distance <= sightSquared && wearableSpecies(object)) result.looseHides.push(object)
+      if (sight > 0 && distance <= sightSquared && wearableSpecies(object)) result.looseHides.push(object)
     }
   }
   return result

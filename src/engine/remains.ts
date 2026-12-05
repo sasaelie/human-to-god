@@ -1,8 +1,9 @@
 import { releaseCanoe } from './illumination/canoes'
-import type { Animal, Human, Remains, World } from '../types/simulation'
+import type { Animal, Human, Position, Remains, World } from '../types/simulation'
 import { BONES_DECAY_START, RESOURCES } from './constants'
 import type { VisibleHide } from './brain/AgentBrain'
 import { availableCarryMass, dropMaterialsAtDeath, hideMassKg, materialMass, materialReach, wearableSpecies, type MaterialVicinity } from './materials'
+import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
 import { reserveSerial } from './entityIds'
 import { archiveDeath, individualLabel } from './family'
@@ -35,48 +36,67 @@ export function settledAnimalCount(bodies: Remains[]): number {
   return first
 }
 
-function nearestHarvestableHide(world: World, human: Human, radius: number, free: number, sourceId?: string) {
+function* visibleHideBodies(world: World, human: Human, radius: number, targetId?: string) {
   const bodies = world.remains
-  if (human.hide || !bodies?.length || free <= 0) return
-  let best: (Remains & { species: Animal['species'] }) | undefined
-  let distance = radius ** 2
+  if (!bodies?.length) return
+  const limit = radius * radius
   for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
     const body = bodies[i]
-    if (!hasAvailableHide(body) || (sourceId !== undefined && body.sourceId !== sourceId)) continue
+    if (!hasAvailableHide(body) || (targetId !== undefined && body.sourceId !== targetId)) continue
     const squared = (body.x - human.x) ** 2 + (body.y - human.y) ** 2
-    if (squared > distance || hideMassKg[body.species] > free || traversableFraction(world, human, body) !== 1) continue
-    best = body
-    distance = squared
+    if (squared <= limit && canSeeAcrossRelief(world, human, body)) yield body
   }
-  return best
 }
 
 export function hideWithinReach(world: World, human: Human, sourceId?: string) {
-  return nearestHarvestableHide(world, human, RESOURCES.eatRadius, availableCarryMass(world, human), sourceId)
+  if (human.hide) return
+  const free = availableCarryMass(world, human)
+  if (free <= 0) return
+  let nearest: (Remains & { species: Animal['species'] }) | undefined
+  let range = Infinity
+  for (const body of visibleHideBodies(world, human, RESOURCES.eatRadius, sourceId)) {
+    const distance = Math.hypot(body.x - human.x, body.y - human.y)
+    if (hideMassKg[body.species] <= free && distance <= range && traversableFraction(world, human, body) === 1) {
+      nearest = body
+      range = distance
+    }
+  }
+  return nearest
 }
 
-/** Perceive only a real, reachable source. Handling range depends on the next physical gesture. */
-export function visibleHide(world: World, human: Human, sight: number, vicinity: MaterialVicinity, targetId?: string): VisibleHide | undefined {
-  if (human.hide) return
-  const held = vicinity.held.find(object => wearableSpecies(object) && (!targetId || object.id === targetId))
-  if (held) return { id: held.id, kind: 'held', x: human.x, y: human.y, inReach: true }
+/** A bank can interrupt contact with a hide while leaving it in plain sight. */
+export function visibleHides(world: World, human: Human, sight: number, vicinity: MaterialVicinity, targetId?: string): VisibleHide[] {
   const free = availableCarryMass(world, human, vicinity.held, vicinity.equipped)
-  let best: VisibleHide | undefined
-  let range = sight
-  const body = nearestHarvestableHide(world, human, sight, free, targetId)
-  if (body) {
-    range = Math.hypot(body.x - human.x, body.y - human.y)
-    best = { id: body.sourceId, kind: 'remains', x: body.x, y: body.y, inReach: range <= RESOURCES.eatRadius }
+  const candidates: VisibleHide[] = []
+  for (const object of vicinity.held) {
+    if (wearableSpecies(object) && (!targetId || object.id === targetId)) {
+      candidates.push({ id: object.id, kind: 'held', x: human.x, y: human.y, inReach: true })
+    }
+  }
+  function add(id: string, kind: 'ground' | 'remains', spot: Position, reach: number, mass: number) {
+    const direct = traversableFraction(world, human, spot) === 1
+    candidates.push({ id, kind, x: spot.x, y: spot.y,
+      inReach: direct && Math.hypot(spot.x - human.x, spot.y - human.y) <= reach,
+      ...(mass > free && { carryBlocked: true as const }),
+      ...(!direct && { directPathBlocked: true as const }) })
+  }
+  for (const body of visibleHideBodies(world, human, sight, targetId)) {
+    add(body.sourceId, 'remains', body, RESOURCES.eatRadius, hideMassKg[body.species])
   }
   for (const object of vicinity.looseHides) {
     const spot = object.location
-    if (spot.kind !== 'ground' || (targetId && object.id !== targetId) || materialMass(object) > free) continue
-    const distance = Math.hypot(spot.x - human.x, spot.y - human.y)
-    if (distance > range || traversableFraction(world, human, spot) !== 1) continue
-    best = { id: object.id, kind: 'ground', x: spot.x, y: spot.y, inReach: distance <= materialReach }
-    range = distance
+    if (spot.kind !== 'ground' || (targetId && object.id !== targetId) ||
+        !canSeeAcrossRelief(world, human, spot)) continue
+    add(object.id, 'ground', spot, materialReach, materialMass(object))
   }
-  return best
+  return candidates.sort((a, b) => Number(b.kind === 'held') - Number(a.kind === 'held') ||
+    Number(!!a.carryBlocked) - Number(!!b.carryBlocked) || Number(b.inReach) - Number(a.inReach) ||
+    Number(!!a.directPathBlocked) - Number(!!b.directPathBlocked) ||
+    Math.hypot(a.x - human.x, a.y - human.y) - Math.hypot(b.x - human.x, b.y - human.y))
+}
+
+export function visibleHide(world: World, human: Human, sight: number, vicinity: MaterialVicinity, targetId?: string): VisibleHide | undefined {
+  return visibleHides(world, human, sight, vicinity, targetId)[0]
 }
 
 /** Finalize the individual's history before the body begins to decompose. */

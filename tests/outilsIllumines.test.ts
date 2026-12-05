@@ -30,6 +30,17 @@ function field() {
   return { world, human }
 }
 
+test('la première roche repérée mène au façonnage et la fiche indique pourquoi l’habitant la rejoint', () => {
+  const { world, human } = field()
+  const rock = depositMaterial(world, 'mineral', { x: 12.5, y: 7.5 }, 0.3)!
+  const game = new SimulationEngine(world)
+  game.advance(0.05)
+  assert.match(human.thought!.text, /matière repérée/)
+  assert.doesNotMatch(human.thought!.text, /souviens/)
+  for (let second = 0; second < 8 && !rock.implement; second++) game.advance(1)
+  assert.equal(rock.implement?.kind, 'scraper')
+})
+
 test('la vie autonome permet de façonner trois outils réels sans dupliquer leur matière ni occuper les deux mains', () => {
   const { world, human } = field()
   const pieces = ['branch', 'stone', 'mineral'].map(kind => depositMaterial(world, kind as 'branch'|'stone'|'mineral', pos)!)

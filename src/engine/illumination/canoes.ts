@@ -244,7 +244,7 @@ type Choice = BuildingChoice
 function walk(view: AgentPerception, point: Position, reach: number, thought: string): Choice | undefined {
   const path = routeTo(view, point, reach)
   if (!path || path.distance < 0.001) return
-  return { decision: { type: 'move', reason: 'recall', direction: path.direction, waypoint: path.waypoint }, thought, excursionSeconds: path.seconds }
+  return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint }, thought, excursionSeconds: path.seconds }
 }
 
 function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {

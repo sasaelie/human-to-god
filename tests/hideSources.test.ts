@@ -46,7 +46,7 @@ test('la recherche vise la peau entière au sol, puis ramasse et porte le même 
   assert.match(human.logs.at(-1) ?? '', /moins froid/)
 })
 
-test('la recherche rejette une cible lointaine, inaccessible, déjà prélevée ou trop lourde', () => {
+test('la recherche distingue une source hors de vue, séparée par l’eau, déjà prélevée ou trop lourde', () => {
   const { world, human } = meadow()
   human.hideWarmth = { value: 0.8, confidence: 0.9 }
   const body = { x: 16.5, y: 1.5, decay: 0, sourceId: 'animal-2', species: 'rabbit' as const, hideTaken: false }
@@ -59,7 +59,8 @@ test('la recherche rejette une cible lointaine, inaccessible, déjà prélevée 
   assert.ok(action.type === 'move' && action.reason === 'seekHide')
   const barrier = world.tiles[world.width + 4]
   barrier.freshwater = 'lake'
-  assert.equal(perceive(world, human).visibleHide, undefined)
+  const across = perceive(world, human).visibleHide
+  assert.ok(across?.directPathBlocked && !across.inReach)
   applyDecision(world, human, action, brain, rolls)
   assert.equal(human.moveDirection, undefined)
   delete barrier.freshwater
@@ -68,7 +69,8 @@ test('la recherche rejette une cible lointaine, inaccessible, déjà prélevée 
   assert.equal(human.moveDirection, undefined)
   const heavyHide = depositMaterial(world, 'hide', human, 30, body.sourceId)!
   heavyHide.parts[0].species = 'deer'
-  assert.equal(perceive(world, human).visibleHide, undefined)
+  const heavy = perceive(world, human).visibleHide
+  assert.ok(heavy?.id === heavyHide.id && heavy.inReach && heavy.carryBlocked)
 })
 
 test('observer le geste augmente les essais sans attribuer au témoin la chaleur ressentie par autrui', () => {

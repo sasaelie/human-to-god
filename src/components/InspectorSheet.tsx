@@ -14,6 +14,7 @@ import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
 import { MEDIUM_MEMORY_SECONDS, neuralMemoryCounts, SHORT_MEMORY_SECONDS } from '../engine/brain/neuralMemory'
 import { gestureLabels } from '../engine/brain/materialLearning'
+import { implementNames, isImplementKind } from '../engine/implementUse'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
 import type { MaterialAction } from '../types/materials'
 import type { NeuralKind } from '../types/neural'
@@ -291,6 +292,7 @@ function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
 }
 
 function experienceLabel(kind: NeuralKind) {
+  if (isImplementKind(kind)) return `Façonnage · ${implementNames[kind]}`
   if (isGesture(kind)) return gestureLabels[kind]
   if (kind === 'rawMeat') return 'Viande crue'
   if (kind === 'cookedMeat') return 'Viande cuite'

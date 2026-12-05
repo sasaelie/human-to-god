@@ -30,7 +30,8 @@ export interface MaterialPart {
   decay?: number
 }
 
-export type CraftedImplementKind = 'scraper' | 'mallet' | 'huntingStaff' | 'stoneAxe'
+export const craftedImplementKinds = ['huntingStaff', 'scraper', 'mallet', 'stoneAxe'] as const
+export type CraftedImplementKind = (typeof craftedImplementKinds)[number]
 
 export interface MaterialObject {
   implement?: { kind: CraftedImplementKind; uses: number }

@@ -194,6 +194,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Du geste à sa conséquence (0.14.2)
+
+Une peau peut être visible au-delà d’un obstacle. Un Illuminé peut contourner cet obstacle par un passage praticable, puis enfiler la peau une fois à portée. Le soulagement dépend ensuite de son exposition au froid. Lorsqu’un marcheur atteint sa destination avant sa prochaine décision, la dépense liée à la marche s’arrête avec le déplacement. Une flamme continue de le brûler si le point où il s’arrête reste exposé.
+
+Pour estimer les provisions accessibles avant un départ, un Illuminé tient compte de la nourriture qu’il porte et des portions comestibles qu’il peut effectivement rejoindre. La fiche distingue une cible qu’il vient de voir d’un lieu qu’il décide de vérifier de mémoire. Façonner un outil laisse une expérience du geste et de son résultat immédiat. Les effets de l’usage de l’outil peuvent être éprouvés ultérieurement.
+
+La repousse d’un pâturage entamé dépend de l’humidité du sol au cours du temps. La neige réduit la fraction accessible aux herbivores. Une amélioration des conditions agit sur la croissance à venir.
+
 ### Explorer et retrouver son chemin (0.14.1)
 
 Chaque Illuminé garde en mémoire le terrain qu’il a observé. Au fond d’une impasse, il peut revenir au dernier embranchement pour essayer un passage encore inconnu. S’il a inspecté toute la terre accessible, il peut s’arrêter. Sa mémoire du terrain est bornée et sauvegardée. Dans les parties plus anciennes, elle se construit à partir de la reprise.

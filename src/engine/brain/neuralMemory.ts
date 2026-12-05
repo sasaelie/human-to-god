@@ -3,6 +3,7 @@ import type { Position } from '../../types/simulation'
 import { survivalReward } from './survivalReward'
 import type { Experience } from './AgentBrain'
 import { materialGestures } from '../../types/materialPractice'
+import { craftedImplementKinds } from '../../types/materials'
 
 export const SHORT_MEMORY_SECONDS = 24
 export const MEDIUM_MEMORY_SECONDS = 300
@@ -13,7 +14,9 @@ const initialKinds = ['berry_safe', 'berry_toxic', 'prey', 'predator', 'human', 
   'basket', 'barkGuard', 'hide', 'rest'] as const satisfies readonly NeuralKind[]
 const materialKinds: readonly NeuralKind[] = [...initialKinds, ...materialGestures]
 const thermalKinds: readonly NeuralKind[] = [...materialKinds, 'coldExposure', 'heatExposure']
-const kinds: readonly NeuralKind[] = [...thermalKinds, 'rawMeat', 'cookedMeat']
+const mealKinds: readonly NeuralKind[] = [...thermalKinds, 'rawMeat', 'cookedMeat']
+// Keep existing output rows in place when a saved brain encounters new kinds for the first time.
+const kinds: readonly NeuralKind[] = [...mealKinds, ...craftedImplementKinds]
 const weightLimit = 4
 const clamp = (x: number, limit = 1): number => Math.max(-limit, Math.min(limit, x))
 
@@ -215,7 +218,7 @@ export function isNeuralMemory(value: unknown, at = Infinity, inside?: (point: P
   return record(value) && value.version === 1 && between(value.learned, 0, Number.MAX_SAFE_INTEGER) &&
     Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at, inside) &&
     episodes(value.retained, Math.min(mediumLimit, value.learned), at, inside) && weights(value.inputWeights, hidden * inputStride) &&
-    (weights(value.outputWeights, kinds.length * outputStride) || [initialKinds, materialKinds, thermalKinds].some(legacy =>
+    (weights(value.outputWeights, kinds.length * outputStride) || [initialKinds, materialKinds, thermalKinds, mealKinds].some(legacy =>
       weights(value.outputWeights, legacy.length * outputStride) &&
       [...value.recent as NeuralEpisode[], ...value.retained as NeuralEpisode[]].every(sample => legacy.some(kind => kind === sample.kind))))
 }

@@ -33,7 +33,7 @@ function survey(view: AgentPerception, freeToExplore: boolean): Work | undefined
   }
   const sought = water !== undefined ? 'de la nourriture' : food !== undefined ? 'une source d’eau douce' : 'de l’eau douce et de la nourriture'
   return { decision: { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint },
-    thought: supplied ? 'Je sais où boire et manger. J’ai des forces pour découvrir ce qui se trouve plus loin et revenir.' :
+    thought: supplied ? 'J’ai des pistes pour boire et manger. J’ai des forces pour découvrir ce qui se trouve plus loin et revenir.' :
       'Je vais repérer ' + sought + ' pendant que j’ai des forces pour le trajet.',
     pursuit: 'survey', survey: route.destination, excursionSeconds: route.seconds }
 }

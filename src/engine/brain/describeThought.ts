@@ -32,7 +32,7 @@ export function hideMotiveNote(human: Human, purpose?: HideMotive | 'shelter'): 
 }
 
 /** A player-facing interpretation of the actual intent. It teaches the agent nothing. */
-export function describeThought(view: AgentPerception, decision: AgentDecision): string {
+export function describeThought(view: AgentPerception, decision: AgentDecision, plannedThought?: string): string {
   const motive = decision && 'purpose' in decision && decision.purpose === 'imitation' ? 'J’ai vu quelqu’un se couvrir avec une peau.' :
     view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
       'Je me rappelle avoir eu moins froid en portant une peau.'
@@ -80,7 +80,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision):
       const target = view.nearby.find(entity => entity.id === decision.targetId)
       if (decision.reason === 'avoid') return target ? `Je prends mes distances avec ${subjects[target.kind]}.`
         : 'Je m’éloigne de cet endroit qui m’inquiète.'
-      return target ? `Je me dirige vers ${subjects[target.kind]}.` : 'Je vais dans cette direction.'
+      return target ? `Je me dirige vers ${subjects[target.kind]}.` : plannedThought?.slice(0, 240) ?? 'Je vais dans cette direction.'
     }
     case 'interact': {
       const target = view.nearby.find(entity => entity.id === decision.targetId)

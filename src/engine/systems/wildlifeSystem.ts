@@ -15,7 +15,7 @@ import { PHYSIOLOGY, WILDLIFE } from '../constants'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { assistedHunt } from '../huntingEquipment'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
-import { availableForage, pruneForage } from '../forage'
+import { availableForage } from '../forage'
 import { applyInjury } from '../bodyHealth'
 import { individualLabel } from '../family'
 import { inAnimalHabitat } from '../fauna'
@@ -232,9 +232,6 @@ export function updateWildlife(
   const scents = advanceScents(world, weather, dt)
   if (!world.animals.length) return bites
   const flames = indexFlames(world)
-  if (world.foragePatches?.length && Math.floor((world.elapsedSeconds + 1e-8) / 60) !== Math.floor((world.elapsedSeconds + dt + 1e-8) / 60)) {
-    pruneForage(world)
-  }
   advanceAnimalLife(world, dt, weather)
   const disturbed = breedingDue(world, dt) ? new Set<Animal>() : undefined
   const captured = new Set<Animal | Human>()

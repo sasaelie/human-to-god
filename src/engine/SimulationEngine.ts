@@ -36,6 +36,7 @@ import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { islandResources } from './islandResources'
 import { updateWildlife } from './systems/wildlifeSystem'
+import { advanceForage } from './forage'
 import { calendarSeconds, nextWorldTick, worldAgeYears } from './time'
 
 const traits = ['speed', 'curiosity', 'caution', 'strength', 'sociability'] as const satisfies readonly (keyof DNA)[]
@@ -157,6 +158,8 @@ export class SimulationEngine {
       const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate, disturbed => {
         disturbedAnimals = disturbed
       })
+      const endOfTick = nextWorldTick(this.world.elapsedSeconds)
+      advanceForage(this.world, endOfTick)
       refreshCaveResidents(this.world)
       observeHearthEncounters(this.world)
       learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
@@ -177,7 +180,7 @@ export class SimulationEngine {
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, view.illuminated ? value => { intention = value } : undefined)
         if (decision.type === 'rally') displayRequested = true
-        const explanation = describeThought(view, decision)
+        const explanation = describeThought(view, decision, intention?.thought)
         human.thought = { at: this.world.elapsedSeconds, text: explanation }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
@@ -188,9 +191,9 @@ export class SimulationEngine {
       updateCanoes(this.world, TICK_SECONDS)
       let movement: CompletedMovement | undefined
       if (fire) {
-        moveActingHumans(this.world, TICK_SECONDS)
-        movement = { burned: finishFireStep(this.world, fire,
-          (human, seconds, from) => deprivationBefore(this.world, human, seconds, from, climate)) }
+        const walkingSeconds = moveActingHumans(this.world, TICK_SECONDS)
+        movement = { walkingSeconds, burned: finishFireStep(this.world, fire,
+          (human, seconds, from) => deprivationBefore(this.world, human, seconds, from, climate, walkingSeconds.get(human)), walkingSeconds) }
       }
       updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites, movement)
       updateDisasters(this.world, TICK_SECONDS, emit)
@@ -200,7 +203,7 @@ export class SimulationEngine {
         }
       }
       const before = this.world.elapsedSeconds
-      this.world.elapsedSeconds = nextWorldTick(before)
+      this.world.elapsedSeconds = endOfTick
       resolveHumanBirths(this.world, this.random.next)
       refreshHuts(this.world, TICK_SECONDS)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)

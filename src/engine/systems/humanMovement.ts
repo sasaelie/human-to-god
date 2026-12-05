@@ -6,26 +6,41 @@ import { PHYSIOLOGY } from '../constants'
 import { effectiveSpeed } from '../humanLife'
 import { traversableFraction } from '../terrainMovement'
 
-/** Resolve a supplied direction; physiology owns the slow timer and chooses no destination. */
-export function moveHuman(world: World, human: Human, direction: Position, dt: number): void {
-  if (!Number.isFinite(dt) || dt <= 0 || human.health <= 0 || human.activity === 'sleeping' || aboardCanoe(world, human.id)) return
-  const magnitude = Math.hypot(direction.x, direction.y)
-  if (!Number.isFinite(magnitude) || magnitude === 0) return
+/** Distance expressed in seconds at the walker's ordinary speed, and its inverse. */
+export function normalSpeedTime(seconds: number, slowRemaining: number): number {
+  const slowTime = Math.min(seconds, Math.max(0, slowRemaining))
+  return (seconds - slowTime) + slowTime * PHYSIOLOGY.toxicSpeedMultiplier
+}
 
-  const slowTime = Math.min(dt, Math.max(0, human.slowRemaining))
-  const equivalentTime = (dt - slowTime) + slowTime * PHYSIOLOGY.toxicSpeedMultiplier
-  const stride = PHYSIOLOGY.walkSpeed * effectiveSpeed(human) * equivalentTime
+export function walkTime(normalSeconds: number, slowRemaining: number): number {
+  if (slowRemaining <= 0) return normalSeconds
+  const slowedStride = slowRemaining * PHYSIOLOGY.toxicSpeedMultiplier
+  return normalSeconds <= slowedStride ? normalSeconds / PHYSIOLOGY.toxicSpeedMultiplier :
+    slowRemaining + (normalSeconds - slowedStride)
+}
+
+/** Resolve a supplied direction and return the time spent walking before arrival or obstruction. */
+export function moveHuman(world: World, human: Human, direction: Position, dt: number): number {
+  if (!Number.isFinite(dt) || dt <= 0 || human.health <= 0 || human.activity === 'sleeping' || aboardCanoe(world, human.id)) return 0
+  const magnitude = Math.hypot(direction.x, direction.y)
+  if (!Number.isFinite(magnitude) || magnitude === 0) return 0
+
+  const speed = PHYSIOLOGY.walkSpeed * effectiveSpeed(human)
+  const stride = speed * normalSpeedTime(dt, human.slowRemaining)
   const remaining = human.moveWaypoint ? Math.hypot(human.moveWaypoint.x - human.x, human.moveWaypoint.y - human.y) : Infinity
-  if (remaining < 1e-8) return
+  if (remaining < 1e-8 || stride <= 0) return 0
   const distance = Math.min(stride, remaining)
   const dx = (direction.x / magnitude) * distance
   const dy = (direction.y / magnitude) * distance
   const destination = { x: human.x + dx, y: human.y + dy }
   const fraction = traversableFraction(world, human, destination)
-  if (fraction === 0) return
+  if (fraction === 0) return 0
   const next = { x: human.x + dx * fraction, y: human.y + dy * fraction }
-  if (!canEnterCave(world, human, next) || !canEnterHut(world, human, next)) return
+  if (!canEnterCave(world, human, next) || !canEnterHut(world, human, next)) return 0
   human.x = next.x
   human.y = next.y
   settleCaveOccupant(world, human)
+  if (fraction === 1 && distance === stride) return dt
+  // The slowed part comes first. Distance / average speed is wrong if the body stops before recovery.
+  return Math.min(dt, walkTime(distance * fraction / speed, human.slowRemaining))
 }
