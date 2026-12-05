@@ -111,9 +111,9 @@ export interface RestSite extends Position {
   sleepRate: number
 }
 
-/** Compare sleeping in place with a nearby visible resting spot under current weather. */
+/** Compare staying exposed with a nearby visible place to rest under the current weather. */
 export function observeRestSites(world: World, human: Human, directions: readonly Position[]): RestSite[] | undefined {
-  if (human.energy >= PHYSIOLOGY.fatigueThreshold || Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
+  if (Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
   const climate = climateOf(world)
   const interval = 15 * DECISION_SECONDS
   const rest = (point: Position) => updateBodyExposure(world, { ...human, x: point.x, y: point.y,
@@ -131,7 +131,7 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     const energyGain = interval * PHYSIOLOGY.sleepEnergyPerSecond * (alternative.restEfficiency - current.restEfficiency)
     const healthSaved = current.healthLoss - alternative.healthLoss
     // A longer walk will be priced using the route the traveller can actually follow.
-    if (energyGain <= 0 || healthSaved < 0) return
+    if (healthSaved < 0 || (energyGain <= 0 && healthSaved === 0)) return
     sites.push({ x: point.x, y: point.y, energyGain, healthSaved, sleepRate: PHYSIOLOGY.sleepEnergyPerSecond * alternative.restEfficiency })
   }
   for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })

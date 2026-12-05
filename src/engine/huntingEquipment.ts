@@ -1,4 +1,4 @@
-import { useImplement, workingImplement } from './implementUse'
+import { acceptsStock, functionalImplement, useImplement, workingImplement } from './implementUse'
 import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
 import { WILDLIFE } from './constants'
@@ -32,15 +32,34 @@ export function validImplementMemory(value: unknown): boolean {
   return true
 }
 
-/** Abstract handling score for the pieces actually present, in game units. */
+/** Close-contact hunting needs reach and a grip. A heavy head can help until it outweighs the handle. */
 export function implementQuality(parts: readonly MaterialPart[]): number {
-  let body = 0, flexible = 0
+  let handleMass = 0, flexible = 0, totalMass = 0
+  for (const part of parts) {
+    if (part.lit) return 0
+    if (!part.woodForm && acceptsStock('huntingStaff', part.kind, part.mass)) handleMass = Math.max(handleMass, part.mass)
+    totalMass += part.mass
+    flexible += part.mass * materialProperties[part.kind].flexibility
+  }
+  if (handleMass === 0) return 0
+  const reach = clamp(handleMass / materialProperties.branch.mass)
+  const balance = Math.min(1, 3 * handleMass / totalMass)
+  return clamp(reach * balance * (0.24 + 0.55 * impactQuality(parts) + Math.min(0.14, flexible * 0.22)))
+}
+
+function impactQuality(parts: readonly MaterialPart[]): number {
+  let body = 0
   for (const part of parts) {
     const properties = materialProperties[part.kind]
     body += part.mass * properties.hardness * (1 - properties.flexibility)
-    flexible += part.mass * properties.flexibility
   }
-  return clamp(body / (0.55 + body) * (1 + Math.min(0.65, flexible * 2)))
+  return body / (0.55 + body)
+}
+
+function defensiveQuality(parts: readonly MaterialPart[]): number {
+  if (parts.some(part => part.lit)) return 0
+  // A solid object can help parry at touching distance without being useful for catching prey.
+  return Math.max(implementQuality(parts), 0.45 * Math.max(0, impactQuality(parts) - 0.15))
 }
 
 function familiarity(human: Human, parts: readonly MaterialPart[]): number {
@@ -50,9 +69,9 @@ function familiarity(human: Human, parts: readonly MaterialPart[]): number {
   return human.illuminatedAtAge === undefined ? learned : 0.8 + 0.2 * learned
 }
 
-function estimatedUse(human: Human, parts: readonly MaterialPart[]): number {
+function estimatedUse(human: Human, parts: readonly MaterialPart[], quality: number): number {
   // Only revelation supplies a mechanical prediction for an unfamiliar combination.
-  return human.illuminatedAtAge !== undefined ? implementQuality(parts) : familiarity(human, parts)
+  return human.illuminatedAtAge !== undefined ? quality : familiarity(human, parts)
 }
 
 function rememberUse(human: Human, object: MaterialObject, reward: number): void {
@@ -72,14 +91,15 @@ function rememberUse(human: Human, object: MaterialObject, reward: number): void
   entry.value += (reward - entry.value) / Math.min(6, entry.trials)
 }
 
-function handTool(human: Human, held: readonly MaterialObject[]): MaterialObject | undefined {
-  const staff = held.find(item => item.implement?.kind === 'huntingStaff' && item.implement.uses > 0 &&
-    item.parts[0].kind === 'branch' && !item.parts[0].lit)
+function handTool(human: Human, held: readonly MaterialObject[], qualityOf: typeof implementQuality): MaterialObject | undefined {
+  const staff = held.find(item => item.implement?.kind === 'huntingStaff' && functionalImplement(item))
   if (staff) return staff
   let best: MaterialObject | undefined, score = -Infinity
   for (const item of held) {
     if (item.location.kind !== 'carried' || item.location.humanId !== human.id || item.location.tool || item.location.worn || item.implement) continue
-    const estimate = estimatedUse(human, item.parts)
+    const quality = qualityOf(item.parts)
+    if (quality === 0) continue
+    const estimate = estimatedUse(human, item.parts, quality)
     if (estimate > score) { best = item; score = estimate }
   }
   return best
@@ -87,23 +107,33 @@ function handTool(human: Human, held: readonly MaterialObject[]): MaterialObject
 
 export interface ImplementPerception {
   heldId?: string
+  defenseLabel?: string
+  huntingLabel?: string
   familiarity: number
-  /** Quality of the implement actually in hand, discernible to an illuminated builder. */
+  /** Quality of the implement for catching prey, discernible to an illuminated builder. */
   quality?: number
   preparation?: MaterialOpportunity
 }
 
 type Vicinity = { held: MaterialObject[]; equipped?: MaterialObject[]; ground: { object: MaterialObject }[] }
 export function senseImplements(human: Human, options: MaterialOpportunity[], vicinity: Vicinity): ImplementPerception | undefined {
-  const held = handTool(human, vicinity.equipped?.length ? [...vicinity.held, ...vicinity.equipped] : vicinity.held)
-  const belief = held ? familiarity(human, held.parts) : 0
-  if (human.illuminatedAtAge === undefined && !human.implementMemory?.length) {
-    return held ? { heldId: held.id, familiarity: 0 } : undefined
+  const carried = vicinity.equipped?.length ? [...vicinity.held, ...vicinity.equipped] : vicinity.held
+  const defense = handTool(human, carried, defensiveQuality)
+  const hunting = handTool(human, carried, implementQuality)
+  const quality = hunting ? implementQuality(hunting.parts) : 0
+  const view: ImplementPerception = {
+    ...(defense && { heldId: defense.id, defenseLabel: materialLabel(defense) }),
+    ...(hunting && { huntingLabel: materialLabel(hunting) }),
+    familiarity: defense ? familiarity(human, defense.parts) : 0,
+    ...(human.illuminatedAtAge !== undefined && { quality }),
   }
-  let best = held ? estimatedUse(human, held.parts) : 0
+  if (human.illuminatedAtAge === undefined && !human.implementMemory?.length) return defense || hunting ? view : undefined
+  let best = hunting?.implement ? 1 : hunting ? estimatedUse(human, hunting.parts, quality) : 0
   let preparation: MaterialOpportunity | undefined
   const prefer = (action: MaterialOpportunity, parts: MaterialPart[]) => {
-    const score = estimatedUse(human, parts)
+    const candidateQuality = implementQuality(parts)
+    if (candidateQuality === 0) return
+    const score = estimatedUse(human, parts, candidateQuality)
     if (score > best + 0.015) { best = score; preparation = action }
   }
   const expectsBinding = (a: BindingPiece, b: BindingPiece) => {
@@ -121,27 +151,29 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
     const a = vicinity.held.find(item => item.id === action.targetId), b = vicinity.held.find(item => item.id === action.otherId)
     if (a && b && expectsBinding(a, b)) prefer(action, [...a.parts, ...b.parts])
   }
-  const partners = vicinity.held.length ? vicinity.held : available.map(candidate => candidate.piece)
+  const partners = vicinity.held.filter(piece => implementQuality(piece.parts) > 0)
   for (const { action, piece } of available) {
     prefer(action, piece.parts)
-    for (const partner of partners) {
+    // Start by taking the handle even if a separate piece would improve the finished assembly.
+    const components = implementQuality(piece.parts) > 0 ?
+      [...vicinity.held, ...available.map(candidate => candidate.piece)] : partners
+    for (const partner of components) {
       if (piece !== partner && expectsBinding(partner, piece)) prefer(action, [...partner.parts, ...piece.parts])
     }
   }
-  return held || preparation ? { heldId: held?.id, familiarity: belief, preparation,
-    ...(human.illuminatedAtAge !== undefined && { quality: held ? implementQuality(held.parts) : 0 }) } : undefined
+  return defense || hunting || preparation ? { ...view, preparation } : undefined
 }
 
 /** The actor has chosen to pursue prey. Practice and usable material influence the same hunting roll. */
 export function assistedHunt(world: World, human: Human, base: number, random: () => number): boolean {
   const staff = workingImplement(world, human, 'huntingStaff')
-  const object = staff ?? handTool(human, carriedObjects(world, human.id))
+  const object = staff ?? handTool(human, carriedObjects(world, human.id), implementQuality)
   const bonus = object ? implementQuality(object.parts) * (0.18 + 0.12 * familiarity(human, object.parts)) : 0
   const success = random() < Math.min(0.98, base + bonus + (staff ? 0.18 : 0))
   if (staff) useImplement(world, human, 'huntingStaff')
   if (object) {
     rememberUse(human, object, success ? 1 : -0.3)
-    logHuman(human, `${success ? 'A capturé une proie' : 'A manqué une proie'} avec son outil (${materialLabel(object)}).`, world)
+    logHuman(human, `${success ? 'A capturé une proie' : 'A manqué une proie'} en utilisant cette pièce (${materialLabel(object)}).`, world)
   }
   return success
 }
@@ -153,7 +185,8 @@ export function defendWithImplement(world: World, human: Human, animal: Animal, 
   if (!object) return
   const staff = workingImplement(world, human, 'huntingStaff')?.id === object.id
   if (object.implement && !staff) return
-  const quality = staff ? Math.max(0.72, implementQuality(object.parts)) : implementQuality(object.parts)
+  const quality = staff ? Math.max(0.72, implementQuality(object.parts)) : defensiveQuality(object.parts)
+  if (quality === 0) return
   const strength = effectiveStrength(human)
   if (staff) useImplement(world, human, 'huntingStaff')
   human.energy -= 2
@@ -167,7 +200,7 @@ export function defendWithImplement(world: World, human: Human, animal: Animal, 
     world.animals.splice(world.animals.indexOf(animal), 1)
   }
   const outcome = animal.health === 0 ? 'L’animal a succombé.' : harm > 0 ? 'L’animal est blessé.' : 'L’animal a échappé au geste.'
-  const intent = pursuit ? 'A tenté de chasser le loup avec son bâton de chasse.' : `A tenté de se défendre avec son outil (${materialLabel(object)}).`
+  const intent = pursuit ? 'A tenté de chasser le loup avec son bâton de chasse.' : `A tenté de se défendre avec ce qu’il tenait (${materialLabel(object)}).`
   logHuman(human, `${intent} ${outcome}`, world)
 }
 

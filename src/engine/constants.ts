@@ -10,6 +10,7 @@ export const PHYSIOLOGY = {
   hungerPerSecond: 72 / SECONDS_PER_DAY,
   awakeEnergyPerSecond: 60 / SECONDS_PER_DAY,
   actionEnergyPerSecond: 90 / SECONDS_PER_DAY,
+  criticalNeed: 90,
   fatigueThreshold: 35,
   minimumExertion: 0.4,
   restingHealthPerSecond: 12 / SECONDS_PER_DAY,

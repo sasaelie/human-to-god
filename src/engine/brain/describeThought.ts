@@ -26,6 +26,7 @@ const materialThoughts: Record<MaterialAction['gesture'], string> = {
 
 export function hideMotiveNote(human: Human, purpose?: HideMotive | 'shelter'): string {
   if (purpose === 'imitation') return ' Essaie le geste vu chez un autre habitant.'
+  if (purpose === 'warmthTrial') return ' A froid et essaie de voir si cette peau peut le réchauffer.'
   if (purpose !== 'warmth') return ''
   if (human.illuminatedAtAge !== undefined) return ' S’appuie sur le savoir reçu par illumination pour se couvrir.'
   return human.hideWarmth?.confidence ? ' Se rappelle avoir eu moins froid en se couvrant.' : ''
@@ -33,9 +34,11 @@ export function hideMotiveNote(human: Human, purpose?: HideMotive | 'shelter'): 
 
 /** A player-facing interpretation of the actual intent. It teaches the agent nothing. */
 export function describeThought(view: AgentPerception, decision: AgentDecision, plannedThought?: string): string {
-  const motive = decision && 'purpose' in decision && decision.purpose === 'imitation' ? 'J’ai vu quelqu’un se couvrir avec une peau.' :
-    view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
-      'Je me rappelle avoir eu moins froid en portant une peau.'
+  const purpose = 'purpose' in decision ? decision.purpose : undefined
+  const motive = purpose === 'imitation' ? 'J’ai vu quelqu’un se couvrir avec une peau.' :
+    purpose === 'warmthTrial' ? 'J’ai froid. Je veux voir si cette peau peut me réchauffer.' :
+      view.illuminated ? 'L’illumination m’a appris qu’une peau pouvait atténuer mon froid.' :
+        'Je me rappelle avoir eu moins froid en portant une peau.'
   switch (decision?.type) {
     case 'workTree': return decision.job === 'fell' ? 'Je reprends la coupe de cet arbre.' :
       'Je débite le tronc tombé pour pouvoir en transporter le bois.'
@@ -48,10 +51,13 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
     case 'court': return view.courtship?.invited ? 'Je vais répondre à son geste et me rapprocher.' : 'J’ai envie de me rapprocher de cette personne.'
     case 'followHint': return 'J’ai envie de vérifier l’endroit que cette silhouette a indiqué.'
     case 'manipulate':
-      if (decision.purpose === 'warmth' || decision.purpose === 'imitation') return `${motive} ${materialThoughts[decision.action.gesture]}`
+      if (decision.purpose === 'warmth' || decision.purpose === 'warmthTrial' || decision.purpose === 'imitation') {
+        return `${motive} ${materialThoughts[decision.action.gesture]}`
+      }
       if (decision.purpose === 'shelter') return view.shelter?.source === 'revelation'
         ? `Je connais le moyen de m’abriter. ${materialThoughts[decision.action.gesture]}`
         : `Moins de pluie atteignait ma peau la dernière fois. ${materialThoughts[decision.action.gesture]}`
+      if (plannedThought && decision.action === view.implement?.preparation) return plannedThought.slice(0, 240)
       return materialThoughts[decision.action.gesture]
     case 'placeVentilatedWood': return 'Je vais essayer de poser le bois là où je respirais mieux.'
     case 'cutMeat': return 'Je vais essayer de prélever un morceau sur cette dépouille.'
@@ -66,6 +72,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
         'La fumée me gêne. Je vais essayer le côté où l’air est plus clair.'
       if (decision.reason === 'seekRefuge') return view.senses?.refuge?.revealed ? 'Je vais essayer de garder ce foyer entre le loup et moi.' : 'Le loup approche. Je retourne près du foyer où j’en ai vu un hésiter.'
       if (decision.reason === 'seekWoodSite') return 'J’emporte le bois vers l’endroit où je respirais mieux.'
+      if (decision.reason === 'seekMeal') return 'J’ai faim. Je me dirige vers le morceau de viande que je vois.'
       if (decision.reason === 'seekCookingFire') return 'Je vais approcher ce morceau des flammes.'
       if (decision.reason === 'seekHide') return decision.purpose ?
         `${motive} Je vais vers la peau que j’aperçois.` : 'Je vais examiner la peau que j’aperçois.'
@@ -85,7 +92,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
     case 'interact': {
       const target = view.nearby.find(entity => entity.id === decision.targetId)
       if (!target) return 'Je cherche ce que je voulais examiner.'
-      const attempt = attempts[target.kind]
+      const equipment = target.kind === 'prey' ? view.implement?.huntingLabel : undefined
+      const attempt = equipment ? `Je vais essayer d’attraper cet animal avec ce que je tiens (${equipment}).` : attempts[target.kind]
       const learned = target.kind === 'salt_water' || target.kind === 'fresh_water'
         ? view.waterKnowledge?.[target.kind] : view.knowledge[target.kind]
       if (learned && learned.value > 0) {
@@ -96,7 +104,11 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       }
       return attempt
     }
-    case 'defend': return 'Cet animal est tout près. Je vais essayer de me défendre avec l’objet que je tiens.'
+    case 'defend': {
+      const equipment = view.implement?.heldId === decision.objectId ? view.implement?.defenseLabel : undefined
+      return equipment ? `Cet animal est tout près. Je vais essayer de me défendre avec ce que je tiens (${equipment}).`
+        : 'Cet animal est tout près. Je vais essayer de me défendre.'
+    }
     case 'warnPeer': return decision.predatorId ? 'Je vais signaler le loup que je vois à cette personne.' : 'Je vais montrer à cette personne où la morsure a eu lieu.'
     case 'rally': return 'Je vais essayer un geste commun avec les autres.'
     case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'

@@ -4,7 +4,7 @@ import type { World } from '../src/types/simulation'
 import { CAVE_CAPACITY, canEnterCave, caveAt, caveOccupancy, refreshCaveResidents, settleCaveOccupant,
   shelteredCave, validCaveResidents, worldCaves } from '../src/engine/caves'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
-import { learnFromExposure, senseContext } from '../src/engine/systems/interactionSystem'
+import { learnFromExposure, perceive, senseContext } from '../src/engine/systems/interactionSystem'
 import { updateChemistry } from '../src/engine/chemistry'
 import { coverAt, updateBodyExposure } from '../src/engine/exposure'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
@@ -80,6 +80,30 @@ test('vingt places au total pour humains et animaux, sans éviction ni réservat
   assert.equal(caveOccupancy(world, cave), count)
   settleCaveOccupant(world, newcomer)
   assert.equal(caveOccupancy(world, cave), CAVE_CAPACITY)
+})
+
+test('une grotte pleine laisse voir la peau et la viande sans promettre un accès à portée de main', () => {
+  const world = hillside(), cave = worldCaves(world)[0]
+  const visitor = createFounder('human-2', 'Kael', { x: cave.x - 3, y: cave.y }, () => 0.6)
+  visitor.hunger = 97
+  world.humans.push(visitor)
+  const skin = depositMaterial(world, 'hide', cave, 0.5)!
+  skin.parts[0].species = 'rabbit'
+  const meat = depositMaterial(world, 'meat', cave)!
+  for (let i = 1; i < CAVE_CAPACITY; i++) {
+    world.animals.push({ id: `animal-${i}`, kind: 'prey', species: 'rabbit', x: cave.x, y: cave.y })
+  }
+  refreshCaveResidents(world)
+  const full = perceive(world, visitor)
+  assert.equal(full.visibleHide?.id, skin.id)
+  assert.ok(full.visibleHide.directPathBlocked)
+  assert.equal(full.meals?.visiblePortions, undefined)
+
+  world.animals.pop()
+  refreshCaveResidents(world)
+  const free = perceive(world, visitor)
+  assert.equal(free.visibleHide?.directPathBlocked, undefined)
+  assert.equal(free.meals?.visiblePortions?.[0]?.id, meat.id)
 })
 
 test('le toit coupe pluie et vent, le corps mouillé sèche et le froid diminue sans feu', () => {

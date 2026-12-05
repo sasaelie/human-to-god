@@ -135,6 +135,23 @@ test('un vêtement essayé juste avant la sauvegarde peut encore être associé 
   assert.deepEqual(learned?.world.humans[0].hideWarmth, world.humans[0].hideWarmth)
 })
 
+test('une sauvegarde accepte le trajet direct d’un humain ordinaire vers une peau', async t => {
+  const db = database(t), writer = db.open()
+  await writer.load()
+  const world = generateWorld(319)
+  const human = world.humans[0]
+  const point = { x: human.x + 2.7, y: human.y }
+  const hide = depositMaterial(world, 'hide', point, 0.5)!
+  hide.parts[0].species = 'rabbit'
+  human.thermalLoad = -80
+  applyDecision(world, human, { type: 'move', reason: 'seekHide', purpose: 'warmthTrial', targetId: hide.id,
+    direction: { x: 1, y: 0 } }, new NeuralLearningBrain(), () => 0.99)
+  assert.deepEqual(human.moveWaypoint, point)
+  await writer.save({ world, clock: { speed: 0, remainder: 0 } })
+  const resumed = await db.open().load()
+  assert.deepEqual(resumed?.world.humans[0].moveWaypoint, point)
+})
+
 test('une personne illuminée de plus de deux siècles retrouve son don après reprise', async t => {
   const db = database(t)
   const writer = db.open()

@@ -189,7 +189,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (![person.health, person.hunger, person.energy].every(gauge)) return false
   if (!optional(person.fatalInjury, reason => person.health === 0 && text(reason))) return false
   if (!optional(person.illuminationMind, mind => person.illuminatedAtAge !== undefined && validMind(mind, width, height, elapsedSeconds, inside)) ||
-      !optional(person.moveWaypoint, point => person.illuminatedAtAge !== undefined && record(point) && inside(point))) return false
+      !optional(person.moveWaypoint, point => record(point) && inside(point))) return false
   if (person.illuminatedAtAge === undefined) {
     if (!gauge(person.age)) return false
   } else if (!between(person.illuminatedAtAge, 0, PHYSIOLOGY.maxAge) ||

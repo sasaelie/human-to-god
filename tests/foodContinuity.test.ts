@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { updateChemistry } from '../src/engine/chemistry'
 import { canHarvestMeat, foodStage, placeMeatFromRemains, resolveMeal, updateCooking } from '../src/engine/cooking'
 import { createFounder, generateWorld } from '../src/engine/mapGenerator'
@@ -7,6 +8,7 @@ import { applyMaterialAction, depositMaterial, materialLabel } from '../src/engi
 import { updateRemains } from '../src/engine/remains'
 import { advanceScents, scentResponse } from '../src/engine/scent'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { isValidWorld } from '../src/storage/validateWorld'
 import type { Animal, Remains, World } from '../src/types/simulation'
 
@@ -74,6 +76,30 @@ test('portage, dépôt et intention périmée ne laissent jamais deux mangeurs p
   assert.equal(human.hunger, 53)
   assert.equal(scentResponse(world, scavenger, field), undefined)
   assert.equal(scavenger.hunger, 80)
+})
+
+test('la viande vue de loin peut être rejointe et consommée par un humain ordinaire, tant qu’elle reste disponible', () => {
+  const world = meadow(), human = createFounder('human-1', 'Ayla', spot, () => .5)
+  Object.assign(human, { hunger: 97, thirst: 0, energy: 100 })
+  world.humans.push(human)
+  world.remains = []
+  const place = { x: spot.x + 5, y: spot.y - 2 }
+  const piece = depositMaterial(world, 'meat', place)!
+  const brain = new LocalLearningBrain()
+  const view = perceive(world, human)
+  assert.ok(view.meals?.visiblePortions?.some(item => item.id === piece.id))
+  assert.deepEqual(view.meals?.portions, [])
+  const decision = brain.decide(view, () => 0)
+  assert.ok(decision.type === 'move' && decision.reason === 'seekMeal')
+  piece.location = { kind: 'carried', humanId: 'human-2' }
+  applyDecision(world, human, decision, brain, () => 0)
+  assert.equal(human.activity, 'idle')
+  piece.location = { kind: 'ground', ...place }
+
+  const engine = new SimulationEngine(world)
+  for (let second = 0; second < 8 && world.objects?.includes(piece); second++) engine.advance(1)
+  assert.equal(world.objects?.includes(piece), false)
+  assert.ok(human.hunger < 75 && (human.mealKnowledge?.raw?.hungerRelief ?? 0) > 0)
 })
 
 test('une pièce plus lourde qu’une portion laisse au suivant la masse et la fraîcheur restantes', () => {

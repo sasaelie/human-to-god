@@ -426,11 +426,12 @@ export interface MaterialVicinity {
   equipped: MaterialObject[]
   ground: { object: MaterialObject; distance: number }[]
   looseHides: MaterialObject[]
+  looseMeat: MaterialObject[]
 }
 
 /** One read of the current positions for the crafting and manipulation senses of this decision. */
 export function materialsInReach(world: World, human: Human, sight = 0): MaterialVicinity {
-  const result: MaterialVicinity = { held: [], equipped: [], ground: [], looseHides: [] }
+  const result: MaterialVicinity = { held: [], equipped: [], ground: [], looseHides: [], looseMeat: [] }
   const sightSquared = sight * sight
   for (const object of world.objects ?? []) {
     if (object.location.kind === 'carried') {
@@ -438,7 +439,10 @@ export function materialsInReach(world: World, human: Human, sight = 0): Materia
     } else {
       const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
       if (distance <= reachSquared) result.ground.push({ object, distance })
-      if (sight > 0 && distance <= sightSquared && wearableSpecies(object)) result.looseHides.push(object)
+      if (sight > 0 && distance <= sightSquared) {
+        if (wearableSpecies(object)) result.looseHides.push(object)
+        if (object.parts[0]?.kind === 'meat') result.looseMeat.push(object)
+      }
     }
   }
   return result

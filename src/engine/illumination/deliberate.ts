@@ -49,7 +49,8 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   if (protection) return select(protection.decision, { interrupted: true, thought: protection.reason })
   const project = chooseEndeavour(view)
   const survival = chooseSurvival(view, view.illuminationMind?.survival, project?.excursionSeconds)
-  const strain = Math.abs(view.thermalLoad ?? 0)
+  const load = view.thermalLoad ?? 0
+  const strain = Math.abs(load)
   // An approaching body still has to eat or drink. Compare the remaining known leg with its health reserve
   // before letting a one-cell comfort difference repeatedly undo progress to the same supply.
   const destination = survival?.decision.type === 'move' && !survival.intent.searching ? survival.intent.destination : undefined
@@ -58,16 +59,39 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   const fixedSupply = committed && (view.nearby.some(e => e.id === destination.id && (e.kind === 'berry_safe' || e.kind === 'fresh_water')) ||
     view.campCooking?.supplies.some(s => s.id === destination.id))
   const canFinish = fixedSupply && (survival?.arrivalSeconds ?? Infinity) * MAX_THERMAL_DAMAGE_PER_SECOND < view.health
-  if ((!survival || (!survival.urgent && !canFinish && survival.decision.type === 'move')) && strain >= THERMAL_STRAIN_DAMAGE) {
-    if (view.anticipatedRelief) {
-      const thought = (view.thermalLoad ?? 0) < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
+  const canPauseSupplies = !survival || survival.intent.searching || (!survival.urgent && survival.decision.type === 'move')
+  // A concrete means to cover the body is worth doing before an open-ended
+  // search for supplies, or before trying another exposed spot.
+  if (load <= -THERMAL_STRAIN_DAMAGE && canPauseSupplies) {
+    const cover = weatherProtection?.(view)
+    if (cover && (!canFinish || cover.type !== 'move')) {
+      return select(cover, { interrupted: true, survival: survival?.intent, thought: describeThought(view, cover) })
+    }
+  }
+  if (strain >= THERMAL_STRAIN_DAMAGE && canPauseSupplies && !canFinish) {
+    let refuge: ReturnType<typeof routeTo>
+    let bestGain = 0
+    for (const site of view.restSites ?? []) {
+      if (site.healthSaved <= 0) continue
+      const path = routeTo(view, site)
+      if (!path?.complete || path.distance < 0.1 || path.dangerSeconds) continue
+      const travelDamage = path.seconds * MAX_THERMAL_DAMAGE_PER_SECOND
+      const gain = site.healthSaved - travelDamage
+      if (travelDamage < view.health && gain > bestGain) {
+        refuge = path
+        bestGain = gain
+      }
+    }
+    if (refuge) return select({ type: 'move', reason: 'anticipateExposure', direction: refuge.direction, waypoint: refuge.waypoint },
+      { thought: 'Je rejoins un endroit où mon corps sera moins exposé.', interrupted: true, survival: survival?.intent })
+
+    if (!survival?.urgent && view.anticipatedRelief) {
+      const thought = load < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
         'La chaleur me fait du mal. Je gagne un endroit moins exposé.'
       return select({ type: 'move', reason: 'anticipateExposure', direction: view.anticipatedRelief.direction, waypoint: view.anticipatedRelief.waypoint },
         { thought, interrupted: true, survival: survival?.intent })
     }
-    if (view.recoveringInPlace) {
-      const cover = weatherProtection?.(view)
-      if (cover && cover.type !== 'move') return select(cover, { interrupted: true, survival: survival?.intent, thought: describeThought(view, cover) })
+    if (!survival?.urgent && view.recoveringInPlace) {
       const recover: AgentDecision = view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle', reason: 'thermalRelief' }
       return select(recover,
         { thought: 'Ici mon corps peut récupérer. Je reste un moment avant de repartir.', interrupted: true, survival: survival?.intent })

@@ -5,6 +5,8 @@ import type { VisibleHide } from './brain/AgentBrain'
 import { availableCarryMass, dropMaterialsAtDeath, hideMassKg, materialMass, materialReach, wearableSpecies, type MaterialVicinity } from './materials'
 import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
+import { canEnterCave } from './caves'
+import { canEnterHut } from './hutStructure'
 import { reserveSerial } from './entityIds'
 import { archiveDeath, individualLabel } from './family'
 import { logHuman, recordIslandEvent } from './islandJournal'
@@ -74,9 +76,16 @@ export function visibleHides(world: World, human: Human, sight: number, vicinity
     }
   }
   function add(id: string, kind: 'ground' | 'remains', spot: Position, reach: number, mass: number) {
-    const direct = traversableFraction(world, human, spot) === 1
+    const dx = spot.x - human.x, dy = spot.y - human.y
+    const range = Math.hypot(dx, dy)
+    let direct = traversableFraction(world, human, spot) === 1
+    if (direct && range > reach) {
+      const step = (range - reach + 0.01) / range
+      const contact = { x: human.x + dx * step, y: human.y + dy * step }
+      direct = canEnterCave(world, human, contact) && canEnterHut(world, human, contact)
+    }
     candidates.push({ id, kind, x: spot.x, y: spot.y,
-      inReach: direct && Math.hypot(spot.x - human.x, spot.y - human.y) <= reach,
+      inReach: direct && range <= reach,
       ...(mass > free && { carryBlocked: true as const }),
       ...(!direct && { directPathBlocked: true as const }) })
   }

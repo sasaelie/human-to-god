@@ -3,8 +3,11 @@ import { canSeeAcrossRelief } from './sight'
 import type { MaterialObject } from '../types/materials'
 import type { Human, Knowledge, Position, Remains, World } from '../types/simulation'
 import type { AgentDecision } from './brain/AgentBrain'
+import { canEnterCave } from './caves'
+import { PHYSIOLOGY } from './constants'
 import { cellAt, isFlooded } from './disasterTerrain'
 import { isExposedGround } from './hydrology'
+import { canEnterHut } from './hutStructure'
 import { logHuman, recordIslandEvent } from './islandJournal'
 import { availableCarryMass, depositMaterial, materialProperties, materialReach, type MaterialVicinity } from './materials'
 import { FRESH_DECAY_LIMIT, settledAnimalCount } from './remains'
@@ -18,6 +21,7 @@ export type MealAction =
 export interface MealPerception {
   bodyId?: string
   portions: { id: string; stage: MealStage; held: boolean; atFire: boolean }[]
+  visiblePortions?: (Position & { id: string; stage: MealStage })[]
   fire?: Position & { cell: number; inReach: boolean }
   raw?: Knowledge
   cooked?: Knowledge
@@ -41,6 +45,21 @@ export function foodStage(object: MaterialObject): MealStage | undefined {
 
 function reachable(world: World, human: Human, point: Position): boolean {
   return distanceSquared(human, point) <= handRangeSquared && traversableFraction(world, human, point) === 1
+}
+
+export function visibleGroundMeal(world: World, human: Human, object: MaterialObject, sight: number) {
+  const at = object.location
+  const stage = foodStage(object)
+  if (!stage || at.kind !== 'ground' || distanceSquared(human, at) > sight ** 2 ||
+      !isExposedGround(world, cellAt(world, at)) || !canSeeAcrossRelief(world, human, at) ||
+      traversableFraction(world, human, at) !== 1) return
+  const dx = at.x - human.x, dy = at.y - human.y
+  const range = Math.hypot(dx, dy)
+  if (range <= materialReach) return
+  const factor = (range - materialReach + 0.01) / range
+  const contact = { x: human.x + dx * factor, y: human.y + dy * factor }
+  if (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact)) return
+  return { id: object.id, stage, x: at.x, y: at.y, contact }
 }
 
 export function canHarvestMeat(body: Remains): boolean {
@@ -127,9 +146,16 @@ export function perceiveMeals(world: World, human: Human, vicinity: MaterialVici
     const atFire = world.fires?.some(fire => fire.cell === cell && heatsFood(world, fire)) ?? false
     portions.push({ id: object.id, stage, held: false, atFire })
   }
-  if (!bodyId && !portions.length) return
   const memory = human.mealKnowledge
-  return { bodyId, portions,
+  const visiblePortions: NonNullable<MealPerception['visiblePortions']> = []
+  if (human.illuminatedAtAge === undefined && human.hunger >= PHYSIOLOGY.criticalNeed) {
+    for (const object of vicinity.looseMeat) {
+      const seen = visibleGroundMeal(world, human, object, sight)
+      if (seen) visiblePortions.push({ id: seen.id, stage: seen.stage, x: seen.x, y: seen.y })
+    }
+  }
+  if (!bodyId && !portions.length && !visiblePortions.length) return
+  return { bodyId, portions, ...(visiblePortions.length && { visiblePortions }),
     fire: portions.some(p => p.held && p.stage === 'raw') ? visibleCookingFire(world, human, sight) : undefined,
     raw: memory?.raw && { ...memory.raw }, cooked: memory?.cooked && { ...memory.cooked },
     sawCooking: human.sawMeatCook === true }

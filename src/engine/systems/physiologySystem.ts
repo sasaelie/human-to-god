@@ -163,7 +163,7 @@ export interface CompletedMovement {
 function advanceBody(world: World, human: Human, seconds: number, weather: WeatherConditions,
   activity: Human['activity'], walking: boolean, safeToRecover: boolean): void {
   const exposure = updateBodyExposure(world, human, weather, seconds, walking)
-  if (human.wornTrial) trackWornExposure(world, human, exposure, weather.weather, seconds)
+  if (human.wornTrial) trackWornExposure(world, human, exposure, seconds)
   const previousIrritation = human.smokeLoad ?? 0
   const smokeLoss = breatheCaveAir(world, human, seconds)
   if (previousIrritation < 0.16 && (human.smokeLoad ?? 0) >= 0.16) {

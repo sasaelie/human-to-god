@@ -36,7 +36,7 @@ export interface VisibleHide extends Readonly<Position> {
   readonly carryBlocked?: true
   readonly directPathBlocked?: true
 }
-export type HideMotive = 'warmth' | 'imitation'
+export type HideMotive = 'warmth' | 'warmthTrial' | 'imitation'
 
 /** Local, detached observations. No world reference, physical effects or hidden targets. */
 export interface AgentPerception extends Readonly<Position> {
@@ -130,7 +130,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; waypoint?: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
+  | { type: 'move'; direction: Position; waypoint?: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 

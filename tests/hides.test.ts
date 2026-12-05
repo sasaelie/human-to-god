@@ -165,24 +165,24 @@ test('le premier soulagement ressenti sous une peau enseigne son usage sans la r
   assert.equal(human.spatialMemory.some(place => place.kind === 'coldRelief'), false)
 })
 
-test('la chaleur du lieu, une peau perdue et un déplacement ne donnent pas une fausse leçon de vêtement', () => {
-  for (const situation of ['wear', 'warmPlace', 'moved', 'lostSkin', 'weatherChanged', 'cooling']) {
+test('une peau enseigne seulement sa part dans le soulagement ressenti, même pendant un déplacement', () => {
+  for (const situation of ['wear', 'warmPlace', 'movedCold', 'movedWarm', 'lostSkin', 'weatherChanged', 'cooling']) {
     const { world, human } = clearing()
     world.weatherControl = 'dry'
     human.thermalLoad = human.previousThermalLoad = situation === 'cooling' ? -5 : -50
     applyDecision(world, human, action, brain, () => 0)
     assert.equal(human.hide, 'deer')
-    if (situation === 'moved') human.x += 1
+    if (situation === 'movedCold' || situation === 'movedWarm') human.x += 1
     if (situation === 'lostSkin') {
       const worn = world.objects?.find(item => item.location.kind === 'carried' && item.location.worn)
       assert.ok(worn)
       applyDecision(world, human, { type: 'manipulate', action: { gesture: 'drop', targetId: worn.id } }, brain, () => 0)
     }
     const weather: WeatherConditions = { season: 'winter', weather: situation === 'weatherChanged' ? 'snow' : 'clear',
-      temperature: situation === 'warmPlace' ? 18 : 0 }
+      temperature: situation === 'warmPlace' || situation === 'movedWarm' ? 18 : 0 }
     updatePhysiology(world, 1, () => 0.5, weather)
     world.elapsedSeconds++
     learnFromExposure(world, human, brain, senseContext(world, human, weather.temperature))
-    assert.equal(Boolean(human.hideWarmth?.confidence), situation === 'wear', situation)
+    assert.equal(Boolean(human.hideWarmth?.confidence), ['wear', 'movedCold', 'weatherChanged'].includes(situation), situation)
   }
 })

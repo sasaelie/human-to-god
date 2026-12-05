@@ -194,6 +194,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Priorités de survie (0.14.3)
+
+En cas de besoin critique, un humain peut interrompre son activité pour rejoindre une source de nourriture ou d’eau qu’il perçoit et qu’il sait utiliser. Sans option connue, il peut essayer une ressource visible dont il ignore les effets. Le geste consomme la portion réelle et l’expérience qui suit met à jour son savoir. Un Illuminé peut interrompre son travail au foyer pour se nourrir ou boire.
+
+Un humain transi peut essayer une peau accessible. Il apprend du soulagement effectivement ressenti, y compris pendant un déplacement. Le froid ressenti devant un refuge constitue une observation distincte du soulagement éprouvé à l’intérieur. Un Illuminé peut chercher un abri visible s’il protège assez son corps pour justifier le trajet dans les conditions présentes.
+
+La chasse au contact bénéficie d’un bâton utilisable ou d’un assemblage offrant une prise et de l’allonge. Une pierre brute tenue en main peut servir à se défendre au contact. La préparation, la chasse et la défense ont chacune leur motif dans le journal ou la fiche.
+
 ### Du geste à sa conséquence (0.14.2)
 
 Une peau peut être visible au-delà d’un obstacle. Un Illuminé peut contourner cet obstacle par un passage praticable, puis enfiler la peau une fois à portée. Le soulagement dépend ensuite de son exposition au froid. Lorsqu’un marcheur atteint sa destination avant sa prochaine décision, la dépense liée à la marche s’arrête avec le déplacement. Une flamme continue de le brûler si le point où il s’arrête reste exposé.

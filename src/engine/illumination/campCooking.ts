@@ -144,6 +144,8 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
   if (!view.illuminated || !seen || view.energy < 25 || (view.senses?.air?.pressure ?? 0) >= 0.16 ||
       survival?.intent.need === 'water' || (survival?.decision.type === 'interact' && survival.intent.need === 'food') ||
       survival?.decision.type === 'eatStored' || view.health < 40) return
+  // An old ingredient errand can survive a reload. Abandon it when delay would worsen an urgent deprivation.
+  if (survival?.urgent) return
   const supplies = seen.supplies
   const staged = (site: Site, kind: SupplyKind) => supplies.filter(s => !s.held && s.cell === site.cell && s.kind === kind).length
   const previous = view.illuminationMind?.camp

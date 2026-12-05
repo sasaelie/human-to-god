@@ -40,7 +40,7 @@ import { applyMaterialAction, craftMaterialSources, materialOpportunities, mater
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { visibleHide, visibleHides } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
-import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire } from '../cooking'
+import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire, visibleGroundMeal } from '../cooking'
 import { canHarvestBerry, consumeBerry } from './resourceSystem'
 import { animalNames } from '../family'
 import { observedHeading, tryHuntPrey, type WildlifeBite } from './wildlifeSystem'
@@ -52,7 +52,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekCookingFire', 'followPrint', 'seekClearAir', 'seekRefuge', 'seekWoodSite'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekMeal', 'seekCookingFire', 'followPrint', 'seekClearAir', 'seekRefuge', 'seekWoodSite'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -265,7 +265,7 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   const relief = cold ? 'coldRelief' : 'heatRelief', strain = cold ? 'coldStress' : 'heatStress'
   const memories = human.spatialMemory
   const index = memories.findIndex(place => (place.kind === relief || place.kind === strain) &&
-    Math.hypot(place.x - human.x, place.y - human.y) <= 1.5)
+    Math.hypot(place.x - human.x, place.y - human.y) <= 0.75)
   const prior = memories[index]
   const favorable = deltaDiscomfort < 0
   if (prior && (prior.kind === relief) === favorable && world.elapsedSeconds - prior.timestamp < 4) return
@@ -280,7 +280,10 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   const kind = next.value > 0 ? relief : strain
   const firstOfKind = !memories.some(place => place.kind === kind)
   if (prior) memories.splice(index, 1)
-  if (remember(human, { kind, x: human.x, y: human.y, timestamp: world.elapsedSeconds, observedAir: context.temperature,
+  // A sample along the route can revise nearby evidence. Move the landmark only when
+  // the change it represents is actually felt here.
+  const place = (kind === relief) === favorable ? human : prior ?? human
+  if (remember(human, { kind, x: place.x, y: place.y, timestamp: world.elapsedSeconds, observedAir: context.temperature,
     thermalConfidence: next.confidence, strength: Math.abs(next.value) * next.confidence }) && firstOfKind) {
     const feeling = cold ? 'le froid' : 'la chaleur'
     logHuman(human, favorable ? `Ici, ${feeling} que je ressentais s’est atténué.` : `Ici, ${feeling} que je ressentais s’est accentué.`)
@@ -436,6 +439,18 @@ export function applyDecision(
     const magnitude = Math.hypot(direction.x, direction.y)
     if (!Number.isFinite(magnitude) || magnitude === 0) return
     const step = { x: direction.x / magnitude, y: direction.y / magnitude }
+    if (decision.reason === 'seekMeal') {
+      const piece = world.objects?.find(object => object.id === decision.targetId)
+      const meal = piece && visibleGroundMeal(world, human, piece, SIGHT_RADIUS)
+      if (!meal) return
+      const dx = meal.x - human.x, dy = meal.y - human.y
+      const range = Math.hypot(dx, dy)
+      if ((step.x * dx + step.y * dy) / range < 0.999) return
+      human.activity = 'acting'
+      human.moveDirection = { x: dx / range, y: dy / range }
+      human.moveWaypoint = meal.contact
+      return
+    }
     const waypoint = decision.waypoint
     if (waypoint) {
       if (human.illuminatedAtAge === undefined || !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
@@ -464,10 +479,17 @@ export function applyDecision(
       if (!decision.targetId) return
       const source = visibleHide(world, human, SIGHT_RADIUS, materialsInReach(world, human, SIGHT_RADIUS), decision.targetId)
       if (human.hide || !source || source.inReach || source.carryBlocked) return
-      if (!waypoint && (source.directPathBlocked || step.x * (source.x - human.x) + step.y * (source.y - human.y) <= 0)) return
-      if (waypoint) human.moveWaypoint = { ...waypoint }
+      if (waypoint) {
+        human.moveWaypoint = { ...waypoint }
+        human.moveDirection = step
+      } else {
+        const dx = source.x - human.x, dy = source.y - human.y
+        if (source.directPathBlocked || step.x * dx + step.y * dy <= 0) return
+        const range = Math.hypot(dx, dy)
+        human.moveWaypoint = { x: source.x, y: source.y }
+        human.moveDirection = { x: dx / range, y: dy / range }
+      }
       human.activity = 'acting'
-      human.moveDirection = step
       logHuman(human, `Se rapproche pour examiner une peau.${hideMotiveNote(human, decision.purpose)}`)
       return
     }
@@ -501,7 +523,8 @@ export function applyDecision(
     return
   }
   if (decision?.type === 'manipulate') {
-    if (decision.purpose === 'warmth' || decision.purpose === 'imitation') {
+    if (decision.purpose === 'warmth' || decision.purpose === 'warmthTrial' || decision.purpose === 'imitation') {
+      if (decision.action.gesture !== 'take' && decision.action.gesture !== 'wear') return
       const source = world.objects?.find(object => object.id === decision.action.targetId)
       if (human.hide || !source || !wearableSpecies(source)) return
     }

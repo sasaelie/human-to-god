@@ -74,3 +74,19 @@ test('un Illuminé trempé et épuisé rejoint une cabane proche et y dort quand
   assert.equal(person.activity, 'sleeping')
   assert.ok(person.energy > 0.1 && (person.wetness ?? 100) < 100)
 })
+
+test('un Illuminé encore énergique quitte le froid pour un abri visible au-delà du premier pas', () => {
+  const { world, game, person } = makeShore()
+  world.tiles.forEach(tile => { tile.biome = 'grass' })
+  world.weatherControl = 'wet'
+  person.wetness = 100
+  const hut = { id: 'hut-7', x: 7.5, y: 0.5, builderId: person.id, coverKg: 1, frameKg: 4, residents: [] }
+  world.huts = [hut]
+  const view = perceive(world, person)
+  assert.equal(view.anticipatedRelief, undefined)
+  assert.ok(view.restSites?.some(site => site.x === hut.x && site.healthSaved > 0))
+  game.advance(3)
+  assert.ok(shelteredHut(world, person, person.id))
+  assert.ok(person.energy > 80)
+  assert.ok((person.wetness ?? 100) < 100)
+})

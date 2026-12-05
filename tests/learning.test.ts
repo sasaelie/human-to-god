@@ -296,6 +296,83 @@ test('un humain assoiffé boit près d’un buisson nocif connu mais interrompt 
   assert.deepEqual(choose(), { type: 'interact', targetId: water.id })
 })
 
+test('la faim critique fait tester une baie visible avant un autre geste, quelle que soit sa couleur inconnue', () => {
+  for (const kind of ['berry_safe', 'berry_toxic'] as const) {
+    const world = encounter(kind, 6)
+    const human = world.humans[0], berry = world.resources[0]
+    Object.assign(human, { hunger: 98, thirst: 0 })
+    const brain = new LocalLearningBrain()
+    const view = perceive(world, human)
+    assert.deepEqual(human.knowledge[kind], { value: 0, confidence: 0 })
+    assert.deepEqual(brain.decide({ ...view, courtship: { targetId: 'invitation', invited: true, distance: 0 } }, () => 0),
+      { type: 'move', reason: 'approach', direction: { x: 1, y: 0 }, targetId: berry.id })
+    assert.equal(human.health, 100)
+    assert.equal(human.hunger, 98)
+    assert.equal(berry.regrowthRemaining, 0)
+
+    const engine = new SimulationEngine(world)
+    for (let second = 0; second < 10 && berry.regrowthRemaining === 0; second++) engine.advance(1)
+    assert.ok(berry.regrowthRemaining > 0)
+    assert.ok(human.knowledge[kind].confidence > 0)
+    if (kind === 'berry_safe') {
+      assert.ok(human.hunger < 75)
+      assert.ok(human.health > 99)
+    } else {
+      assert.ok(human.health <= 70)
+      assert.ok(human.knowledge[kind].value < 0)
+      berry.regrowthRemaining = 0
+      const after = brain.decide(perceive(world, human), () => 0)
+      assert.ok(!('targetId' in after) || after.targetId !== berry.id)
+    }
+  }
+})
+
+test('un repas reconnu sur le trajet prime sur une expérience et sur une baie dont l’effet est inconnu', () => {
+  const world = encounter('berry_safe', 6, 'fruit-appris')
+  const human = world.humans[0]
+  Object.assign(human, { hunger: 98, thirst: 0 })
+  human.knowledge.berry_safe = { value: 0.1, confidence: 0.8, hungerRelief: 0.5 }
+  world.resources.push({ id: 'fruit-inconnu', kind: 'berry_toxic', x: human.x - 0.75, y: human.y, regrowthRemaining: 0 })
+  const action = new LocalLearningBrain().decide(perceive(world, human), () => 0)
+  assert.ok(action.type === 'move' && action.targetId === 'fruit-appris')
+  human.knowledge.berry_safe = { value: 0.1, confidence: 0.8 }
+  const legacy = new LocalLearningBrain().decide(perceive(world, human), () => 0)
+  assert.ok(legacy.type === 'move' && legacy.targetId === 'fruit-appris')
+})
+
+test('faim et soif critiques, les soulagements éprouvés orientent deux prises plutôt qu’une expérience', () => {
+  const world = encounter('berry_safe', 0.75)
+  const human = world.humans[0], brain = new LocalLearningBrain()
+  world.tiles[12 * world.width + 11].freshwater = 'spring'
+  Object.assign(human, { hunger: 98, thirst: 98 })
+  human.knowledge.berry_safe = { value: 0.7, confidence: 0.8, hungerRelief: 0.5 }
+  const fresh = perceive(world, human).nearby.find(entity => entity.kind === 'fresh_water')
+  assert.ok(fresh?.inReach)
+  applyDecision(world, human, { type: 'interact', targetId: fresh.id }, brain, controlledDraw)
+  human.thirst = 98
+  const drink = brain.decide(perceive(world, human), () => 0)
+  assert.deepEqual(drink, { type: 'interact', targetId: fresh.id })
+  applyDecision(world, human, drink, brain, controlledDraw)
+  const meal = brain.decide(perceive(world, human), () => 0)
+  assert.deepEqual(meal, { type: 'interact', targetId: world.resources[0].id })
+  applyDecision(world, human, meal, brain, controlledDraw)
+  assert.ok(human.hunger < 65 && (human.thirst ?? 100) < 60)
+})
+
+test('sans aliment visible, une faim critique donne suite à un souvenir lointain avant une invitation', () => {
+  const world = encounter('berry_safe', 3)
+  world.resources = []
+  const human = world.humans[0], brain = new LocalLearningBrain()
+  Object.assign(human, { hunger: 98, thirst: 0, energy: 90 })
+  const choose = () => brain.decide({ ...perceive(world, human),
+    courtship: { targetId: 'invitation', invited: true, distance: 0 } }, () => 0)
+  const wandering = choose()
+  assert.ok(wandering.type === 'move' && wandering.reason === 'explore')
+  human.spatialMemory.push({ kind: 'food', x: human.x + 14, y: human.y, timestamp: world.elapsedSeconds, strength: 0.8 })
+  const recall = choose()
+  assert.ok(recall.type === 'move' && recall.reason === 'recall' && recall.direction.x > 0)
+})
+
 test('la fatigue limite la marche et la chasse, et l’énergie revient pendant le repos', () => {
   const world = encounter('berry_safe', 3)
   const human = world.humans[0]

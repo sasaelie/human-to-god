@@ -1,5 +1,5 @@
 import type { Human, World } from '../../types/simulation'
-import { climateOf, type Climate } from '../climate'
+import { climateOf } from '../climate'
 import { thermalTarget, type BodyExposure } from '../exposure'
 
 const perceptibleRelief = 0.65
@@ -13,19 +13,17 @@ export function beginWornExposure(world: World, human: Human): void {
     initialLoad: load, uncoveredLoad: load, weather: climateOf(world).weather }
 }
 
-/** During the brief observation, isolate the garment's physical contribution using the same heat
- * balance as the body. The agent observes its own relief and never sees this attribution control. */
-export function trackWornExposure(world: World, human: Human, exposure: BodyExposure, weather: Climate['weather'], seconds: number): void {
+/** Follow the same places and weather without the garment to attribute any actual relief.
+ * The agent observes its own relief and never sees this attribution control. */
+export function trackWornExposure(world: World, human: Human, exposure: BodyExposure, seconds: number): void {
   const trial = human.wornTrial
   if (!trial) return
   const { ambientExchange, retention } = exposure
-  trial.ambientExchange ??= ambientExchange
-  if (human.hide !== trial.hide || world.elapsedSeconds + seconds - trial.at > 6 ||
-      Math.hypot(human.x - trial.x, human.y - trial.y) > 0.25 || weather !== trial.weather ||
-      Math.abs(ambientExchange - trial.ambientExchange) > 3) {
+  if (human.hide !== trial.hide || world.elapsedSeconds + seconds - trial.at > 6) {
     delete human.wornTrial
     return
   }
+  trial.ambientExchange = ambientExchange
   const target = thermalTarget(ambientExchange)
   trial.uncoveredLoad = target + (trial.uncoveredLoad - target) * retention
 }

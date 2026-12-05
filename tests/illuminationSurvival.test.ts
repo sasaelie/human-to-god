@@ -106,9 +106,9 @@ test('deux points d’eau visibles sont comparés selon le trajet et le loup à 
 
 test('la préparation sans progrès s’arrête après trois gestes et un repas accessible passe en premier', () => {
   const { world, human } = viewpoint()
-  human.hunger = 90
+  human.hunger = 65
   const scene = perceive(world, human)
-  const implement = { familiarity: 0.8, quality: 0.1, preparation: { gesture: 'take' as const, targetId: 'mineral-1', material: 'mineral' as const } }
+  const implement = { familiarity: 0.8, quality: 0.1, preparation: { gesture: 'take' as const, targetId: 'branch-1', material: 'branch' as const } }
   const view = { ...scene, implement }
   let choice = chooseSurvival(view)
   assert.equal(choice?.decision.type, 'manipulate')
@@ -120,6 +120,7 @@ test('la préparation sans progrès s’arrête après trois gestes et un repas 
   assert.notEqual(choice?.decision.type, 'manipulate')
   assert.equal(chooseSurvival({ ...view, time: view.time + 4, implement: { ...implement, quality: 0.2 } }, choice?.intent)?.decision.type, 'manipulate')
   const berry = { id: 'ripe-fruit', kind: 'berry_safe' as const, x: view.x, y: view.y, inReach: true }
+  assert.notEqual(chooseSurvival({ ...view, hunger: 100 }, choice?.intent)?.decision.type, 'manipulate')
   assert.deepEqual(chooseSurvival({ ...view, nearby: [berry] }, choice?.intent)?.decision, { type: 'interact', targetId: berry.id })
 })
 

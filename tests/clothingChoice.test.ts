@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import type { AgentPerception } from '../src/engine/brain/AgentBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { createFounder } from '../src/engine/mapGenerator'
-import { tearWornHide } from '../src/engine/materials'
+import { depositMaterial, tearWornHide } from '../src/engine/materials'
 import { leaveRemains } from '../src/engine/remains'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
+import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
 import type { World } from '../src/types/simulation'
 
@@ -97,4 +98,68 @@ test('la révélation permet de chercher une dépouille visible avant le premier
   assert.ok(engine.usePower({ power: 'illuminate', humanId: human.id }).ok)
   assert.equal(human.hideWarmth, undefined)
   assert.deepEqual(tryAgain(world), { sought: true, equipped: true })
+})
+
+test('un novice en danger de froid essaie une peau accessible, la porte et en apprend l’effet', () => {
+  const world = winterIsland(15), human = world.humans[0]
+  world.remains = []
+  const hide = depositMaterial(world, 'hide', { x: 5.2, y: human.y }, 0.5)!
+  hide.parts[0].species = 'rabbit'
+  human.health = 32
+  const control = structuredClone(world)
+  control.objects = []
+  const bare = control.humans[0]
+  const engine = new SimulationEngine(world), bareEngine = new SimulationEngine(control)
+  const view = perceive(world, human)
+  const brain = new NeuralLearningBrain()
+  const choice = brain.decide(view, () => 0.99)
+  assert.ok(choice.type === 'move' && choice.reason === 'seekHide' && choice.purpose === 'warmthTrial')
+  assert.equal(view.hideWarmth, undefined)
+  const mild = brain.decide({ ...view, thermalLoad: -10 }, () => 0.99)
+  assert.ok(mild.type !== 'move' || mild.reason !== 'seekHide')
+  engine.advance(8)
+  bareEngine.advance(8)
+  assert.equal(human.hide, 'rabbit')
+  assert.deepEqual(hide.location, { kind: 'carried', humanId: human.id, worn: true })
+  assert.ok((human.hideWarmth?.value ?? 0) > 0)
+  assert.ok(human.thermalLoad! > bare.thermalLoad! && human.health > bare.health)
+})
+
+test('l’Illuminée qui cherche à manger peut mettre une peau à portée quand le froid la blesse', () => {
+  const world = winterIsland(15), human = world.humans[0]
+  world.remains = []
+  const hide = depositMaterial(world, 'hide', human, 0.5)!
+  hide.parts[0].species = 'rabbit'
+  human.hunger = 85
+  const engine = new SimulationEngine(world)
+  assert.ok(engine.usePower({ power: 'illuminate', humanId: human.id }).ok)
+  const decision = new NeuralLearningBrain().decide(perceive(world, human), () => 0.99)
+  assert.ok(decision.type === 'manipulate' && decision.action.gesture === 'take' && decision.purpose === 'warmth')
+  engine.advance(2)
+  assert.equal(human.hide, 'rabbit')
+})
+
+test('un humain dont le froid menace la santé privilégie un abri connu aux manipulations facultatives', () => {
+  const world = winterIsland(15), human = world.humans[0]
+  world.remains = []
+  world.weatherControl = 'wet'
+  Object.assign(human, { health: 40, wetness: 100 })
+  const hut = { id: 'hut-6', x: 6.5, y: human.y, builderId: human.id, coverKg: 1, frameKg: 4, residents: [] }
+  world.huts = [hut]
+  const branch = depositMaterial(world, 'branch', human, 0.5)!
+  const brain = new NeuralLearningBrain()
+  applyDecision(world, human, { type: 'manipulate', action: { gesture: 'take', targetId: branch.id } }, brain, () => 0)
+  human.materialKnowledge = [{ gesture: 'drop', material: 'branch', value: 1, confidence: 1, change: 1, source: 'experience' }]
+  const view = perceive(world, human)
+  const mild = brain.decide({ ...view, thermalLoad: -10 }, () => 0.99)
+  assert.ok(mild.type === 'manipulate' && mild.action.gesture === 'drop')
+  const unfamiliar = brain.decide(view, () => 0.99)
+  assert.notEqual(unfamiliar.type, 'manipulate')
+  human.spatialMemory.push({ x: hut.x, y: hut.y, kind: 'coldRelief', strength: 0.7, timestamp: world.elapsedSeconds })
+  const recalled = brain.decide(perceive(world, human), () => 0.99)
+  assert.ok(recalled.type === 'move' && recalled.reason === 'thermalRecall' && recalled.direction.x > 0)
+  const engine = new SimulationEngine(world)
+  engine.advance(4)
+  assert.ok(Math.abs(human.x - hut.x) < 1.25)
+  assert.ok(branch.location.kind === 'carried')
 })

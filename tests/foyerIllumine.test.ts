@@ -91,6 +91,20 @@ test('une soif urgente interrompt la cuisine et une branche détrempée ne fait 
   assert.ok(isValidWorld(world))
 })
 
+test('une course ancienne pour le foyer cède devant le repas immédiat quand la faim est critique', () => {
+  const world = clearing(), human = world.humans[0]
+  const flint = depositMaterial(world, 'stone', { x: 4.5, y: 3.5 })!
+  flint.parts[0].fireStone = true
+  const engine = illuminate(world)
+  human.hunger = 98
+  human.illuminationMind = { camp: { cell: 4 * world.width + 5, fetchId: flint.id } }
+  engine.advance(TICK_SECONDS)
+  assert.equal(world.remains?.[0].meatTaken, true)
+  assert.equal(flint.location.kind, 'ground')
+  engine.advance(1)
+  assert.ok(human.hunger < 75)
+})
+
 
 test('la mémoire d’une pierre hors de vue permet de la rapporter au foyer et de cuire le repas', () => {
   const world = clearing(), human = world.humans[0]

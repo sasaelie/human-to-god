@@ -140,9 +140,8 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
     const steps = sameSite && quality <= old.quality + 0.001 ? old.steps : 0
     const startedAt = sameSite ? old.startedAt : view.time
     if (sameSite) intent.preparation = { ...old }
-    if (action && view.energy >= WILDLIFE.huntAttemptEnergy + 2 && !hydration.due &&
-        steps < 3 && view.time - startedAt < safetyReserve &&
-        chosen.remaining + view.health / PHYSIOLOGY.starvationDamagePerSecond > safetyReserve) {
+    if (action && !urgent && view.energy >= PHYSIOLOGY.fatigueThreshold && !hydration.due &&
+        steps < 3 && view.time - startedAt < safetyReserve) {
       intent.preparation = { x: view.x, y: view.y, steps: steps + 1, quality, startedAt }
       return { intent, urgent, decision: { type: 'manipulate', action },
         reason: 'Je n’ai repéré aucun repas. Je peux améliorer ici un outil pour ma prochaine chasse.' }
