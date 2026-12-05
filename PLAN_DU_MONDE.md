@@ -1,0 +1,54 @@
+# Plan de conception des lois du monde
+
+Ce plan s’applique à chaque nouvelle matière, milieu, phénomène, espèce ou objet fabriqué de *human to god*. Le point de départ est la version 0.14.1. Les étapes ci-dessous décrivent des travaux à venir.
+
+## 1. Définir chaque ajout avant de le programmer
+
+Remplir cette fiche dans la spécification de l’ajout. Pour une variante, reprendre les lois de sa famille et préciser ce qui change. Laisser de côté les propriétés sans conséquence observable dans la simulation.
+
+| Question | Ce que la fiche doit permettre de décider |
+|---|---|
+| **Qu’est-ce qui existe, où et en quelle quantité ?** | Identifier la matière, la réserve de terrain, le flux, l’organisme ou l’assemblage. Désigner où la quantité est enregistrée, son unité, son origine et sa destination après déplacement ou destruction. |
+| **Quelles propriétés déterminent ses effets ?** | Distinguer une propriété stable, comme la dureté relative d’une pierre, d’un état qui évolue, comme l’humidité du sol. Pour un objet fabriqué, décrire aussi la forme, les liaisons et l’usure si elles changent son usage. |
+| **Que se passe-t-il spontanément ou après un geste ?** | Donner les conditions, la durée ou le rythme, les quantités transférées et les produits restants. Inclure un cas où l’effet cesse ou échoue. Préciser les apports et les pertes aux limites du modèle. |
+| **Qui peut constater le résultat ?** | Distinguer ce que le joueur peut inspecter, ce qu’un témoin peut voir ou entendre, et ce que seul l’acteur peut ressentir. Décrire ce qu’un individu peut essayer, retenir, transmettre ou réviser. Une révélation divine a une origine identifiable. |
+| **Comment saura-t-on que la loi fonctionne ?** | Donner une situation initiale reproductible, faire varier une cause et nommer le résultat mesurable. Identifier les systèmes voisins affectés, la donnée à sauvegarder et la simplification choisie. |
+
+Une loi appartient au système qui produit l’effet. Un geste divin, un geste humain et un événement naturel peuvent déclencher la même transformation une fois ses conditions réunies. Une propriété doit avoir le même sens à terre, dans une main et dans une construction, en tenant compte de l’exposition réelle de la pièce.
+
+## 2. Partir de l’existant
+
+Le moteur distingue déjà dix matières. Les pièces peuvent avoir une masse, une provenance, un emplacement et de l’usure. Les tests suivent notamment les fragments d’os, le bois transporté et le sel entre saumure, cristaux et débordement. L’eau courante, le sol et le climat ont leurs propres représentations. L’humidité et la neige évoluent principalement par bandes de terrain. Le fourrage prélevé repousse aujourd’hui à un taux fixe. [Matières](src/types/materials.ts) · [Chimie](src/engine/chemistry.ts) · [Sol et climat](src/engine/climate.ts) · [Fourrage](src/engine/forage.ts)
+
+| Famille | Première question à résoudre | Preuve attendue |
+|---|---|---|
+| Pierre, roche, argile, minerai | Quelle part du gisement peut se détacher ? Avec quel effort un corps peut-il la déplacer ? | Le stock diminue de la masse prélevée. Un fragment trop lourd reste sur place. Deux habitants ne peuvent prendre la même pierre. |
+| Eau douce, eau salée, neige | Où se trouve l’eau et qu’emporte-t-elle en changeant d’endroit ou d’état ? | Dans un bassin fini, la fonte alimente l’eau liquide. L’évaporation emporte l’eau et le sel reste comptabilisé. Un débordement peut emporter les deux. |
+| Sol, sable, terrain rocheux | Combien d’eau la surface peut-elle recevoir, retenir et laisser passer ? Que devient l’excédent ? | Sur deux parcelles comparables, mesurer l’eau retenue, évaporée et écoulée. La pente et l’état initial du sol influencent le résultat. |
+| Feu, vent, pluie et interventions divines | Quelle est la zone touchée, pendant combien de temps et avec quelle intensité ? Qu’est-ce qui entretient ou atténue le phénomène ? | Comparer un même buisson sec puis détrempé exposé à la même source de chaleur. Si une flamme se propage, identifier le combustible consommé dans chaque case. |
+| Bois, fibres, os, peaux, aliments | Que change le détachement, le transport, le séchage, l’usure ou la décomposition ? | Une pièce existe à un seul endroit. Les fragments restent disponibles là où ils sont tombés. Les produits et pertes modélisés expliquent la différence de masse. |
+| Végétaux, faune, humains | De quelles réserves dépend la croissance ? Que peut réellement atteindre, prélever ou percevoir l’individu ? | Une ration consommée manque au suivant. Une graine viable peut germer si le milieu le permet. Le corps subit le froid ou le feu même en ignorant leur cause. |
+| Objets assemblés et ouvrages | Que permettent leur matière, leur forme et leur état actuel ? Que reste-t-il s’ils cèdent ? | Un toit protège la surface qu’il couvre. Retirer une partie du toit peut changer l’exposition et restitue seulement les pièces récupérables. |
+
+## 3. Ordre des travaux
+
+| Étape | Travail | Condition pour passer à la suite |
+|---|---|---|
+| **1. Inventorier et fixer la référence** | Pour les familles ci-dessus, relever la donnée qui fait foi, l’unité, le système qui la modifie et les consommateurs. Rejouer les tests actuels. Examiner notamment la baie du panier lorsqu’il passe de la main au sol. | Sur une même sauvegarde, on peut suivre un prélèvement, un transfert et un échec. La même quantité reste identifiable après dépôt, décès et reprise. |
+| **2. Relier eau, sol, herbe et herbivores** | Commencer avec l’humidité déjà disponible. Relier la repousse à la durée des conditions favorables. Conserver séparément le stock de fourrage et la fraction accessible sous la neige. Étudier ensuite un bassin local pour le ruissellement. | Sur deux copies d’une prairie entamée, garder température, neige et durée identiques, puis réhumidifier une seule copie dans une plage favorable à la croissance. Comparer le stock avant pâturage, la quantité broutée et la faim du cerf. Au dégel, l’accès à l’herbe recouverte revient sans création instantanée de biomasse. |
+| **3. Relier pierre, sol et transport** | Suivre une pierre du gisement jusqu’au sol, puis dans une main ou un assemblage. Réutiliser les règles de masse, de portée et d’usure. Étendre ensuite aux os, au bois et aux fibres en conservant leurs différences physiques. | Une pierre visible sur l’autre rive peut être observée. La récolter exige un trajet praticable et la capacité de la porter. Sur un site épuisé, un nouvel essai laisse le stock à zéro. |
+| **4. Relier transformations et usages multiples** | Appliquer les transferts de chaleur et d’humidité aux pièces exposées, aux corps et aux ouvrages concernés. Suivre une branche transportée du foyer à un autre lieu et un toit avant et après dommage. | À exposition égale, une cause physique produit les mêmes effets quel que soit l’auteur du geste. Avec une branche mouillée ou un abri ouvert, on peut expliquer la différence observée. |
+| **5. Fermer la boucle d’apprentissage et vérifier l’ensemble** | À chaque étape, le cerveau reçoit les perceptions autorisées et le résultat vécu. Reprendre par exemple la peau visible derrière l’eau. Vérifier le détour, le port de la peau, le soulagement thermique et le choix lors du prochain épisode de froid. Comparer à un humain ordinaire sans cette expérience. Tester séparément l’Illuminé et le témoin. | Sur plusieurs graines comparables, l’expérience peut modifier un choix ultérieur. Un essai sans effet, un geste empêché et une réussite sont distinguables. Le journal distingue le soulagement ressenti par l’acteur du geste vu par le témoin. |
+
+Les étapes sont des jalons internes. Regrouper les changements pour publier quand une chaîne complète fonctionne. Vérifier la compilation TypeScript, les tests existants et les nouveaux bilans, la reprise d’une ancienne partie, puis rejouer à ×1 et ×50 à durée simulée égale. Mesurer aussi la fluidité sur mobile avec une population nombreuse. Un habitant ordinaire garde la liberté de chercher, d’échouer ou d’abandonner.
+
+## 4. Prendre les décisions à la bonne échelle
+
+- **Pièce ou corps.** Suivre le contact, la charge portée, la chaleur reçue ou la quantité mangée.
+- **Case et voisinage.** Suivre le couvert, l’eau qui atteint le sol, l’accès à la nourriture, les êtres qui peuvent observer le geste.
+- **Versant ou île.** Suivre les réserves, les déplacements de l’eau et la pression de prélèvement sur une population végétale ou animale.
+- **Archipel et saisons.** Fournir les apports climatiques et vérifier leurs conséquences cumulées. Choisir la résolution selon l’effet à observer et le coût mesuré sur mobile.
+
+Pour ajouter un jour le roseau, définir où il pousse, quelle biomasse la coupe retire, ce qui repousse et sous quelles conditions, puis comment une tige humide ou sèche se comporte au transport et en assemblage. Si plusieurs tiges liées interceptent la pluie, mesurer l’eau reçue dessous. Un habitant pourrait découvrir cette couverture en restant sous les tiges pendant une averse, puis essayer de la reproduire ailleurs.
+
+Le principe des interactions composables vient du retour technique de Takuhiro Dohta et de l’équipe Nintendo. Les choix relatifs aux sols et à la végétation demandent en plus des sources sur les phénomènes représentés. L’infiltration dépend notamment de la saturation du sol. Une expérience de prairie a montré que la répartition des pluies pouvait modifier la production végétale à quantité totale égale. Les coefficients du jeu resteront des approximations explicites. [Nintendo, GDC 2017](https://www.youtube.com/watch?v=QyMsF31NdNc) · [USGS, infiltration](https://www.usgs.gov/water-science-school/science/infiltration-and-water-cycle) · [Knapp et al., Science, 2002](https://doi.org/10.1126/science.1076347)

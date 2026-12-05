@@ -10,6 +10,8 @@ La survie donne un sens aux expériences. Pour une nouvelle action ou un nouveau
 
 ## Cohérence de la simulation
 
+Pour chaque nouvel élément du monde, appliquer la fiche du [plan de conception des lois du monde](PLAN_DU_MONDE.md) avant l’implémentation. Pour une variante, préciser les lois héritées et les différences observables.
+
 Quand le joueur signale une incohérence, retiens le principe qui la révèle et applique-le aux mécaniques voisines. Un os retiré d’un squelette, une branche tombée ou une pierre ramassée suivent les mêmes règles de position, de transport et de dépôt. Pars des propriétés des objets et des gestes possibles pour déterminer les effets d’une combinaison. Les humains peuvent en découvrir les usages par leurs essais.
 
 Pour une mécanique nouvelle ou modifiée, remonte aux causes et suis leurs conséquences à travers les systèmes concernés. Vérifie ce qui change avec le lieu, la météo, la durée ou les autres êtres présents quand ces conditions comptent. Par exemple, la pluie mouille le corps, un abri réduit cette exposition et le corps peut alors récupérer différemment pendant le repos. Examine aussi ce qui se passe si l’abri lâche ou si la pluie cesse.

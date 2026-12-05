@@ -12,6 +12,8 @@ Toute décision d’un humain passe par l’interface `AgentBrain`. Le cerveau r
 
 **Principe de conception durable.** Si une évolution dicte une solution de survie, en signaler l’impact et proposer une loi ou une expérience dont l’humain peut tirer ses propres conclusions. Par exemple, le feuillage atténue le vent et la pluie. Un humain qui s’y repose peut apprendre de l’énergie effectivement récupérée et garder la possibilité d’essayer un autre lieu.
 
+La fiche des nouveaux éléments, les familles de lois et les critères de validation pour les prochaines évolutions figurent dans le [plan de conception des lois du monde](PLAN_DU_MONDE.md).
+
 ### Chemins de vérification du moteur
 
 | Question | Où vérifier la condition et son effet |
