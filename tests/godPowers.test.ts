@@ -1,3 +1,4 @@
+import { isExposedGround } from '../src/engine/groundSurface'
 import { requestMeeting } from './courtshipFixture'
 import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
@@ -181,8 +182,8 @@ test('les deux îlots générés accueillent humains, faune, baies et sources', 
     // The islet may already have a stream through its centre. Choose two neighbouring dry cells.
     const index = world.tiles.findIndex((tile, cell) => {
       const east = world.tiles[cell + 1]
-      return tile.island === id && !tile.freshwater && cell % world.width < world.width - 1 &&
-        east?.island === id && !east.freshwater &&
+      return tile.island === id && isExposedGround(world, cell) && cell % world.width < world.width - 1 &&
+        east?.island === id && isExposedGround(world, cell + 1) &&
         !world.resources.some(plant => Math.floor(plant.y) * world.width + Math.floor(plant.x) === cell)
     })
     assert.ok(index >= 0)

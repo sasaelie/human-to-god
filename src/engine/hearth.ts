@@ -1,8 +1,10 @@
 import type { MaterialObject, MaterialPart } from '../types/materials'
 import type { FireCell, Position, World } from '../types/simulation'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
+import { invalidateRadiantHeat } from './fireHeat'
 import { recordIslandEvent } from './islandJournal'
-import { initializeFireStones, materialPosition } from './materials'
+import { initializeFireStones, materialPosition, turnWoodToCharcoal } from './materials'
 
 // Hearth fuel is kilograms of deposited wood, up to 1 kg in the bed at a time.
 // More wood can remain on top, burning at its tip and available to pick up.
@@ -20,18 +22,13 @@ export function hearthIngredient(object: MaterialObject): 'stone' | 'wood' | und
   if (part.kind === 'branch' && !part.fragmentOf && part.mass > emberMass && object.wetness < 0.7) return 'wood'
 }
 
-function submerged(world: World, cell: number): boolean {
-  const tile = world.tiles[cell]
-  return !tile || tile.island === null || !!tile.freshwater || tile.biome === 'deep_water' ||
-    tile.biome === 'shallow_water' || isFlooded(world, cell)
-}
-
 function startHearth(world: World, cell: number, wood: MaterialObject, objects: MaterialObject[]): FireCell {
   const part = wood.parts[0]
   const fuel = Math.min(1, part.mass)
   const fire: FireCell = { cell, fuel, intensity: 0.85, hearth: true }
   const fires = world.fires ??= []
   fires.push(fire)
+  invalidateRadiantHeat(world)
   if (fuel === part.mass) {
     objects.splice(objects.indexOf(wood), 1)
   } else part.mass -= fuel
@@ -49,6 +46,19 @@ export function burningBranches(world: World): readonly MaterialObject[] {
     liveTorches.set(world, torches)
   }
   return torches
+}
+
+/** Water reaching a burning piece removes its flame without consuming its wood. */
+export function extinguishTorches(world: World, affected: (cell: number) => boolean): void {
+  let changed = false
+  for (const torch of burningBranches(world)) {
+    const position = materialPosition(world, torch)
+    if (!position || !affected(cellAt(world, position))) continue
+    torch.wetness = 1
+    for (const part of torch.parts) delete part.lit
+    changed = true
+  }
+  if (changed) liveTorches.delete(world)
 }
 
 /** Heat follows the real carrier or dropped object, and disappears with the flame. */
@@ -76,20 +86,18 @@ export interface BurningTip extends Position {
   carrier?: string
 }
 
-function burnBranch(world: World, part: MaterialPart, fire: FireCell | undefined, seconds: number): number {
+function burnBranch(world: World, object: MaterialObject, part: MaterialPart, fire: FireCell | undefined, seconds: number): number {
   const transfer = fire?.hearth ? Math.min(handoffRate * seconds, 1 - fire.fuel, Math.max(0, part.mass - emberMass)) : 0
   if (fire && transfer > 0) {
     fire.fuel += transfer
     part.mass -= transfer
   }
   const consumed = Math.min(torchBurn * seconds, Math.max(0, part.mass - emberMass))
-  part.mass -= consumed
-  world.emittedMatterKg = (world.emittedMatterKg ?? 0) + consumed
-  if (part.mass <= emberMass + 1e-8) {
-    delete part.lit
-    delete part.heatExposure
-    delete part.woodForm
-    part.kind = 'charcoal'
+  const remaining = part.mass - consumed
+  if (remaining <= emberMass + 1e-8) turnWoodToCharcoal(world, object, part, remaining)
+  else {
+    part.mass = remaining
+    world.emittedMatterKg = (world.emittedMatterKg ?? 0) + consumed
   }
   return consumed / torchBurn
 }
@@ -119,7 +127,7 @@ export function updateHearths(world: World, seconds: number): BurningTip[] | und
     for (const object of objects) {
       if (object.location.kind !== 'ground' || hearthIngredient(object) !== 'wood') continue
       const cell = cellAt(world, object.location)
-      if ((!ignition.has(cell) && !flames.get(cell)?.hearth) || submerged(world, cell)) continue
+      if ((!ignition.has(cell) && !flames.get(cell)?.hearth) || !isExposedGround(world, cell)) continue
       const pile = wood.get(cell)
       if (pile) pile.push(object)
       else wood.set(cell, [object])
@@ -148,17 +156,17 @@ export function updateHearths(world: World, seconds: number): BurningTip[] | und
     const position = materialPosition(world, object)
     if (!position) continue
     const cell = cellAt(world, position)
-    const damp = object.wetness >= 0.7 || submerged(world, cell)
+    const damp = object.wetness >= 0.7 || !isExposedGround(world, cell)
+    const carrier = object.location.kind === 'carried' ? object.location.humanId : undefined
     let duration = 0
     for (const part of object.parts) {
       if (!part.lit) continue
       if (damp || part.kind !== 'branch') delete part.lit
-      else duration = Math.max(duration, burnBranch(world, part, object.location.kind === 'ground' ? flames.get(cell) : undefined, seconds))
+      else duration = Math.max(duration, burnBranch(world, object, part, carrier ? undefined : flames.get(cell), seconds))
     }
     if (duration > 0) {
       tips ??= []
-      tips.push({ x: position.x, y: position.y, object, duration,
-        carrier: object.location.kind === 'carried' ? object.location.humanId : undefined })
+      tips.push({ x: position.x, y: position.y, object, duration, carrier })
     }
     if (object.parts.some(part => part.lit)) burning.push(object)
   }

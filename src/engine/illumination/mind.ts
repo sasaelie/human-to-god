@@ -4,6 +4,7 @@ import type { ShelterProject } from './projects'
 import { disprovedResource, type SurvivalIntent } from './survival'
 import { rememberToolStone, settleWoodTrip, type WoodTrip } from './woodSearch'
 import { rememberTerrain, type ExplorationMemory } from './explorationMemory'
+import { describeActionOutcome, withActionFeedback } from '../brain/describeThought'
 
 export interface Landmark extends Position {
   kind: 'food' | 'water'
@@ -66,29 +67,29 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   if (!view.illuminated) return
   const mind = human.illuminationMind ??= {}
   let thought = intention?.thought ?? explanation
-  const acted = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
+  const outcome = human.lastAction
+  const possible = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
     (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time) ||
     (decision.type === 'canoe' && decision.verb === 'wait' && view.canoe?.aboard === true && view.canoe.boat?.id === decision.boatId)
+  const acted = !outcome ? possible : outcome.kind === 'manipulate' ? outcome.effect !== undefined :
+    outcome.state !== 'refused' && outcome.state !== 'blocked'
+  const progressed = outcome?.kind === 'manipulate' ? outcome.effect?.success === true : acted
   if (acted && mind.suspended && !intention?.interrupted) {
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
   }
   if (intention?.interrupted && (intention.survival || mind.survival || mind.project)) mind.suspended = true
   else if (!intention?.interrupted) delete mind.suspended
-  if (!acted && intention) thought = 'Je dois réévaluer mon action. ' + thought
-  if (decision.type === 'interact' && view.thirst !== undefined && human.thirst !== undefined && human.thirst < view.thirst) {
-    thought = 'J’ai bu de l’eau douce. Ma soif a diminué.'
-  } else if (intention?.survival?.need === 'food' && human.hunger < view.hunger) {
-    thought = 'J’ai mangé. Ma faim a diminué.'
-  }
+  const feedback = describeActionOutcome(outcome)
+  if (!acted && intention && !feedback) thought = 'Je dois réévaluer mon action. ' + thought
   if (intention?.survival) {
     mind.survival = intention.survival
     if (intention.survival.rejected?.length) mind.checkedSites = intention.survival.rejected
     else delete mind.checkedSites
   }
   else if (!intention?.interrupted) delete mind.survival
-  if (intention?.project && acted) mind.project = intention.project
-  if (intention?.camp && acted) mind.camp = intention.camp
+  if (intention?.project && progressed) mind.project = intention.project
+  if (intention?.camp && progressed) mind.camp = intention.camp
   const trip = settleWoodTrip(view, mind.woodTrip, intention?.woodTrip, acted)
   if (trip) mind.woodTrip = trip
   else delete mind.woodTrip
@@ -113,7 +114,7 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   mind.landmarks = updateLandmarks(view)
   const terrain = rememberTerrain(view, mind.terrain)
   if (terrain) mind.terrain = terrain
-  mind.thought = thought.slice(0, 240)
+  mind.thought = withActionFeedback(thought, feedback)
   const history = mind.history ??= []
   if (history[history.length - 1] !== mind.thought) {
     history.push(mind.thought)

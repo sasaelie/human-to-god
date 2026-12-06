@@ -50,8 +50,8 @@ export interface ProtectionChoice {
 
 type RelativeAtRisk = { peer: PerceivedEntity; wolf: PerceivedEntity; strength: number }
 
-function relativeAtRisk(view: AgentPerception, wolves: readonly PerceivedEntity[]): RelativeAtRisk | undefined {
-  let best: RelativeAtRisk | undefined
+function relativesAtRisk(view: AgentPerception, wolves: readonly PerceivedEntity[]): RelativeAtRisk[] {
+  const candidates: RelativeAtRisk[] = []
   for (const peer of view.nearby) {
     if (peer.kind !== 'human') continue
     const trust = view.cooperation?.ties?.find(tie => tie.id === peer.id)?.trust ?? 0
@@ -60,11 +60,10 @@ function relativeAtRisk(view: AgentPerception, wolves: readonly PerceivedEntity[
     for (const wolf of wolves) {
       const risk = threatPressure(view, wolf, peer)
       if (risk < 0.32) continue
-      const strength = risk * attachment
-      if (!best || strength > best.strength) best = { peer, wolf, strength }
+      candidates.push({ peer, wolf, strength: risk * attachment })
     }
   }
-  return best
+  return candidates.sort((a, b) => b.strength - a.strength)
 }
 
 function protectPeer(view: AgentPerception, interest: RelativeAtRisk, danger: number, escape: KnownRoute | undefined,
@@ -93,7 +92,7 @@ function protectPeer(view: AgentPerception, interest: RelativeAtRisk, danger: nu
   }
   if (range > CALL_RANGE && canCall && danger < 0.5) {
     const route = towardPeer?.(peer)
-    if (route && (!danger || escape) && route.distance > 0 && distance(route.waypoint, wolf) > WILDLIFE.contactRange + 0.7 &&
+    if (route?.complete && (!danger || escape) && route.distance > 0 && distance(route.waypoint, wolf) > WILDLIFE.contactRange + 0.7 &&
         route.seconds < distance(wolf, peer) / WILDLIFE.chaseSpeed + 2) {
       return { decision: { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'regroup', targetId: peer.id },
         reason: `Je me rapproche pour que ${name} entende mon alerte.`, peerId, threatId }
@@ -112,8 +111,8 @@ export function chooseProtection(view: AgentPerception, escape?: KnownRoute,
     const pressure = threatPressure(view, wolf)
     if (pressure > danger) { threat = wolf; danger = pressure }
   }
-  const interest = relativeAtRisk(view, wolves)
-  if (interest) {
+  const relatives = relativesAtRisk(view, wolves)
+  for (const interest of relatives) {
     const aid = protectPeer(view, interest, threat ? danger : 0, escape, towardPeer)
     if (aid) return aid
   }
@@ -132,8 +131,8 @@ export function chooseProtection(view: AgentPerception, escape?: KnownRoute,
   const threatId = threat.id
   const guard = view.implement
   const tooCloseToOutrun = distance(view, threat) < 0.6 && view.health >= 65 && view.energy >= 30
-  const dangerToRelative = interest?.wolf.id === threatId && interest.strength > 0.55 &&
-    view.energy >= 20 && view.health >= 45
+  const dangerToRelative = view.energy >= 20 && view.health >= 45 &&
+    relatives.some(interest => interest.wolf.id === threatId && interest.strength > 0.55)
   if (threat.inReach && guard?.heldId && view.energy >= 2 && (!escape || dangerToRelative || tooCloseToOutrun)) {
     return { decision: { type: 'defend', targetId: threatId, objectId: guard.heldId }, threatId,
       reason: dangerToRelative ? 'Le loup est à portée. J’utilise mon outil pour protéger mon proche.' : 'Le loup est sur moi. J’utilise mon outil pour me défendre.' }

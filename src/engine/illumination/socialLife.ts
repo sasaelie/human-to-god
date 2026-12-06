@@ -3,6 +3,7 @@ import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { socialRadius } from '../brain/cognitiveMemory'
 import { humanSex, readyToMeet } from '../humanCourtship'
 import { humanMetabolicRates } from '../humanMetabolism'
+import { traversableFraction } from '../terrainMovement'
 import { explorationRoute } from './routes'
 import { travelTimeToProvision } from './knownProvisions'
 
@@ -36,7 +37,7 @@ export function observeSocialLife(world: World, human: Human, visiblePeers: read
   for (const peer of visiblePeers) {
     if (peer.activity === 'sleeping' || peer.health <= 0) continue
     const range = Math.hypot(peer.x - human.x, peer.y - human.y)
-    if (range < bestRange) { bestRange = range; nearest = peer }
+    if (range < bestRange && traversableFraction(world, human, peer) === 1) { bestRange = range; nearest = peer }
   }
   if (!nearest) return observation
   const last = language.lastUse
@@ -61,7 +62,15 @@ export function chooseSocialLife(view: AgentPerception): SocialChoice | undefine
   }
   if (meeting && local.wantsPartner) {
     const peer = view.nearby.find(candidate => candidate.id === meeting.targetId)
+    const route = meeting.route
+    if (meeting.requiresDetour && route && route.distance > 0.001) {
+      return { decision: { type: 'move', reason: 'approach', targetId: meeting.targetId, direction: route.direction, waypoint: route.waypoint },
+        purpose: 'courtship', excursionSeconds: route.seconds,
+        thought: `Je contourne l’obstacle pour rejoindre ${peer?.label ?? 'cette personne'}.` }
+    }
+    if (meeting.requiresDetour) return
     return { decision: { type: 'court', targetId: meeting.targetId }, purpose: 'courtship',
+      excursionSeconds: route?.seconds,
       thought: meeting.invited ? `Je réponds à l’invitation de ${peer?.label ?? 'cette personne'}.` :
         `Je propose à ${peer?.label ?? 'cette personne'} de se rapprocher et j’attends sa décision.` }
   }

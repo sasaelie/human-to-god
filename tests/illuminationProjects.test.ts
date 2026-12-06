@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { describeThought } from '../src/engine/brain/describeThought'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { chooseProject, validShelterProject } from '../src/engine/illumination/projects'
 import { createFounder } from '../src/engine/mapGenerator'
@@ -29,6 +30,11 @@ test('un Illuminé transporte de vraies pièces à son camp, reprend après une 
     const view = perceive(world, human)
     const choice = chooseProject(view)
     assert.ok(choice, 'le but stable se poursuit en temps sec en présence d’eau et de nourriture accessibles')
+    if (choice.decision.type === 'manipulate') {
+      assert.equal(view.shelter, undefined)
+      assert.equal(human.shelterLesson, undefined)
+      assert.equal(describeThought(view, choice.decision, choice.thought), choice.thought)
+    }
     const project = (human.illuminationMind ??= {}).project = choice.project
     if (choice.decision.type === 'move') {
       travelled = true

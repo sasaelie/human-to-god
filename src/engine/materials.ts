@@ -5,7 +5,8 @@ import type { Animal, Human, IslandId, Position, Remains, Resource, World } from
 import { isBurned } from './burnScars'
 import { climateOf, supportsFiberGrowth } from './climate'
 import { elapsedAtWorldYear, worldYearsAt } from './time'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
 import { BONES_DECAY_START } from './constants'
 import { liftingCapacity } from './humanLife'
 import { forestTrees, hasMatureCrown, harvestTreeBranch, nearbyTreeBranches, treeBranchSource, type ForestTree } from './forest'
@@ -254,14 +255,14 @@ export function updateMaterialGrowth(world: World, seconds: number): void {
       const local = stock[island]
       if (windfall && local.branch.length < looseLimitPerIsland) {
         trySites(trees[island], treeDraw, tree => {
-          if (!hasMatureCrown(world, tree) || isFlooded(world, cellAt(world, tree)) || nearbyStock(local.branch, tree)) return false
+          if (!hasMatureCrown(world, tree) || !isExposedGround(world, cellAt(world, tree)) || nearbyStock(local.branch, tree)) return false
           const mass = materialProperties.branch.mass
           return !!depositMaterial(world, 'branch', tree, mass, tree.id, () => harvestTreeBranch(world, tree.id, mass))
         })
       }
       if (fiberCells && local.fiber.length < looseLimitPerIsland) {
         trySites(fiberCells[island], fiberDraw, cell => {
-          if (isBurned(world, cell) || !supportsFiberGrowth(world, cell, climate)) return false
+          if (!isExposedGround(world, cell) || isBurned(world, cell) || !supportsFiberGrowth(world, cell, climate)) return false
           const spot = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
           if (nearbyStock(local.fiber, spot)) return false
           return !!depositMaterial(world, 'fiber', spot, undefined, `terrain-${cell}`)
@@ -275,7 +276,7 @@ export const materialReach = 1.65
 const reachSquared = materialReach ** 2
 function withinReach(world: World, human: Human, point: Position): boolean {
   return (human.x - point.x) ** 2 + (human.y - point.y) ** 2 <= reachSquared &&
-    traversableFraction(world, human, point) === 1 && canSeeAcrossRelief(world, human, point)
+    isExposedGround(world, cellAt(world, point)) && traversableFraction(world, human, point) === 1 && canSeeAcrossRelief(world, human, point)
 }
 
 function isHeld(object: MaterialObject, human: Human): boolean {
@@ -326,6 +327,26 @@ function releaseMaterial(human: Human, object: MaterialObject): void {
   }
   if (worn(object)) delete human.hide
   object.location = ground
+}
+
+/** Burning and charring leave the same constituent, without its former use as equipment. */
+export function turnWoodToCharcoal(world: World, object: MaterialObject, part: MaterialObject['parts'][number], mass: number): void {
+  if (object.location.kind === 'carried' && (object.location.tool === 'barkGuard' || object.implement)) {
+    const carrierId = object.location.humanId
+    const carrier = world.humans.find(human => human.id === carrierId)
+    if (carrier) {
+      releaseMaterial(carrier, object)
+      if (object.parts.length > 1) shelterIndices.delete(world)
+    }
+  }
+  if (object.location.tool === 'barkGuard') delete object.location.tool
+  delete object.implement
+  delete part.lit
+  delete part.woodForm
+  delete part.heatExposure
+  part.kind = 'charcoal'
+  world.emittedMatterKg = (world.emittedMatterKg ?? 0) + (part.mass - mass)
+  part.mass = mass
 }
 
 export function dropMaterialsAtDeath(world: World, human: Human): void {
@@ -456,7 +477,7 @@ export function craftMaterialSources(world: World, human: Human, surroundings = 
   if (held.length > 1) return sources
   for (const piece of held.length ? held : ground.map(candidate => candidate.object)) {
     const part = piece.parts[0]
-    if (piece.implement || piece.location.tool || piece.parts.length !== 1 || part.fragmentOf || (part.kind !== 'fiber' && part.kind !== 'branch') ||
+    if (piece.implement || piece.location.tool || piece.parts.length !== 1 || part.fragmentOf || part.lit || (part.kind !== 'fiber' && part.kind !== 'branch') ||
         sources[part.kind] || (part.kind === 'fiber' ? !!human.basket : !!human.barkGuard)) continue
     if (!held.length && (piece.location.kind !== 'ground' || !withinReach(world, human, piece.location))) continue
     // A fibre bundle must be long enough to weave; a branch must have enough bark to wrap.
@@ -472,6 +493,8 @@ export function breakBarkGuard(world: World, human: Human): void {
   delete human.barkGuard
   if (piece) breakPiece(world, human, piece, 0.45)
 }
+
+const gestureEffort = { take: 0.35, drop: 0, wear: 0.35, detach: 0.35, rub: 0.8, join: 1 } as const satisfies Record<MaterialAction['gesture'], number>
 
 /** Locally visible gestures; no potential reward, future transformation or target behind water is exposed. */
 export function materialOpportunities(world: World, human: Human, surroundings = materialsInReach(world, human),
@@ -541,7 +564,7 @@ export function materialOpportunities(world: World, human: Human, surroundings =
     for (const other of held) if (other !== target) { pair(other, 'rub'); pair(other, 'join') }
     for (const { object } of nearby.values()) pair(object, 'rub')
   }
-  return actions
+  return actions.filter(action => human.energy >= gestureEffort[action.gesture])
 }
 
 export type BindingPiece = Pick<MaterialObject, 'parts' | 'wetness'>
@@ -581,7 +604,7 @@ export function applyMaterialAction(world: World, human: Human, action: Material
   const carried = carriedObjects(world, human.id)
   const held = carried.filter(inHand)
   const freeMass = remainingLoad(human, held, carried)
-  const cost = action.gesture === 'rub' ? 0.8 : action.gesture === 'join' ? 1 : action.gesture === 'drop' ? 0 : 0.35
+  const cost = gestureEffort[action.gesture]
   if (human.energy < cost) return
   const target = world.objects.find(object => object.id === action.targetId)
   const material = target ? mainMaterial(target) : 'bone'

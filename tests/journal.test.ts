@@ -142,8 +142,13 @@ test('la mort archive les décisions prises en conservant la cause physique et l
   history.length = 0
   assert.equal(death.decisions?.length, 2)
   assert.equal(isValidWorld(world), true)
-  death.decisions = Array<string>(7).fill('Décision.')
-  assert.equal(isValidWorld(world), false)
-  delete death.decisions
-  assert.equal(isValidWorld(world), true)
+  assert.equal(Reflect.set(death, 'decisions', []), false)
+  assert.equal(Reflect.set(death.decisions!, '0', 'Décision modifiée.'), false)
+  const imported = structuredClone(world)
+  const importedDeath = imported.familyArchive?.find(person => person.id === human.id)?.death
+  assert.ok(importedDeath)
+  assert.equal(Reflect.set(importedDeath, 'decisions', Array<string>(7).fill('Décision.')), true)
+  assert.equal(isValidWorld(imported), false)
+  assert.equal(Reflect.deleteProperty(importedDeath, 'decisions'), true)
+  assert.equal(isValidWorld(imported), true)
 })

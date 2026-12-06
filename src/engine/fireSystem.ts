@@ -1,7 +1,7 @@
-import { HEARTH_BURN_KG_PER_SECOND, type BurningTip } from './hearth'
+import { extinguishTorches, HEARTH_BURN_KG_PER_SECOND, type BurningTip } from './hearth'
 import { finishFireStep, startFlameContact, type FlameInterval } from './flameContact'
-import { isFlooded } from './disasterTerrain'
-import type { FireCell, Position, Tile, World } from '../types/simulation'
+import { cellAt } from './disasterTerrain'
+import type { FireCell, Position, World } from '../types/simulation'
 import { isBurned, markBurned } from './burnScars'
 import { climateOf, fuelWetnessAt } from './climate'
 import { reserveSerial } from './entityIds'
@@ -9,6 +9,8 @@ import { archiveDeath } from './family'
 import { burnFallenWood, harvestTreeBranch, treeAlive, woodcutState, releaseTreeStress, rootedTreesAt, stopTreeGrowth, treeBranchSource } from './forest'
 import { depositMaterial } from './materials'
 import { recordIslandEvent } from './islandJournal'
+import { isExposedGround } from './groundSurface'
+import { invalidateRadiantHeat } from './fireHeat'
 
 export { isBurned } from './burnScars'
 export { finishFireStep } from './flameContact'
@@ -36,13 +38,9 @@ function charGround(world: World, cell: number): void {
   }
 }
 
-const cellOf = (world: World, point: Position) => Math.floor(point.y) * world.width + Math.floor(point.x)
-const dryLand = (tile: Tile) => tile.island !== null && !tile.freshwater &&
-  tile.biome !== 'deep_water' && tile.biome !== 'shallow_water'
-
 function fuelAt(world: World, cell: number, hasBush: boolean): number {
   const tile = world.tiles[cell]
-  if (!tile || !dryLand(tile) || isFlooded(world, cell)) return 0
+  if (!isExposedGround(world, cell)) return 0
   const trunkFuel = world.woodcuts?.length ? rootedTreesAt(world, cell).reduce((fuel, tree) => {
     const cut = woodcutState(world, tree.id)
     return cut?.fallenAt !== undefined ? Math.max(fuel, Math.min(1, cut.remainingKg)) : fuel
@@ -62,39 +60,65 @@ function fuelAt(world: World, cell: number, hasBush: boolean): number {
 /** The strike can char living vegetation during pause; subsequent fire dynamics use simulation time. */
 export function igniteFromLightning(world: World, point: Position): boolean {
   if (!(point.x >= 0 && point.x < world.width && point.y >= 0 && point.y < world.height)) return false
-  const cell = cellOf(world, point)
-  if (!dryLand(world.tiles[cell]) || isFlooded(world, cell)) return false
+  const cell = cellAt(world, point)
+  if (!isExposedGround(world, cell)) return false
   const fires = world.fires
   const existing = fires?.find(fire => fire.cell === cell)
   const moisture = fuelWetnessAt(world, cell)
   const intensity = (climateOf(world).weather === 'clear' ? 0.7 : 0.20) * (1 - 0.8 * moisture)
   if (existing) {
     existing.intensity = Math.max(existing.intensity, intensity)
+    invalidateRadiantHeat(world)
     return true
   }
   if (moisture >= 0.9) return false
-  const fuel = fuelAt(world, cell, world.resources.some(plant => cellOf(world, plant) === cell))
+  const fuel = fuelAt(world, cell, world.resources.some(plant => cellAt(world, plant) === cell))
   if (fuel === 0 || (fires?.length ?? 0) >= maxActive) return false
   const active = world.fires ??= []
   active.push({ cell, fuel, intensity })
+  invalidateRadiantHeat(world)
   charGround(world, cell)
   return true
 }
 
-export function extinguishAtSpring(world: World, point: Position): void {
+function recoverWetFuel(world: World, fire: FireCell): boolean {
+  if (!fire.hearth || fire.fuel <= 0) return true
+  const wood = depositMaterial(world, 'branch', {
+    x: fire.cell % world.width + 0.5, y: Math.floor(fire.cell / world.width) + 0.5,
+  }, fire.fuel)
+  if (!wood) {
+    // Keep the remaining stock cold if no object identity can be allocated.
+    fire.intensity = 0
+    invalidateRadiantHeat(world)
+    return false
+  }
+  wood.wetness = 1
+  return true
+}
+
+/** Water extinguishes the flame and leaves the unburned stock as wet wood. */
+export function extinguishFires(world: World, affected: (cell: number) => boolean): void {
+  extinguishTorches(world, affected)
   const fires = world.fires
   if (!fires?.length) return
-  const at = fires.findIndex(fire => fire.cell === cellOf(world, point))
-  if (at < 0) return
-  fires.splice(at, 1)
-  recordIslandEvent(world, 'nature', fires.length ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
+  const remaining = fires.filter(fire => !affected(fire.cell) || !recoverWetFuel(world, fire))
+  if (remaining.length !== fires.length) world.fires = remaining
+}
+
+export function extinguishAtSpring(world: World, point: Position): void {
+  const cell = cellAt(world, point)
+  const hadFire = world.fires?.some(fire => fire.cell === cell && fire.intensity > 0)
+  extinguishFires(world, candidate => candidate === cell)
+  if (!hadFire) return
+  recordIslandEvent(world, 'nature', world.fires?.some(fire => fire.intensity > 0)
+    ? 'Une source a éteint un foyer.' : 'Une source a éteint le dernier foyer.')
 }
 
 function burnPlants(world: World, heat: ReadonlyMap<number, FlameInterval>): void {
   // Fire destroys the whole plant, including unripe shrubs; it cannot then regrow berries.
   for (let i = world.resources.length - 1; i >= 0; i--) {
     const plant = world.resources[i]
-    if (heat.has(cellOf(world, plant))) {
+    if (heat.has(cellAt(world, plant))) {
       world.nextResourceId = reserveSerial(world.nextResourceId ?? 1, plant.id, 'resource-')
       world.resources.splice(i, 1)
       archiveDeath(world, plant)
@@ -107,6 +131,7 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
   const fires = world.fires
   if (!Number.isFinite(dt) || dt <= 0) return
   if (!fires?.length) return tips.length ? startFlameContact(world, dt, new Map(), tips) : undefined
+  invalidateRadiantHeat(world)
   const priorCount = fires.length
   const priorScars = world.burnScars?.length ?? 0
   const weather = climateOf(world).weather
@@ -117,10 +142,13 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
   const wasHearthOnly = fires.every(fire => fire.hearth)
   let remaining = 0
   for (const fire of fires) {
-    if (!dryLand(world.tiles[fire.cell]) || isFlooded(world, fire.cell)) continue
+    if (!isExposedGround(world, fire.cell) || fire.intensity <= 0) {
+      if (!recoverWetFuel(world, fire)) fires[remaining++] = fire
+      continue
+    }
     if (fire.hearth) {
-      const duration = Math.min(dt, fire.fuel / HEARTH_BURN_KG_PER_SECOND)
-      const consumed = HEARTH_BURN_KG_PER_SECOND * duration
+      const consumed = Math.min(fire.fuel, dt * HEARTH_BURN_KG_PER_SECOND)
+      const duration = consumed / HEARTH_BURN_KG_PER_SECOND
       world.emittedMatterKg = (world.emittedMatterKg ?? 0) + consumed
       fire.fuel = Math.max(0, fire.fuel - consumed)
       const previous = fire.intensity
@@ -130,7 +158,7 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
         heat.set(fire.cell, { duration, intensity, source: 'hearth' })
         burnFallenWood(world, fire.cell, duration * intensity * HEARTH_BURN_KG_PER_SECOND)
       }
-      if (fire.fuel > 1e-8) fires[remaining++] = fire
+      if (fire.fuel > 0) fires[remaining++] = fire
       continue
     }
     const damping = Math.max(precipitation, (fuelWetnessAt(world, fire.cell) - 0.55) * 0.9)
@@ -151,8 +179,9 @@ export function beginFireStep(world: World, dt: number, random: () => number, ti
   burnPlants(world, heat)
 
   if (pulses.size && fires.length < maxActive) {
-    const bushes = new Set(world.resources.map(plant => cellOf(world, plant)))
+    const bushes = new Set(world.resources.map(plant => cellAt(world, plant)))
     const occupied = new Set(heat.keys())
+    for (const fire of fires) occupied.add(fire.cell)
     for (const cell of pulses) {
       if (fires.length >= maxActive) break
       const options: FireCell[] = []

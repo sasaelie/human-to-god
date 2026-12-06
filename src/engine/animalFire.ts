@@ -3,6 +3,7 @@ import { logAnimal, predatorHunger } from './animalSociety'
 import { burningBranches } from './hearth'
 import { canSeeAcrossRelief } from './sight'
 import { worldYearsAt } from './time'
+import { healthPointsLost, logInjury } from './islandJournal'
 
 type Encounter = NonNullable<Animal['fireEncounter']>
 type Flame = Position & { cueId: string; source: Encounter['source']; intensity: number }
@@ -25,7 +26,7 @@ export function rememberAnimalBurn(world: World, animal: Animal, damage: number,
   const previous = remainingBurnMemory(world, animal)
   const strength = 1 - (1 - Math.max(previous, 0.28)) * Math.exp(-damage / 18)
   if (!animal.fireInjury || at - animal.fireInjury.at > 5) {
-    logAnimal(animal, 'A été brûlé au contact des flammes.')
+    logInjury(world, animal, `A été brûlé au contact des flammes et a perdu ${healthPointsLost(damage)}.`, at)
   }
   animal.fireInjury = { at, strength, spot: { x: spot.x, y: spot.y } }
 }

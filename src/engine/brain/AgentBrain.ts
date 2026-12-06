@@ -10,6 +10,7 @@ import type { NeuralContext, NeuralMemory, ThermalExperienceKind } from '../../t
 import type { CraftedImplementKind, MaterialAction, MaterialKind, MaterialOpportunity } from '../../types/materials'
 import type { ImplementPerception } from '../huntingEquipment'
 import type { MaterialPractice } from '../../types/materialPractice'
+import type { ActionOutcome } from '../actionOutcome'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
@@ -20,6 +21,7 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly label?: string
   readonly motionHeading?: number
   readonly rallyFor?: string
+  readonly rallySupport?: { readonly leaderId: string; readonly predatorId: string }
   readonly sleeping?: boolean
   readonly inReach: boolean
   /** A visible barrier prevents a direct approach. No route around it has been inferred. */
@@ -52,6 +54,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly shelter?: import('./shelterLearning').ShelterPerception
   readonly id: string
   readonly time: number
+  readonly lastAction?: Readonly<ActionOutcome>
   readonly illuminated?: boolean
   readonly navigation?: IlluminationNavigation
   readonly illuminationMind?: Readonly<IlluminationMind>

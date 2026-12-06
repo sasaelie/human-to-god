@@ -78,6 +78,8 @@
   background: #34413a;
   box-shadow: inset 0 0 0 1px #c5a97050;
 }
+.god-clock button.god-clock__measured { flex-direction: column; gap: 3px; }
+.god-clock__effective { font: 500 .56rem/1 Inter, sans-serif; }
 .god-header .god-signals-button[aria-pressed="true"] svg { color: #79d3f4; }
 .god-header .god-climate {
   justify-content: flex-start;
@@ -320,6 +322,9 @@
   .god-header__controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; }
   .god-header .god-clock { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; }
   .god-header .god-clock button { min-width: 0; padding-inline: 0; }
+}
+@media (max-width: 359px) {
+  .god-clock__effective { font-size: .5rem; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
   .god-header .wordmark { font-size: 20px; }

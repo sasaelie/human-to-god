@@ -2,11 +2,13 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { closestVisible } from '../src/engine/animalSociety'
+import { cellAt, seaCell, terrainElevationAt } from '../src/engine/disasterTerrain'
 import { createFounder } from '../src/engine/mapGenerator'
 import { nearbyDrinkSites } from '../src/engine/hydrology'
+import { canSeeAcrossRelief } from '../src/engine/sight'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { PerceptionIndex } from '../src/engine/systems/perceptionIndex'
-import type { Tile, World } from '../src/types/simulation'
+import type { Position, Tile, World } from '../src/types/simulation'
 
 const brain = new LocalLearningBrain()
 const draw = () => 0.99
@@ -91,4 +93,44 @@ test('un loup ne choisit pas une proie masquée par la crête comme cible de pou
   assert.equal(closestVisible(world, wolf, 'main', [human], 10), undefined)
   barrier(world, channel)
   assert.equal(closestVisible(world, wolf, 'main', [human], 10), undefined)
+})
+
+test('tester la hauteur minimale par case conserve la visibilité et tient compte du relief modifié', () => {
+  const { world, human } = scene()
+  function everySample(from: Position, to: Position) {
+    const origin = cellAt(world, from), destination = cellAt(world, to)
+    if (origin === destination) return true
+    const height = (cell: number) => seaCell(world, cell) ? 0 : terrainElevationAt(world, cell)
+    const start = height(origin) + 0.06, end = height(destination) + 0.04
+    const dx = from.x - to.x, dy = from.y - to.y
+    const steps = Math.ceil(4 * Math.max(Math.abs(dx), Math.abs(dy)))
+    for (let i = 1; i < steps; i++) {
+      const progress = i / steps
+      const cell = cellAt(world, { x: from.x - dx * progress, y: from.y - dy * progress })
+      if (cell !== origin && cell !== destination && height(cell) >= start + (end - start) * progress) return false
+    }
+    return true
+  }
+  const points = world.tiles.map((_, cell) => ({
+    x: cell % world.width + ((cell * 7) % 11 + 0.5) / 11,
+    y: Math.floor(cell / world.width) + ((cell * 3) % 5 + 0.5) / 5,
+  }))
+  const matchesSamples = () => {
+    for (const from of points) {
+      for (const to of points) assert.equal(canSeeAcrossRelief(world, from, to), everySample(from, to))
+    }
+  }
+  const ridgeCell = 3 * world.width + 3
+  world.tiles[ridgeCell].elevation = 0.3
+  assert.equal(canSeeAcrossRelief(world, human, point), false)
+  matchesSamples()
+  world.craters = [{ x: 3.5, y: 3.5, radius: 0.9, depth: 0.1 }]
+  assert.equal(canSeeAcrossRelief(world, human, point), false)
+  world.craters = [{ ...world.craters[0], depth: 0.3 }]
+  assert.equal(canSeeAcrossRelief(world, human, point), true)
+  matchesSamples()
+  world.craters = []
+  world.tiles[ridgeCell] = { ...channel }
+  assert.equal(canSeeAcrossRelief(world, human, point), true)
+  matchesSamples()
 })

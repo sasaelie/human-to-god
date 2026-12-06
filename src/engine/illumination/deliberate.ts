@@ -6,7 +6,7 @@ import { describeThought } from '../brain/describeThought'
 import { chooseProtection } from './protection'
 import { chooseEndeavour } from './endeavours'
 import { chooseCampCooking } from './campCooking'
-import { chooseCanoe, chooseResourcePassage } from './canoes'
+import { chooseCanoe } from './canoes'
 import { choosePredatorHunt } from './implements'
 import { chooseSurvival } from './survival'
 import { dangerousPredators, escapeRoute, routeOffFire, routeTo } from './routes'
@@ -112,11 +112,8 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   }
   const cooking = chooseCampCooking(view, survival)
   if (cooking) return select(cooking.decision, { thought: cooking.thought, camp: cooking.camp })
-  if (survival?.intent.searching) {
-    const crossing = chooseResourcePassage(view, survival.intent.need)
-    if (crossing) return select(crossing.decision, { thought: crossing.thought, survival: survival.intent, pursuit: 'canoe' })
-  }
-  if (survival) return select(survival.decision, { thought: survival.reason, survival: survival.intent })
+  if (survival) return select(survival.decision, { thought: survival.reason, survival: survival.intent,
+    ...(survival.transport === 'canoe' && { pursuit: 'canoe' }) })
   const cover = weatherProtection?.(view)
   if (cover) return select(cover, { interrupted: true, thought: describeThought(view, cover) })
   if (view.health < 55 && view.hunger < 35 && (view.thirst ?? 0) < 35 && strain < 20 && !air && !view.onBurningGround) {

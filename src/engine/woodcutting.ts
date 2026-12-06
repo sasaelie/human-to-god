@@ -1,7 +1,8 @@
 import type { Human, Position, TreeSize, TreeWoodcut, World } from '../types/simulation'
 import { climateOf, fuelWetnessAt } from './climate'
 import { SECONDS_PER_DAY } from './worldUnits'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
 import { forestTreeById, invalidateForest, MAX_TREE_BRANCH_KG, visitNearbyTrees, treeAlive, treeBranchCapacity, treeBranchSource, woodcutState, type ForestTree } from './forest'
 import { effectiveStrength } from './humanLife'
 import { useImplement, workingImplement } from './implementUse'
@@ -37,9 +38,8 @@ export function validTreeStock(cut: TreeWoodcut, tree: ForestTree): boolean {
 }
 
 function safeGround(world: World, spot: Position): boolean {
-  const cell = cellAt(world, spot), tile = world.tiles[cell]
-  return !!tile?.island && !tile.freshwater && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' &&
-    !isFlooded(world, cell) && !world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0)
+  const cell = cellAt(world, spot)
+  return isExposedGround(world, cell) && !world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0)
 }
 function increment(tree: ForestTree, human: Human): number {
   return Math.min(1, (0.45 + 0.55 * effectiveStrength(human)) / resistance[tree.size])

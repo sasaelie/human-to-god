@@ -1,11 +1,12 @@
 import { strict as assert } from 'node:assert'
 import { test, type TestContext } from 'node:test'
+import { TICK_SECONDS } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { WorldPlayback } from '../src/hooks/worldPlayback'
 
-// Each mocked engine batch costs one foreground budget, independent of the test machine.
-function slowDevice(t: TestContext, engine: SimulationEngine, wall: number) {
+// Supply the cost of each engine batch independently of the test machine.
+function mockPlaybackDevice(t: TestContext, engine: SimulationEngine, wall: number, cost: (ticks: number) => number = () => 10) {
   const state = { wall, monotonic: 0 }
   let task: (() => void) | undefined
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -29,8 +30,9 @@ function slowDevice(t: TestContext, engine: SimulationEngine, wall: number) {
   t.mock.method(performance, 'now', () => state.monotonic)
   const advance = engine.advance.bind(engine)
   t.mock.method(engine, 'advance', (seconds: number) => {
-    state.monotonic += 10
-    return advance(seconds)
+    const ticks = advance(seconds)
+    state.monotonic += cost(ticks)
+    return ticks
   })
   return { state, next() {
     const run = task
@@ -45,7 +47,7 @@ test('seule l’ancienne absence choisie est rejouée, même après réflexion e
   const engine = new SimulationEngine(generateWorld(210))
   const reference = new SimulationEngine(structuredClone(engine.world))
   engine.setSpeed(0)
-  const { state, next } = slowDevice(t, engine, start + 2_000)
+  const { state, next } = mockPlaybackDevice(t, engine, start + 2_000)
   let secondsSimulated = 0
   const playback = new WorldPlayback(engine, start, {
     frame() {}, progress() {}, caughtUp(summary) { secondsSimulated = summary.seconds },
@@ -83,7 +85,7 @@ test('le joueur peut interrompre une longue absence au point atteint et reprendr
   engine.advance(0.013)
   engine.setSpeed(50)
   engine.setSpeed(0)
-  const { state, next } = slowDevice(t, engine, 28_801_000)
+  const { state, next } = mockPlaybackDevice(t, engine, 28_801_000)
   const replay = new WorldPlayback(engine, 1_000, {
     frame() {}, progress() {}, caughtUp() { assert.fail('L’absence a été interrompue.') },
   }, 28_800_000)
@@ -108,7 +110,7 @@ test('le joueur peut interrompre une longue absence au point atteint et reprendr
 test('en quittant la carte le monde est figé, sa vitesse et son reliquat sont conservés sans dette au retour', t => {
   const engine = new SimulationEngine(generateWorld(213))
   engine.setSpeed(10)
-  const { state, next } = slowDevice(t, engine, 1_000)
+  const { state, next } = mockPlaybackDevice(t, engine, 1_000)
   const driver = new WorldPlayback(engine, state.wall, {
     frame() {}, progress() { assert.fail() }, caughtUp() { assert.fail() },
   })
@@ -142,7 +144,7 @@ test('choisir la reprise immédiate d’une ancienne partie préserve exactement
   engine.advance(0.127)
   engine.setSpeed(0)
   const before = structuredClone({ world: engine.world, clock: engine.clock })
-  const { state } = slowDevice(t, engine, 901_000)
+  const { state } = mockPlaybackDevice(t, engine, 901_000)
   const driver = new WorldPlayback(engine, 1_000, {
     frame() {}, progress() { assert.fail() }, caughtUp() { assert.fail() },
   }, 900_000)
@@ -159,7 +161,7 @@ test('choisir la reprise immédiate d’une ancienne partie préserve exactement
 test('une trame coûteuse à ×50 ralentit la carte et laisse les commandes accessibles', t => {
   const engine = new SimulationEngine(generateWorld(212))
   engine.setSpeed(50)
-  const { state, next } = slowDevice(t, engine, 80_000)
+  const { state, next } = mockPlaybackDevice(t, engine, 80_000)
   const live = new WorldPlayback(engine, state.wall, {
     frame() {}, progress() { assert.fail('La carte est restée visible.') }, caughtUp() { assert.fail() },
   })
@@ -175,6 +177,36 @@ test('une trame coûteuse à ×50 ralentit la carte et laisse les commandes acce
   state.wall += 60_000
   assert.ok(live.settleForInput())
   assert.equal(engine.world.elapsedSeconds, before)
+  live.stop()
+})
+
+test('une pointe de calcul à ×50 borne les lots et conserve les mêmes ticks et le même monde', t => {
+  const engine = new SimulationEngine(generateWorld(220))
+  const reference = new SimulationEngine(structuredClone(engine.world))
+  engine.setSpeed(50)
+  let costPerTick = 0.1
+  const batches: number[] = []
+  const { state, next } = mockPlaybackDevice(t, engine, 1_000, ticks => {
+    batches.push(ticks)
+    return ticks * costPerTick
+  })
+  const live = new WorldPlayback(engine, state.wall, {
+    frame() {}, progress() { assert.fail() }, caughtUp() { assert.fail() },
+  })
+  live.start()
+  state.wall += 100
+  next()
+  assert.ok(batches.some(ticks => ticks > 1))
+  batches.length = 0
+  costPerTick = 10
+  state.wall += 200
+  next()
+  assert.equal(batches.length, 1)
+  assert.ok(batches[0] > 0 && batches[0] <= 4)
+  assert.equal(live.checkpointThrough, state.wall)
+  reference.advance(engine.world.elapsedSeconds)
+  assert.deepEqual(engine.world, reference.world)
+  assert.ok(engine.clock.remainder < TICK_SECONDS)
   live.stop()
 })
 

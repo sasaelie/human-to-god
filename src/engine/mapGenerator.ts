@@ -15,6 +15,7 @@ import { initializeNativePines } from './forest'
 import { initializeMaterials } from './materials'
 import { emptyKnowledge } from './systems/physiologySystem'
 import { HYDRATION, PHYSIOLOGY } from './constants'
+import { isExposedGround } from './groundSurface'
 import { initializeHydrology, initializeIsletStreams } from './hydrology'
 import { emptyWaterKnowledge } from './brain/waterKnowledge'
 import { inAnimalHabitat } from './fauna'
@@ -181,14 +182,16 @@ export function generateWorld(
   // Choose the nearest free habitable tile to each anchor, even when a seed shifts the ridge.
   const occupied: Position[] = []
   const main = landforms[0]
-  function place(fractionX: number, fractionY: number): Position {
-    const targetX = main.x + main.radiusX * fractionX + (random() - 0.5) * 3
-    const targetY = main.y + main.radiusY * fractionY + (random() - 0.5) * 3
+  function closestFreeLand(targetX: number, targetY: number, dryWorld?: World): Position {
     let best: Position | undefined
     let score = Infinity
     for (const point of habitable) {
       const dist = (point.x - targetX) ** 2 + (point.y - targetY) ** 2
       if (dist >= score) continue
+      if (dryWorld) {
+        const site = orient(point)
+        if (!isExposedGround(dryWorld, Math.floor(site.y) * width + Math.floor(site.x))) continue
+      }
       if (occupied.some((used) => (point.x - used.x) ** 2 + (point.y - used.y) ** 2 < 13)) continue
       best = point
       score = dist
@@ -196,6 +199,11 @@ export function generateWorld(
     if (!best) throw new Error('Aucune case disponible sur l’île principale.')
     occupied.push(best)
     return orient(best)
+  }
+
+  function place(fractionX: number, fractionY: number): Position {
+    return closestFreeLand(main.x + main.radiusX * fractionX + (random() - 0.5) * 3,
+      main.y + main.radiusY * fractionY + (random() - 0.5) * 3)
   }
 
   const humans = [
@@ -231,6 +239,15 @@ export function generateWorld(
   }
   initializeHydrology(world)
   initializeIsletStreams(world)
+  // Older map anchors predate the watershed. Place terrestrial founders on its banks.
+  const exposed = (point: Position) => isExposedGround(world, Math.floor(point.y) * width + Math.floor(point.x))
+  for (const founder of [...humans, ...animals]) {
+    if (exposed(founder)) continue
+    const anchor = orient(founder)
+    const previous = occupied.findIndex(point => point.x === anchor.x && point.y === anchor.y)
+    if (previous >= 0) occupied.splice(previous, 1)
+    Object.assign(founder, closestFreeLand(anchor.x, anchor.y, world))
+  }
   // Extend the historical founder groups after generating terrain, water and resources. A
   // separate stream keeps old map coordinates and the simulation's initial RNG unchanged.
   const herds = new SeededRandom(worldSeed ^ 0x7d348ec1)
@@ -246,7 +263,7 @@ export function generateWorld(
       for (const distance of [2.4, 1.65, 0.35]) {
         const offset = orient({ x: Math.cos(angle) * distance, y: Math.sin(angle) * distance })
         const candidate = { x: founder.x + offset.x, y: founder.y + offset.y }
-        if (!crossesLand(world, founder, candidate, 'main')) continue
+        if (!exposed(candidate) || !crossesLand(world, founder, candidate, 'main')) continue
         point = candidate
         break
       }
@@ -265,7 +282,7 @@ export function generateWorld(
       for (let col = 0; col < WIDTH; col++) {
         const point = orient({ x: col + 0.5, y: row + 0.5 })
         const tile = tiles[Math.floor(point.y) * width + Math.floor(point.x)]
-        if (tile.island === 'main' && inAnimalHabitat(world, species, point.x, point.y)) sites.push(point)
+        if (tile.island === 'main' && exposed(point) && inAnimalHabitat(world, species, point.x, point.y)) sites.push(point)
       }
     }
     if (!sites.length) continue

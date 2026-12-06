@@ -1,5 +1,5 @@
 import type { Animal, Human, IslandId, Position, PreySpecies, World, WorldEventSink } from '../../types/simulation'
-import { advanceAnimalLife, animalHunger, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, feedAnimal, graze,
+import { advanceAnimalLife, animalHunger, breedAnimals, breedingDue, callConspecifics, closestVisible, courtshipHeading, crossesLand, feedAnimal, graze, type AnimalLifeInjuries,
   islandAt, logAnimal, maturityAge, PREDATOR_FEEDING, predatorHunger, predatorSeeksFood, predatorSeeksGame, provisionPup } from '../animalSociety'
 import { indexFlames, recordFireResponse, remainingBurnMemory, responseToFlames, type FlameIndex } from '../animalFire'
 import { animalEnergy, animalThermalTarget, animalThirst, freshBank } from '../animalPhysiology'
@@ -17,11 +17,15 @@ import { assistedHunt } from '../huntingEquipment'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
 import { availableForage } from '../forage'
 import { applyInjury } from '../bodyHealth'
+import { firstContact, positionAt, travelClock, type BodyPath } from '../bodyMotion'
+import { isImmersedGround } from '../groundSurface'
+import { traversableFraction } from '../terrainMovement'
 import { individualLabel } from '../family'
 import { inAnimalHabitat } from '../fauna'
 import { leaveRemains } from '../remains'
-import { remainingSeconds } from '../time'
+import { ageAfter, remainingSeconds } from '../time'
 import { interceptBite } from '../toolSystem'
+import type { FireHeat } from '../fireHeat'
 
 export interface WildlifeBite {
   predatorId: string
@@ -31,6 +35,25 @@ export interface WildlifeBite {
   fatal?: true
   intercepted?: true
   hideIntercepted?: true
+  at?: number
+  predatorPosition?: Position
+  victimPosition?: Position
+}
+
+export interface PendingPredation {
+  predator: Extract<Animal, { kind: 'predator' }>
+  target: Animal | Human
+  island: IslandId
+  from: Position
+  targetFrom: Position
+  targetAge?: number
+  readyAfter: number
+}
+
+interface ContactResolution {
+  humanPaths?: ReadonlyMap<Human, BodyPath>
+  phase?: 'start' | 'movement'
+  settle?: (body: Animal | Human, after: number) => void
 }
 
 type Random = () => number
@@ -222,19 +245,81 @@ function leaveEatenPrey(world: World, prey: Animal, hunter: Animal | Human, at: 
   if (body?.sourceId === prey.id) body.meatTaken = true
 }
 
+function terrestrialContact(world: World, from: Position, to: Position, island: IslandId): boolean {
+  return traversableFraction(world, from, to, (tile, cell) => tile.island === island && !isImmersedGround(world, cell)) === 1
+}
+
+/** Plan the bite at the first contact of both actual trajectories, with stable order at equal times. */
+export function resolveWildlifeContacts(world: World, dt: number, pending: readonly PendingPredation[], random: Random,
+  resolution: ContactResolution = {}): WildlifeBite[] {
+  const contacts = pending.flatMap(attack => {
+    const startsTogether = attack.readyAfter === 0 &&
+      Math.hypot(attack.from.x - attack.targetFrom.x, attack.from.y - attack.targetFrom.y) <= WILDLIFE.contactRange &&
+      terrestrialContact(world, attack.from, attack.targetFrom, attack.island)
+    if (resolution.phase === 'start') return startsTogether ? [{ ...attack, after: 0, spot: attack.targetFrom, source: attack.from }] : []
+    if (resolution.phase === 'movement' && startsTogether) return []
+    const humanPath = attack.target.kind === 'human' ? resolution.humanPaths?.get(attack.target) : undefined
+    const target = humanPath ?? { from: attack.targetFrom, to: attack.target, clock: travelClock(dt) }
+    const predator = { from: attack.from, to: attack.predator, clock: travelClock(dt) }
+    const after = firstContact(predator, target, WILDLIFE.contactRange, attack.readyAfter, dt)
+    if (after === undefined) return []
+    const spot = positionAt(target, after)
+    const source = positionAt(predator, after)
+    if (!terrestrialContact(world, source, spot, attack.island)) return []
+    return [{ ...attack, after, spot, source }]
+  }).sort((a, b) => a.after - b.after)
+  const bites: WildlifeBite[] = []
+  const captured = new Set<Animal>()
+  for (const { predator, target, targetAge, after, spot, source } of contacts) {
+    resolution.settle?.(predator, after)
+    resolution.settle?.(target, after)
+    if ((predator.health ?? 100) <= 0 || !predator.motion || (target.health ?? 100) <= 0) continue
+    const at = world.elapsedSeconds + after
+    predator.motion.biteCooldown = WILDLIFE.biteCooldown - (dt - after)
+    if (target.kind === 'human') {
+      // Strength can withstand a lunge. A landed bite always carries the same force.
+      if (random() >= 1 - WILDLIFE.maxDodgeChance * effectiveStrength(target)) continue
+      const equippedHide = target.hide
+      if (interceptBite(world, target, predator.species)) {
+        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
+        if (equippedHide && !target.hide) bite.hideIntercepted = true
+        bites.push(bite)
+        continue
+      }
+      const damage = applyInjury(target, WILDLIFE.biteDamage)
+      const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage, at, predatorPosition: source, victimPosition: spot }
+      if (target.health === 0) {
+        bite.fatal = true
+        Object.assign(target, spot)
+        feedPredator(predator, 'human')
+      }
+      bites.push(bite)
+    } else if (target.kind === 'prey') {
+      captured.add(target)
+      Object.assign(target, spot)
+      if (targetAge !== undefined) target.age = ageAfter(targetAge, after)
+      leaveEatenPrey(world, target, predator, at)
+      feedPredator(predator, target.species)
+    }
+  }
+  if (captured.size) world.animals = world.animals.filter(animal => !captured.has(animal))
+  return bites
+}
+
 /** Resolve wildlife for one fixed simulation step, independent of frame rate. */
 export function updateWildlife(
   world: World, dt: number, random: Random, emit?: WorldEventSink, weather: WeatherConditions = climateOf(world),
   onBreedingDue?: (disturbed: Set<Animal>, at: number) => void,
+  deferredContacts?: PendingPredation[], fire?: FireHeat | null, life?: Map<Animal, AnimalLifeInjuries>,
 ): WildlifeBite[] {
   const bites: WildlifeBite[] = []
   if (!Number.isFinite(dt) || dt <= 0) return bites
   const scents = advanceScents(world, weather, dt)
   if (!world.animals.length) return bites
   const flames = indexFlames(world)
-  advanceAnimalLife(world, dt, weather)
+  advanceAnimalLife(world, dt, weather, fire, life)
   const disturbed = breedingDue(world, dt) ? new Set<Animal>() : undefined
-  const captured = new Set<Animal | Human>()
+  const pending = deferredContacts ?? []
   const predators = world.animals.filter(animal => animal.kind === 'predator')
   const prey = world.animals.filter(animal => animal.kind === 'prey')
   const neighbors = wildlifeNeighbors(world)
@@ -245,11 +330,12 @@ export function updateWildlife(
   for (const predator of predators) {
     const island = islandAt(world, predator)
     if (!island) continue
+    const readyAfter = predator.motion?.biteCooldown ?? 0
     const motion = prepareMotion(predator, dt, random)
     // When adulthood begins inside a step, only the time after the birthday can be
     // spent hunting. At the exact end of a step the first pursuit starts on the next one.
     const maturity = maturityAge(predator.species)
-    const ageAtStart = (predator.age ?? maturity) - dt * PHYSIOLOGY.yearsPerSecond
+    const ageAtStart = life?.get(predator)?.age ?? ageAfter(predator.age ?? maturity, -dt)
     const juvenileSeconds = Math.max(0, (maturity - ageAtStart) / PHYSIOLOGY.yearsPerSecond)
     const adultSeconds = remainingSeconds(dt, juvenileSeconds)
     if (!adultSeconds) {
@@ -287,7 +373,7 @@ export function updateWildlife(
       continue
     }
     const seeking = predatorSeeksGame(predator)
-    const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, captured, fox || !predatorSeeksFood(predator) ? undefined : people) : undefined
+    const target = seeking ? closestVisible(world, predator, island, fox ? rabbits : prey, WILDLIFE.wolfSight, fox || !predatorSeeksFood(predator) ? undefined : people) : undefined
     const intent = target ?? (seeking ? predator.signal : undefined)
     const headingToGoal = intent ? Math.atan2(intent.y - predator.y, intent.x - predator.x) : motion.heading
     if (reactToFire(world, predator, island, motion, flames, headingToGoal, adultSeconds, false, target)) {
@@ -318,49 +404,32 @@ export function updateWildlife(
       continue
     }
     disturbed?.add(predator)
-    callConspecifics(world, predator, island, target, predators, captured, emit)
+    callConspecifics(world, predator, island, target, predators, emit)
+    const from = { x: predator.x, y: predator.y }
     const dx = target.x - predator.x
     const dy = target.y - predator.y
     if (!withinReach(world, predator, target, island)) {
       move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
       predator.hunger = Math.min(100, predatorHunger(predator) + PREDATOR_FEEDING.extraChaseHungerPerSecond * adultSeconds)
     }
-    if (motion.biteCooldown > 0 || !withinReach(world, predator, target, island)) continue
-    motion.biteCooldown = WILDLIFE.biteCooldown
-    if (target.kind === 'human') {
-      // Strength can withstand a lunge. A landed bite always carries the same force.
-      if (random() >= 1 - WILDLIFE.maxDodgeChance * effectiveStrength(target)) continue
-      const equippedHide = target.hide
-      if (interceptBite(world, target, predator.species)) {
-        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
-        if (equippedHide && !target.hide) bite.hideIntercepted = true
-        bites.push(bite)
-        continue
-      }
-      const damage = applyInjury(target, WILDLIFE.biteDamage)
-      const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage }
-      if (target.health === 0) {
-        bite.fatal = true
-        feedPredator(predator, 'human')
-      }
-      bites.push(bite)
-    } else if (target.kind === 'prey') {
-      captured.add(target)
-      leaveEatenPrey(world, target, predator, world.elapsedSeconds + dt)
-      feedPredator(predator, target.species)
-    }
+    if (motion.biteCooldown > 0) continue
+    const targetStride = Math.max(PHYSIOLOGY.walkSpeed, WILDLIFE.preyFleeSpeed * 1.35) * dt
+    if (Math.hypot(target.x - predator.x, target.y - predator.y) > WILDLIFE.contactRange + targetStride &&
+        Math.hypot(dx, dy) > WILDLIFE.contactRange + targetStride) continue
+    pending.push({ predator, target, island, from, targetFrom: { x: target.x, y: target.y },
+      targetAge: target.kind === 'prey' && target.age !== undefined ? life?.get(target)?.age ?? ageAfter(target.age, -dt) : undefined,
+      readyAfter: Math.min(dt, Math.max(readyAfter, juvenileSeconds)) })
   }
 
   for (const animal of prey) {
-    if (captured.has(animal)) continue
     const island = islandAt(world, animal)
     if (!island) continue
     const motion = prepareMotion(animal, dt, random)
     const threat = closestVisible(world, animal, island, animal.species === 'rabbit' ? predators : largeThreats, WILDLIFE.preySight,
-      undefined, neighbors?.at(animal) ?? world.humans)
+      neighbors?.at(animal) ?? world.humans)
     if (threat) {
       disturbed?.add(animal)
-      callConspecifics(world, animal, island, threat, prey, captured, emit)
+      callConspecifics(world, animal, island, threat, prey, emit)
     }
     const danger = threat ?? animal.signal
     if (danger) {
@@ -411,7 +480,7 @@ export function updateWildlife(
       if (motion.wanderRemaining < 1.5) move(world, animal, island, motion, heading, dt * WILDLIFE.grazeSpeed)
     }
   }
-  if (captured.size) world.animals = world.animals.filter(animal => !captured.has(animal))
+  if (!deferredContacts && pending.length) bites.push(...resolveWildlifeContacts(world, dt, pending, random))
   if (disturbed) {
     const at = world.elapsedSeconds + dt
     if (onBreedingDue) onBreedingDue(disturbed, at)

@@ -4,12 +4,12 @@ const walkable = (tile: Tile) => tile.biome !== 'deep_water'
 
 /** Traverse the segment in tile order. A blocked corner also blocks its diagonal. */
 export function traversableFraction(
-  world: World, from: Position, to: Position, canEnter: (tile: Tile) => boolean = walkable,
+  world: World, from: Position, to: Position, canEnter: (tile: Tile, cell: number) => boolean = walkable,
 ): number {
   const open = (col: number, row: number) => {
     if (col < 0 || row < 0 || col >= world.width || row >= world.height) return false
-    const tile = world.tiles[row * world.width + col]
-    return tile.freshwater !== 'lake' && canEnter(tile)
+    const cell = row * world.width + col, tile = world.tiles[cell]
+    return tile.freshwater !== 'lake' && canEnter(tile, cell)
   }
 
   let col = Math.floor(from.x)

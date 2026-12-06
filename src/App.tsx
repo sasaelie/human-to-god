@@ -90,6 +90,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [climate, setClimate] = useState(() => climateOf(world))
   const [groundReadings, setGroundReadings] = useState(() => weatherReadings(world))
   const [clock, setClock] = useState(() => readIslandClock(world.elapsedSeconds, world.calendar))
+  const [effectiveSpeed, setEffectiveSpeed] = useState<number>()
   const [showSignals, setShowSignals] = useState(true)
   const [showWelcome, setShowWelcome] = useState(!restored)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -284,6 +285,23 @@ function Game({ simulation, restored, game }: GameProps) {
     refreshFrame()
     return onFrame(refreshFrame)
   }, [speed, world, onFrame, catchingUp, refreshCounts, refreshSnapshot, islandPanel])
+
+  useLayoutEffect(() => {
+    setEffectiveSpeed(undefined)
+    if (speed !== 50 || catchingUp) return
+    let wallAtSample = performance.now()
+    let worldAtSample = world.elapsedSeconds
+    return onFrame(() => {
+      const now = performance.now()
+      const wallSeconds = (now - wallAtSample) / 1000
+      if (wallSeconds < 1) return
+      const worldSeconds = world.elapsedSeconds - worldAtSample
+      const observedSpeed = Math.min(speed, worldSeconds / wallSeconds)
+      setEffectiveSpeed(observedSpeed < 10 ? Math.round(observedSpeed * 10) / 10 : Math.round(observedSpeed))
+      wallAtSample = now
+      worldAtSample = world.elapsedSeconds
+    })
+  }, [speed, catchingUp, onFrame, world])
 
   function cancelAngel() {
     setAngelOrigin(null)
@@ -481,6 +499,7 @@ function Game({ simulation, restored, game }: GameProps) {
     >
       <TopBar
         speed={speed}
+        effectiveSpeed={effectiveSpeed}
         resumeSpeed={simulation.resumeSpeed}
         clock={clock}
         climate={climate}
@@ -650,6 +669,7 @@ export default function App() {
         canSave={game.played && !game.confirmRestore && !game.session?.awaitingSavedChoice}
         confirmRestore={game.played && game.confirmRestore}
         onContinue={game.onContinue}
+        onConfirmContinue={game.onConfirmContinue}
         onNew={game.onReset}
         onSave={game.onSave}
         onRetry={game.onRetry}

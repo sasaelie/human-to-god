@@ -7,6 +7,7 @@ import { effectiveSpeed } from '../humanLife'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { reportedWolf, threatPressure } from './protection'
+import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { recalledTerrain, rememberTerrain, terrainCell, terrainKey, type RememberedTerrain } from './explorationMemory'
 
 // Cell observations only. The brain never receives the world, entity index or undiscovered resources.
@@ -233,6 +234,7 @@ function routes(view: AgentPerception): Tree | undefined {
   const parent = new Int32Array(count).fill(-1), walked = new Float64Array(count)
   const costs = new Float64Array(count).fill(Infinity), reached: number[] = []
   const hazards = routeHazards(view)
+  const blocked = recentBlockedDirection(view)
   const risk = new Float64Array(count).fill(-1)
   const queue: QueueEntry[] = [{ index: origin, cost: 0 }]
   costs[origin] = 0
@@ -249,7 +251,7 @@ function routes(view: AgentPerception): Tree | undefined {
       if (nav.cells[next] !== open) continue
       if (dx && dy && (nav.cells[row * nav.size + x] !== open || nav.cells[y * nav.size + col] !== open)) continue
       const to = centerOf(nav,next)
-      if (index === origin && !clearSegment(nav, from, to)) continue
+      if (index === origin && (headsIntoBlock(blocked, to.x - from.x, to.y - from.y) || !clearSegment(nav, from, to))) continue
       if (risk[next] < 0) {
         const pressure = hazards.length ? arrivalRisk(view,to) : 0
         risk[next] = 8 * pressure * pressure
@@ -282,7 +284,7 @@ function itinerary(view: AgentPerception, tree: Tree, node: number, end: Positio
     while (parent[child] !== origin) child = parent[child]
     waypoint = centerOf(nav,child)
     // On a safe straight stretch, one action can cover several tiles without crossing a planned turn.
-    if (!tree.hazards.length && clearSegment(nav, view, end)) waypoint = end
+    if (!tree.hazards.length && !headsIntoBlock(recentBlockedDirection(view), end.x - view.x, end.y - view.y) && clearSegment(nav, view, end)) waypoint = end
   }
   const last = distance(pivot,end)
   const length = tree.walked[node] + last + onward
@@ -315,12 +317,13 @@ function contactPoint(nav: IlluminationNavigation, from: Position, target: Posit
 export function routeTo(view: AgentPerception, target: Readonly<Position>, reach = 0): KnownRoute | undefined {
   const nav = view.navigation
   if (!nav || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return
+  const blocked = recentBlockedDirection(view)
   const targetCell = indexOf(nav,target), known = targetCell >= 0 && nav.cells[targetCell] !== unseen
   const direct = known ? contactPoint(nav, view, target, reach) : undefined
   if (direct) {
     const length = distance(view,direct)
     const wolfInSight = routeHazards(view).length > 0
-    if (!wolfInSight || length < 0.001) return { direction: { x: direct.x - view.x, y: direct.y - view.y },
+    if ((!wolfInSight && !headsIntoBlock(blocked, direct.x - view.x, direct.y - view.y)) || length < 0.001) return { direction: { x: direct.x - view.x, y: direct.y - view.y },
       waypoint: direct, destination: direct, distance: length, seconds: travelSeconds(view, nav, length), complete: true }
   }
   const tree = routes(view)
@@ -347,6 +350,7 @@ export function routeTo(view: AgentPerception, target: Readonly<Position>, reach
     if (remaining > 1.5) continue
     const finish = contactPoint(nav, pos, target, reach)
     if (!finish) continue
+    if (node === origin && headsIntoBlock(blocked, finish.x - view.x, finish.y - view.y)) continue
     const risk = hazardsHere ? arrivalRisk(view,finish) : 0
     const estimate = tree.costs[node] + distance(pos,finish) * (1 + 8 * risk * risk)
     if (estimate < best) { best = estimate; chosen = node; end = finish; onward = 0 }
@@ -474,9 +478,11 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
   const angle = (hash >>> 0) * (2 * Math.PI / 4294967296)
   const heading = view.heading ?? { x: Math.cos(angle), y: Math.sin(angle) }
   let best = Infinity, chosen = -1
+  const blocked = recentBlockedDirection(view)
   for (const node of tree.reached) {
     const point = centerOf(tree.nav, node)
     if (node === tree.origin && distance(view, point) < 0.15) continue
+    if (node === tree.origin && headsIntoBlock(blocked, point.x - view.x, point.y - view.y)) continue
     if (!frontier(terrain, Math.floor(point.x), Math.floor(point.y))) continue
     const alignment = (point.x - view.x) * heading.x + (point.y - view.y) * heading.y
     const score = tree.costs[node] - 0.25 * alignment

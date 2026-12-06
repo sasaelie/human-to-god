@@ -2,24 +2,28 @@ import type { Animal, Human, Position, World } from '../types/simulation'
 import type { BurningTip } from './hearth'
 import { rememberAnimalBurn } from './animalFire'
 import { remember } from './brain/cognitiveMemory'
-import { applyInjury } from './bodyHealth'
-import { logHuman, recordIslandEvent } from './islandJournal'
+import { applyInjury, injuryBetween, injuryDuring, type TimedInjury } from './bodyHealth'
+import { healthPointsLost, logInjury } from './islandJournal'
 import { leaveRemains } from './remains'
-import { normalSpeedTime, walkTime } from './systems/humanMovement'
+import { walkTime } from './systems/humanMovement'
+import { fractionAt, positionAt, proximityWindow, travelClock, type BodyPath, type TravelClock } from './bodyMotion'
 
 type Body = Human | Animal
 type Source = 'hearth' | 'wildfire' | 'torch'
 export interface FlameInterval { duration: number; intensity: number; source: 'hearth' | 'wildfire' }
 interface Start extends Position { body: Body }
-interface TravelClock { stopsAt: number; slowUntil: number; normalTime: number }
 interface MovingTip extends Position { end: Position; travel: TravelClock; duration: number; previousCarrier?: string; carrier?: string }
-interface ContactStep {
+export interface ContactStep {
   dt: number
   cells: ReadonlyMap<number, FlameInterval>
   starts: Map<string, Start>
   tips: readonly BurningTip[]
 }
 interface Edge { time: number; change: number; source: Source }
+interface FlameContact {
+  path: BodyPath
+  doses: TimedInjury[]
+}
 
 const torchRadius = 0.18
 const torchIntensity = 0.6
@@ -56,18 +60,6 @@ function visitPath(width: number, from: Position, to: Position, visit: (cell: nu
   }
 }
 
-function travelClock(dt: number, body?: Body, walks?: ReadonlyMap<Human, number>): TravelClock {
-  const walked = body?.kind === 'human' && walks?.get(body)
-  // Bodies carried by a canoe and wildlife follow the supplied start/end positions over the full step.
-  const stopsAt = walked || dt
-  const slowUntil = walked && body?.kind === 'human' ? Math.min(walked, body.slowRemaining) : 0
-  return { stopsAt, slowUntil, normalTime: normalSpeedTime(stopsAt, slowUntil) }
-}
-
-function fractionAt(travel: TravelClock, at: number): number {
-  return at >= travel.stopsAt ? 1 : normalSpeedTime(at, travel.slowUntil) / travel.normalTime
-}
-
 /** Bin the swept tip once; its carrier's body is never considered a contact with its own flame. */
 function indexTips(world: World, step: ContactStep, walks?: ReadonlyMap<Human, number>): Map<number, Set<MovingTip>> | undefined {
   if (!step.tips.length) return
@@ -77,7 +69,7 @@ function indexTips(world: World, step: ContactStep, walks?: ReadonlyMap<Human, n
     const carrier = location.kind === 'carried' ? step.starts.get(location.humanId)?.body : undefined
     const end = location.kind === 'ground' ? location : carrier ?? tip
     const moving: MovingTip = { x: tip.x, y: tip.y, end: { x: end.x, y: end.y }, duration: tip.duration,
-      travel: travelClock(step.dt, tip.carrier === carrier?.id ? carrier : undefined, walks),
+      travel: travelClock(step.dt, carrier?.kind === 'human' && tip.carrier === carrier.id ? carrier : undefined, walks),
       previousCarrier: tip.carrier, carrier: location.kind === 'carried' ? location.humanId : undefined }
     visitPath(world.width, tip, moving.end, cell => {
       const col = cell % world.width, row = Math.floor(cell / world.width)
@@ -98,17 +90,8 @@ function addEdges(edges: Edge[], start: number, end: number, intensity: number, 
 }
 
 function torchSegment(edges: Edge[], from: number, to: number, x: number, y: number, dx: number, dy: number): void {
-  const a = dx * dx + dy * dy, c = x * x + y * y - torchRadius ** 2
-  if (!a) {
-    if (c < 0) addEdges(edges, from, to, torchIntensity, 'torch')
-    return
-  }
-  const b = x * dx + y * dy, determinant = b * b - a * c
-  if (determinant <= 0) return
-  const half = Math.sqrt(determinant)
-  const duration = to - from
-  addEdges(edges, from + duration * Math.max(0, (-b - half) / a),
-    from + duration * Math.min(1, (-b + half) / a), torchIntensity, 'torch')
+  const interval = proximityWindow(x, y, dx, dy, torchRadius)
+  if (interval) addEdges(edges, from + (to - from) * interval[0], from + (to - from) * interval[1], torchIntensity, 'torch')
 }
 
 function torchEdges(edges: Edge[], tip: MovingTip, start: Start, travel: TravelClock, dt: number): void {
@@ -136,7 +119,7 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
   if (Math.floor(body.x) === Math.floor(start.x) && Math.floor(body.y) === Math.floor(start.y) &&
       !step.cells.has(cell) && !bins?.has(cell)) return
   const edges: Edge[] = []
-  const travel = travelClock(step.dt, body, walks)
+  const travel = travelClock(step.dt, body.kind === 'human' ? body : undefined, walks)
   let nearby: Set<MovingTip> | undefined
   visitPath(world.width, start, body, (index, enter, leave) => {
     const fire = step.cells.get(index)
@@ -155,84 +138,71 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
   if (nearby) for (const tip of nearby) torchEdges(edges, tip, start, travel, step.dt)
   if (!edges.length) return
   edges.sort((a, b) => a.time - b.time)
-  let hearth = 0, wildfire = 0, torch = 0, dose = 0, previous = edges[0].time
-  let at = previous, source: Source = edges[0].source
-  const health = body.health ?? 100
+  let hearth = 0, wildfire = 0, torch = 0, previous = edges[0].time
+  const doses: TimedInjury[] = []
   for (const edge of edges) {
     // One skin surface receives the strongest contacting flame. Overlapping tips or a
     // branch lying in its hearth must not charge the same interval of contact twice.
     const tip = torch > 1e-8 ? torchIntensity : 0
     const intensity = Math.max(hearth, wildfire, tip)
-    const rate = intensity * damagePerSecond
-    const amount = rate * (edge.time - previous)
-    if (amount > 0) {
-      if (!dose || dose + amount >= health) {
-        source = intensity === wildfire ? 'wildfire' : intensity === hearth ? 'hearth' : 'torch'
-        at = dose + amount >= health ? previous + (health - dose) / rate : (previous + edge.time) / 2
-      }
-      dose += amount
-      if (dose >= health) break
+    if (intensity > 1e-8 && edge.time > previous) {
+      const source = intensity === wildfire ? 'wildfire' : intensity === hearth ? 'hearth' : 'torch'
+      doses.push(injuryDuring(causes[source], intensity * damagePerSecond, previous, edge.time))
     }
     if (edge.source === 'hearth') hearth += edge.change
     else if (edge.source === 'wildfire') wildfire += edge.change
     else torch += edge.change
     previous = edge.time
   }
-  if (!(dose > 0)) return
-  const fraction = fractionAt(travel, at)
-  return { dose, travel, startsAfter: edges[0].time, cause: causes[source], at: world.elapsedSeconds + at,
-    spot: { x: start.x + (body.x - start.x) * fraction, y: start.y + (body.y - start.y) * fraction } }
+  if (!doses.length) return
+  return { doses, path: { from: start, to: { x: body.x, y: body.y }, clock: travel } }
 }
 
-/** Resolve contact after actual motion, even for an animal that retreated or a human who stayed still. */
-export function finishFireStep(
-  world: World, step: ContactStep,
-  priorDeath?: (human: Human, before: number, from: Position) => { after: number; cause: string } | undefined,
-  walks?: ReadonlyMap<Human, number>,
-): ReadonlySet<Human> | undefined {
-  let burned: Set<Human> | undefined
+export function collectFlameContacts(world: World, step: ContactStep, walks?: ReadonlyMap<Human, number>): Map<Body, FlameContact> {
   const bins = indexTips(world, step, walks)
+  const contacts = new Map<Body, FlameContact>()
+  for (const group of [world.humans, world.animals]) for (const body of group) {
+    const start = step.starts.get(body.id)
+    if (!start || (body.health ?? 100) <= 0) continue
+    const contact = contactFor(world, step, start, bins, walks)
+    if (contact) contacts.set(body, contact)
+  }
+  return contacts
+}
+
+export function recordBurn(world: World, body: Body, damage: number, spot: Position, at: number): void {
+  if (body.kind !== 'human') {
+    rememberAnimalBurn(world, body, damage, spot, at)
+    return
+  }
+  const recent = body.spatialMemory.some(memory => memory.kind === 'danger' && at - memory.timestamp < 5 &&
+    Math.hypot(memory.x - spot.x, memory.y - spot.y) < 1)
+  const injury = 'A été brûlé au contact des flammes'
+  if (!recent || !body.logs.some(log => log.startsWith(injury))) {
+    remember(body, { ...spot, kind: 'danger', timestamp: at, strength: 0.85 })
+    body.nextDecisionAt = at
+    logInjury(world, body, `${injury} et a perdu ${healthPointsLost(damage)}.`, at)
+  }
+}
+
+/** When advanced on its own, the fire still transfers its full physical dose. */
+export function finishFireStep(world: World, step: ContactStep): void {
+  const contacts = collectFlameContacts(world, step)
   for (const group of [world.humans, world.animals]) {
     for (let i = group.length - 1; i >= 0; i--) {
-      const body = group[i], start = step.starts.get(body.id)
-      if (!start || (body.health ?? 100) <= 0) continue
-      const contact = contactFor(world, step, start, bins, walks)
+      const body = group[i]
+      const contact = contacts.get(body)
       if (!contact) continue
-      if (body.kind === 'human' && contact.startsAfter > 0 && priorDeath) {
-        const earlier = priorDeath(body, contact.startsAfter, start)
-        if (earlier) {
-          const fraction = fractionAt(contact.travel, earlier.after)
-          body.x = start.x + (body.x - start.x) * fraction
-          body.y = start.y + (body.y - start.y) * fraction
-          applyInjury(body, body.health)
-          body.fatalInjury = earlier.cause
-          leaveRemains(world, body, earlier.cause, world.elapsedSeconds + earlier.after)
-          group.splice(i, 1)
-          continue
-        }
-      }
-      const { at, spot, cause } = contact
-      const damage = applyInjury(body, contact.dose)
-      if (body.kind === 'human') {
-        burned ??= new Set()
-        burned.add(body)
-        const recent = body.spatialMemory.some(memory => memory.kind === 'danger' && at - memory.timestamp < 5 &&
-          Math.hypot(memory.x - spot.x, memory.y - spot.y) < 1)
-        const injury = 'Les flammes lui ont brûlé la peau.'
-        if (!recent || !body.logs.includes(injury)) {
-          remember(body, { ...spot, kind: 'danger', timestamp: at, strength: 0.85 })
-          logHuman(body, injury)
-          body.nextDecisionAt = at
-          recordIslandEvent(world, 'human', `${body.name} a été pris dans les flammes.`, body.id, at)
-        }
-      } else rememberAnimalBurn(world, body, damage, spot, at)
+      const { dose, at, cause } = injuryBetween(contact.doses, body.health ?? 100, 0, step.dt)
+      const first = contact.doses[0]
+      const spot = positionAt(contact.path, cause ? at : (first.start + first.end) / 2)
+      const damage = applyInjury(body, dose)
+      recordBurn(world, body, damage, spot, world.elapsedSeconds + at)
       if (body.health !== 0) continue
-      body.x = spot.x
-      body.y = spot.y
+      Object.assign(body, spot)
       if (body.kind === 'human') body.fatalInjury = cause
-      leaveRemains(world, body, cause, at)
+      leaveRemains(world, body, cause, world.elapsedSeconds + at)
       group.splice(i, 1)
     }
   }
-  return burned
 }

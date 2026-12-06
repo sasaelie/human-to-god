@@ -1,6 +1,6 @@
 import { worldCaves } from './caves'
 import { HYDRATION } from './constants'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
@@ -14,11 +14,7 @@ export function isDryIslandTile(tile: Tile | undefined): boolean {
   return tile !== undefined && tile.island !== null && !ocean(tile) && !tile.freshwater
 }
 
-/** Ground exposed to the air, including a coastal pool only after it dries out. */
-export function isExposedGround(world: World, cell: number): boolean {
-  return isDryIslandTile(world.tiles[cell]) && !isFlooded(world, cell) &&
-    !world.brinePools?.some(pool => pool.waterKg > 0 && cellAt(world, pool) === cell)
-}
+export { isExposedGround } from './groundSurface'
 
 function variation(index: number, seed: number): number {
   let value = Math.imul(index ^ seed, 0x85ebca6b)
@@ -26,9 +22,9 @@ function variation(index: number, seed: number): number {
   return ((value ^ (value >>> 16)) >>> 0) / 4294967296
 }
 
-function growLake(world: World, courses: number[][], canonical: (index: number) => number): void {
+function growLake(world: World, courses: number[][], canonical: (index: number) => number, protectedGround?: ReadonlySet<number>): void {
   const { width, height, tiles, seed } = world
-  const occupied = new Set<number>()
+  const occupied = new Set(protectedGround)
   for (const group of [world.humans, world.animals, world.resources]) {
     for (const entity of group) occupied.add(Math.floor(entity.y) * width + Math.floor(entity.x))
   }
@@ -79,19 +75,19 @@ function growLake(world: World, courses: number[][], canonical: (index: number) 
   }
 }
 
-/** Reconstruct the original watershed for legacy worlds without consuming simulation randomness. */
-export function initializeHydrology(world: World): void {
+/** Generate a watershed without consuming simulation randomness or covering protected sites. */
+export function initializeHydrology(world: World, protectedGround?: ReadonlySet<number>): void {
   if (world.hydrologyVersion !== undefined) return
   world.hydrologyVersion = 1
   const { tiles } = world
   const land: number[] = []
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i].freshwater) return
-    if (mainLand(tiles[i])) land.push(i)
+    if (mainLand(tiles[i]) && !protectedGround?.has(i)) land.push(i)
   }
   if (land.length < 64) return
 
-  carveCourses(world, land, 2, 9, true)
+  carveCourses(world, land, 2, 9, true, protectedGround)
 }
 
 /** Called only when generating new terrain. A small islet needs a continuous streambed
@@ -117,7 +113,8 @@ export function initializeIsletStreams(world: World): void {
   indexes.delete(world)
 }
 
-function carveCourses(world: World, land: number[], count: number, minRun: number, lake: boolean): void {
+function carveCourses(world: World, land: number[], count: number, minRun: number, lake: boolean,
+  protectedGround?: ReadonlySet<number>): void {
   const { width, height, tiles, seed } = world
   // Canonical axes give a portrait world the identical transposed watershed.
   const portrait = width < height
@@ -167,14 +164,15 @@ function carveCourses(world: World, land: number[], count: number, minRun: numbe
     }
     courses.push(course)
   }
-  if (lake) growLake(world, courses, canonical)
+  if (lake) growLake(world, courses, canonical, protectedGround)
 }
 
 export function addSpring(world: World, point: Position): boolean {
   const x = Math.floor(point.x), y = Math.floor(point.y)
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= world.width || y >= world.height) return false
   const index = y * world.width + x
-  if (!isDryIslandTile(world.tiles[index])) return false
+  // A spring may feed a coastal pool at its outlet, but a passing wave obscures that site.
+  if (!isDryIslandTile(world.tiles[index]) || isFlooded(world, index)) return false
   const previous = world.hydrologyVersion
   world.tiles[index] = { ...world.tiles[index], freshwater: 'spring' }
   world.hydrologyVersion = (previous ?? 0) + 1

@@ -3,6 +3,7 @@ import type { IslandId, Position, World } from '../types/simulation'
 import { caveAt, shelteredCave, worldCaves, type Cave } from './caves'
 import type { WeatherConditions } from './climate'
 import { burningBranches } from './hearth'
+import { steadyFlameIntervals, type FireHeat } from './fireHeat'
 import { materialPosition } from './materials'
 import { leaveRemains } from './remains'
 import { windDirectionAt } from './wind'
@@ -57,25 +58,32 @@ export function breatheCaveAir(world: World, body: BreathingBody, seconds: numbe
 
 /** One well-mixed reservoir per cave, with a mouth-to-back gradient. A flame at the
  * mouth vents most of its smoke immediately. Finite ventilation also clears extinct fires. */
-export function updateCaveSmoke(world: World, seconds: number, weather: WeatherConditions): void {
+export function updateCaveSmoke(world: World, seconds: number, weather: WeatherConditions, heat?: FireHeat | null,
+  deferAnimalExposure = false): void {
   if (!(seconds > 0) || !Number.isFinite(seconds)) return
-  const torches = burningBranches(world)
-  if (world.fires?.length || torches.length || world.caveSmoke) {
-    const input: Rooms = {}
-    const emit = (point: Position, strength: number) => {
+  const cells = heat === undefined ? steadyFlameIntervals(world, seconds) : heat?.cells
+  const torches = heat === undefined ? burningBranches(world) : heat?.tips
+  if (cells?.size || torches?.length || world.caveSmoke) {
+    const input = new Map<Cave['id'], { duration: number; strength: number }[]>()
+    const emit = (point: Position, strength: number, duration: number) => {
       const room = caveAt(world, point.x, point.y)
-      if (!room || strength <= 0) return
+      if (!room || strength <= 0 || duration <= 0) return
       const depth = depthAt(room, point.y)
       const trapped = 0.025 + 0.975 * depth * depth
-      input[room.id] = (input[room.id] ?? 0) + strength * trapped
+      const emission = { duration, strength: strength * trapped }
+      const local = input.get(room.id)
+      if (local) local.push(emission)
+      else input.set(room.id, [emission])
     }
-    for (const flame of world.fires ?? []) {
-      if (flame.fuel > 0) emit({ x: flame.cell % world.width + 0.5, y: Math.floor(flame.cell / world.width) + 0.5 },
-        0.25 * flame.intensity)
+    for (const [cell, flame] of cells ?? []) {
+      emit({ x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }, 0.25 * flame.intensity, flame.duration)
     }
-    for (const torch of torches) {
-      const position = materialPosition(world, torch)
-      if (position) emit(position, 0.055)
+    for (const torch of torches ?? []) {
+      if ('duration' in torch) emit(torch, 0.055, torch.duration)
+      else if (torch.parts.some(part => part.lit)) {
+        const position = materialPosition(world, torch)
+        if (position) emit(position, 0.055, seconds)
+      }
     }
     // A crosswind exchanges less air through this south-facing mouth than an axial wind.
     const wind = Math.max(0, weather.windKph ?? 0)
@@ -84,16 +92,24 @@ export function updateCaveSmoke(world: World, seconds: number, weather: WeatherC
     const next: Rooms = {}
     let smoky = false
     for (const room of worldCaves(world)) {
-      const source = input[room.id] ?? 0, old = world.caveSmoke?.[room.id] ?? 0
-      if (source === 0 && old === 0) continue
-      const turnover = source + ventilation
-      const equilibrium = source / turnover
-      const amount = equilibrium + (old - equilibrium) * Math.exp(-turnover * seconds)
+      const local = input.get(room.id) ?? []
+      let amount = world.caveSmoke?.[room.id] ?? 0
+      if (!local.length && amount === 0) continue
+      let source = local.reduce((sum, emission) => sum + emission.strength, 0), elapsed = 0
+      for (const emission of local.sort((a, b) => a.duration - b.duration)) {
+        const turnover = Math.max(0, source) + ventilation
+        const equilibrium = Math.max(0, source) / turnover
+        amount = equilibrium + (amount - equilibrium) * Math.exp(-turnover * (emission.duration - elapsed))
+        elapsed = emission.duration
+        source -= emission.strength
+      }
+      amount *= Math.exp(-ventilation * (seconds - elapsed))
       if (amount > 0.0001) { next[room.id] = amount; smoky = true }
     }
     if (smoky) world.caveSmoke = next
     else delete world.caveSmoke
   }
+  if (deferAnimalExposure) return
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i]
     if (!world.caveSmoke && !animal.smokeLoad) continue

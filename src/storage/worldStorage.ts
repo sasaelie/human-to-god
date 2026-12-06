@@ -2,10 +2,12 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { initializeHydrology } from '../engine/hydrology'
 import { ensureWaterKnowledge } from '../engine/brain/waterKnowledge'
 import { HYDRATION, TICK_SECONDS } from '../engine/constants'
-import type { SimulationClock, Tile, World } from '../types/simulation'
+import { cellAt } from '../engine/disasterTerrain'
+import { freezeFamilyRecord, isFrozenFamilyRecord } from '../engine/family'
+import type { FamilyRecord, SimulationClock, Tile, World } from '../types/simulation'
 import { isAnimalSpecies, simulationSpeeds } from '../types/simulation'
 import { LEGACY_SECONDS_PER_YEAR, SECONDS_PER_YEAR } from '../engine/worldUnits'
-import { isValidWorld } from './validateWorld'
+import { FamilyArchiveValidation, isValidWorld } from './validateWorld'
 
 export interface WorldSnapshot {
   world: World
@@ -45,11 +47,13 @@ export class UnreadableSaveError extends InvalidSaveError {
 }
 
 interface WorldDatabase extends DBSchema {
-  world: { key: 'revision' | 'terrain' | 'state' | 'legacyAbsence'; value: unknown }
+  world: { key: 'revision' | 'terrain' | 'state' | 'legacyAbsence' | number; value: unknown }
 }
 
 type Terrain = Pick<World, 'seed' | 'width' | 'height' | 'islands' | 'tiles' | 'hydrologyVersion'>
 type Dynamics = Omit<World, keyof Terrain>
+const archiveChunkSize = 256
+const archiveRange = () => IDBKeyRange.bound(0, Number.MAX_SAFE_INTEGER)
 const empty = Symbol('empty slot')
 const damaged = Symbol('invalid revision')
 type Revision = string | typeof empty | typeof damaged
@@ -148,9 +152,39 @@ function restoreV1BirthIntervals(world: World): void {
   }
 }
 
-function restore(state: unknown, terrain: unknown): StoredWorld {
+/** Preserve saved sites when a map predates freshwater generation. */
+function restoreHydrology(world: World): void {
+  if (world.hydrologyVersion !== undefined) return
+  const occupied = new Set<number>()
+  for (const group of [world.humans, world.animals, world.resources, world.huts, world.remains,
+    world.brinePools, world.plantedTrees, world.nativePines, world.forestRecruits]) {
+    for (const point of group ?? []) occupied.add(cellAt(world, point))
+  }
+  for (const object of world.objects ?? []) {
+    if (object.location.kind === 'ground') occupied.add(cellAt(world, object.location))
+  }
+  for (const fire of world.fires ?? []) occupied.add(fire.cell)
+  initializeHydrology(world, occupied)
+}
+
+function restoreArchive(length: unknown, keys: IDBValidKey[], chunks: unknown[]): unknown[] {
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 1 ||
+      chunks.length !== Math.ceil(length / archiveChunkSize) || keys.length !== chunks.length) throw new UnreadableSaveError()
+  const entries: unknown[] = []
+  for (let index = 0; index < chunks.length; index++) {
+    const chunk = chunks[index]
+    if (keys[index] !== index || !Array.isArray(chunk) || chunk.length !== Math.min(archiveChunkSize, length - entries.length)) {
+      throw new UnreadableSaveError()
+    }
+    for (const entry of chunk) entries.push(entry)
+  }
+  return entries
+}
+
+function restore(state: unknown, terrain: unknown, keys: IDBValidKey[], chunks: unknown[], archive: FamilyArchiveValidation): StoredWorld {
   if (!record(state) || !record(terrain)) throw new UnreadableSaveError()
-  if (state.version !== 1 && state.version !== 2) throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
+  if (state.version !== 1 && state.version !== 2 && state.version !== 3)
+    throw new UnreadableSaveError('Cette version de sauvegarde est inconnue.')
   const simulatedThrough = Object.hasOwn(state, 'simulatedThrough') ? state.simulatedThrough : state.savedAt
   if (!record(state.simulation) || !validClock(state.clock) || !validTimestamp(state.savedAt) ||
       !validTimestamp(simulatedThrough)) {
@@ -160,12 +194,16 @@ function restore(state: unknown, terrain: unknown): StoredWorld {
   // Only the v1 envelope identifies an old clock. Every raw timestamp and recorded age stays intact.
   const calendar = state.version === 1 ? { version: 2, legacyUntil: state.simulation.elapsedSeconds } : state.simulation.calendar
   if (calendar === undefined) throw new UnreadableSaveError('Le calendrier de cette sauvegarde est incomplet.')
+  if (state.version === 3 && Object.hasOwn(state.simulation, 'familyArchive')) throw new UnreadableSaveError()
   const world = { ...state.simulation, calendar, seed, width, height, islands, tiles,
+    ...(state.version === 3 && { familyArchive: restoreArchive(state.archiveLength, keys, chunks) }),
     ...(terrain.hydrologyVersion === undefined ? {} : { hydrologyVersion: terrain.hydrologyVersion }),
   }
-  if (!isValidWorld(world)) throw new UnreadableSaveError()
+  if (!isValidWorld(world, undefined, archive)) throw new UnreadableSaveError()
   if (state.version === 1) restoreV1BirthIntervals(world)
   restoreRecordedRevelations(world)
+  for (const entry of world.familyArchive ?? []) freezeFamilyRecord(entry)
+  archive.reuseFrozenEntries()
   const restored: StoredWorld = { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }
   if (Object.hasOwn(state, 'remainingReplayMs') || Object.hasOwn(state, 'awaitingReplayChoice')) {
     if (!validReplayMs(state.remainingReplayMs, state.awaitingReplayChoice)) throw new UnreadableSaveError()
@@ -186,6 +224,8 @@ export class WorldStorage {
   private unreadable = false
   private activeTiles?: Tile[]
   private savedTerrainVersion?: number
+  private savedArchive?: readonly FamilyRecord[]
+  private archiveValidation = new FamilyArchiveValidation()
   private readonly terrainCache = new WeakMap<Tile[], Terrain>()
 
   constructor(private readonly databaseName = 'human-to-god') {}
@@ -225,17 +265,20 @@ export class WorldStorage {
     return this.inOrder(async () => {
       const db = await this.database()
       const tx = db.transaction('world')
-      const [revision, state, terrain] = await Promise.all([
-        tx.store.get('revision'), tx.store.get('state'), tx.store.get('terrain'), tx.done,
+      const [revision, state, terrain, keys, chunks] = await Promise.all([
+        tx.store.get('revision'), tx.store.get('state'), tx.store.get('terrain'),
+        tx.store.getAllKeys(archiveRange()), tx.store.getAll(archiveRange()), tx.done,
       ])
       this.revision = revisionOf(revision)
       this.activeTiles = undefined
       this.savedTerrainVersion = undefined
+      this.savedArchive = undefined
+      this.archiveValidation = new FamilyArchiveValidation()
       this.unreadable = false
-      if (this.revision === empty && state === undefined && terrain === undefined) return null
+      if (this.revision === empty && state === undefined && terrain === undefined && chunks.length === 0) return null
       this.unreadable = true
       if (this.revision === empty || this.revision === damaged) throw new UnreadableSaveError()
-      const snapshot = restore(state, terrain)
+      const snapshot = restore(state, terrain, keys, chunks, this.archiveValidation)
       if (snapshot.remainingReplayMs === undefined) {
         snapshot.remainingReplayMs = snapshot.clock.speed === 0 ? 0 :
           await freezeLegacyAbsence(db, this.revision, snapshot.simulatedThrough)
@@ -243,8 +286,9 @@ export class WorldStorage {
       }
       this.activeTiles = snapshot.world.tiles
       this.savedTerrainVersion = snapshot.world.hydrologyVersion
+      if (record(state) && state.version === 3) this.savedArchive = snapshot.world.familyArchive?.slice()
       // An older map acquires its waterways once. The next save writes the upgraded terrain.
-      initializeHydrology(snapshot.world)
+      restoreHydrology(snapshot.world)
       for (const human of snapshot.world.humans) {
         human.thirst ??= HYDRATION.initialThirst
         ensureWaterKnowledge(human)
@@ -269,16 +313,20 @@ export class WorldStorage {
     const remainingReplayMs = snapshot.remainingReplayMs === undefined ? 0 : snapshot.remainingReplayMs
     if (!validReplayMs(remainingReplayMs, snapshot.awaitingReplayChoice)) throw new InvalidSaveError()
     const awaitingReplayChoice = snapshot.awaitingReplayChoice === true
-    const { seed, width, height, tiles, islands, hydrologyVersion, ...dynamic } = snapshot.world
+    const { seed, width, height, tiles, islands, hydrologyVersion, familyArchive, ...dynamic } = snapshot.world
     const previous = this.terrainCache.get(tiles)
     const cached = !replace && previous?.hydrologyVersion === hydrologyVersion ? previous : undefined
     // Capture at the time of the request, before an earlier transaction or another tick runs.
     // A placed spring changes the tiles in place. Keep an immutable copy per terrain version.
     const terrain = cached ?? structuredClone({ seed, width, height, tiles, islands, hydrologyVersion })
     const simulation: Dynamics = structuredClone(dynamic)
+    if (familyArchive !== undefined && !Array.isArray(familyArchive)) throw new InvalidSaveError()
+    const archive = familyArchive?.map(entry => isFrozenFamilyRecord(entry) ? entry : structuredClone(entry))
+    if (archive?.length === 0) simulation.familyArchive = archive
     if (simulation.calendar === undefined) simulation.calendar = { version: 2, legacyUntil: 0 }
     const clock = { ...snapshot.clock }
-    if (!validClock(clock) || !isValidWorld({ ...terrain, ...simulation }, cached?.tiles)) throw new InvalidSaveError()
+    if (!validClock(clock) || !isValidWorld({ ...terrain, ...simulation, familyArchive: archive }, cached?.tiles, this.archiveValidation))
+      throw new InvalidSaveError()
 
     return this.inOrder(async () => {
       if (this.revision === undefined) throw new Error('Chargez la sauvegarde avant de la modifier.')
@@ -292,7 +340,23 @@ export class WorldStorage {
       try {
         const actual = revisionOf(await tx.store.get('revision'))
         if (actual !== this.revision) throw new SaveConflictError()
-        await tx.store.put({ version: 2, savedAt, simulatedThrough, remainingReplayMs, awaitingReplayChoice, simulation, clock }, 'state')
+        const settings = { savedAt, simulatedThrough, remainingReplayMs, awaitingReplayChoice, simulation, clock }
+        if (archive?.length) {
+          const previous = !replace && this.savedArchive
+          const append = previous && previous.length <= archive.length && previous.every((entry, index) => entry === archive[index])
+          if (!append) await tx.store.delete(archiveRange())
+          const first = append ? previous.length : 0
+          // A partial final chunk shares its key with additions in that same chunk.
+          if (first < archive.length) {
+            for (let offset = first - first % archiveChunkSize; offset < archive.length; offset += archiveChunkSize) {
+              await tx.store.put(archive.slice(offset, offset + archiveChunkSize), offset / archiveChunkSize)
+            }
+          }
+          await tx.store.put({ version: 3, archiveLength: archive.length, ...settings }, 'state')
+        } else {
+          if (replace || this.savedArchive) await tx.store.delete(archiveRange())
+          await tx.store.put({ version: 2, ...settings }, 'state')
+        }
         if (replace || !this.activeTiles || this.savedTerrainVersion !== hydrologyVersion) {
           await tx.store.put(terrain, 'terrain')
         }
@@ -307,6 +371,7 @@ export class WorldStorage {
       this.revision = next
       this.activeTiles = tiles
       this.savedTerrainVersion = hydrologyVersion
+      this.savedArchive = archive?.length ? archive : undefined
       this.terrainCache.set(tiles, terrain)
       this.unreadable = false
       return savedAt
@@ -321,6 +386,8 @@ export class WorldStorage {
       this.connection = undefined
       this.revision = undefined
       this.activeTiles = undefined
+      this.savedArchive = undefined
+      this.archiveValidation = new FamilyArchiveValidation()
     })
   }
 }

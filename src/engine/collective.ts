@@ -4,6 +4,8 @@ import type { AgentBrain, CollectiveDecision, SocialExperience } from './brain/A
 import { logHuman, remember } from './brain/cognitiveMemory'
 import type { WildlifeBite } from './systems/wildlifeSystem'
 import { animalNames } from './family'
+import { aboardCanoe } from './illumination/canoes'
+import { isImmersedGround } from './groundSurface'
 import { traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
 import { SIGHT_RADIUS } from './systems/perceptionIndex'
@@ -18,6 +20,24 @@ const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 
 function inView(world: World, observer: Position, target: Position, range: number): boolean {
   return distance(observer, target) <= range && canSeeAcrossRelief(world, observer, target)
+}
+
+function canDisplayFrom(world: World, participant: Human, predator: Animal): boolean {
+  return (predator.health ?? 100) > 0 && participant.health > 0 && participant.activity !== 'sleeping' && !aboardCanoe(world, participant.id) &&
+    inView(world, participant, predator, DISPLAY_RANGE) &&
+    traversableFraction(world, participant, predator, (_, cell) => !isImmersedGround(world, cell)) === 1
+}
+
+export function activeDisplaySupport(world: World, person: Human): { predatorId: string; leaderId: string } | undefined {
+  const support = person.cooperation?.rally
+  if (!support?.leaderId || !recent(support.at, world.elapsedSeconds, RALLY_SECONDS)) return
+  const wolf = world.animals.find(animal => animal.id === support.predatorId && animal.kind === 'predator')
+  if (!wolf || !canDisplayFrom(world, person, wolf)) return
+  const leader = world.humans.find(candidate => candidate.id === support.leaderId)
+  if (!leader || !canDisplayFrom(world, leader, wolf) || !inView(world, person, leader, CALL_RANGE)) return
+  const offer = leader.cooperation?.rally
+  if (offer?.predatorId !== wolf.id || offer.leaderId || !recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) return
+  return { predatorId: wolf.id, leaderId: leader.id }
 }
 
 export function collectivePerception(human: Human): Cooperation | undefined {
@@ -124,7 +144,7 @@ function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSi
   const trust = recipient.ties?.find(tie => tie.id === caller.id)?.trust ?? 0
   const strength = sight.strength * (0.65 + 0.25 * trust)
   recipient.warning = { ...sight, at: world.elapsedSeconds, fromId: caller.id, strength }
-  remember(peer, { kind: 'danger', x: sight.x, y: sight.y, timestamp: sight.at, strength })
+  remember(peer, { kind: 'danger', x: sight.x, y: sight.y, timestamp: sight.at, strength, source: 'reported' })
   peer.nextDecisionAt = world.elapsedSeconds
   state.nextCallAt = world.elapsedSeconds + SIGHTING_SECONDS
   caller.activity = 'acting'
@@ -162,10 +182,9 @@ function resolveDisplay(world: World, wolf: Animal, group: Human[], random: () =
 function offerDisplay(world: World, caller: Human, predatorId: string, leaderId?: string): void {
   if (caller.energy < displayEffort || (caller.cooperation?.nextDisplayAt ?? 0) > world.elapsedSeconds) return
   const wolf = world.animals.find(animal => animal.id === predatorId && animal.kind === 'predator')
-  if (!wolf || !inView(world, caller, wolf, DISPLAY_RANGE) || traversableFraction(world, caller, wolf) < 1) return
+  if (!wolf || !canDisplayFrom(world, caller, wolf)) return
   const peerAvailable = world.humans.some(peer => {
-    if (peer === caller || peer.health <= 0 || peer.activity === 'sleeping' || !inView(world, peer, caller, CALL_RANGE) ||
-        !inView(world, peer, wolf, DISPLAY_RANGE)) return false
+    if (peer === caller || !inView(world, peer, caller, CALL_RANGE) || !canDisplayFrom(world, peer, wolf)) return false
     if (!leaderId) return true
     const offer = peer.cooperation?.rally
     return peer.id === leaderId && offer?.predatorId === predatorId && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)
@@ -216,12 +235,12 @@ export function resolveJointDisplays(world: World, brain: AgentBrain, random: ()
     const offer = coordinator.cooperation?.rally
     if (!offer || offer.leaderId || settledPredators.has(offer.predatorId)) continue
     const wolf = world.animals.find(animal => animal.id === offer.predatorId && animal.kind === 'predator')
-    if (!wolf || !inView(world, coordinator, wolf, DISPLAY_RANGE)) continue
+    if (!wolf || !canDisplayFrom(world, coordinator, wolf)) continue
     const group = [coordinator]
     for (const person of willing) {
       const proposal = person.cooperation?.rally
       if (proposal?.predatorId !== wolf.id || proposal.leaderId !== coordinator.id ||
-          !inView(world, person, coordinator, CALL_RANGE) || !inView(world, person, wolf, DISPLAY_RANGE)) continue
+          !inView(world, person, coordinator, CALL_RANGE) || !canDisplayFrom(world, person, wolf)) continue
       group.push(person)
     }
     if (group.length > 1) {

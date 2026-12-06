@@ -48,7 +48,12 @@ function stronger(a: SpatialMemory, b: SpatialMemory): boolean {
 function memorySlot(memories: SpatialMemory[], incoming: SpatialMemory): number {
   const nearby = memories.findIndex(memory => memory.kind === incoming.kind && memory.consumedKind === incoming.consumedKind &&
     Math.hypot(memory.x - incoming.x, memory.y - incoming.y) <= mergeRadius)
-  if (nearby >= 0) return stronger(incoming, memories[nearby]) ? nearby : -1
+  if (nearby >= 0) {
+    const stored = memories[nearby]
+    if (stored.source === 'reported' && incoming.source !== 'reported') return nearby
+    if (stored.source !== 'reported' && incoming.source === 'reported') return -1
+    return stronger(incoming, stored) ? nearby : -1
+  }
   // A persistent front can produce the same sensation at every step. Keep room for other kinds of evidence.
   if (incoming.kind !== 'food' && incoming.kind !== 'water' && incoming.kind !== 'danger') {
     const sameKind = memories.filter(memory => memory.kind === incoming.kind)
@@ -118,7 +123,7 @@ function bestShare(donor: Human, recipient: Human): Share | undefined {
   for (const source of donor.spatialMemory) {
     const strength = source.strength * testimonyRetention
     if (strength < forgettingThreshold) continue
-    const memory = { ...source, strength }
+    const memory: SpatialMemory = { ...source, strength, source: 'reported' }
     const index = memorySlot(recipient.spatialMemory, memory)
     if (index < 0) continue
     const gain = strength - (recipient.spatialMemory[index]?.strength ?? 0)

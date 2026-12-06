@@ -1,12 +1,13 @@
 import { decayStep, decomposeMeat } from './organicDecay'
 import { caveAt, shelteredCave, caveClimateTemperature } from './caves'
-import { isFlooded } from './disasterTerrain'
+import { steadyFlameIntervals } from './fireHeat'
+import { isImmersedGround } from './groundSurface'
 import type { MaterialKind, MaterialObject } from '../types/materials'
 import { SALT_SOLUBILITY_KG_PER_KG_WATER, type BrinePool } from '../types/chemistry'
 import type { World } from '../types/simulation'
 import { localAirTemperature, SNOW_THRESHOLD_C, snowDepthAt, type WeatherConditions } from './climate'
-import { depositMaterial, materialPosition, materialShelterAt } from './materials'
-import { canopyCoverAt } from './exposure'
+import { depositMaterial, materialPosition, turnWoodToCharcoal } from './materials'
+import { coverAt } from './exposure'
 
 const SALT_EPSILON = 1e-8
 const CHAR_YIELD = 0.18
@@ -125,7 +126,7 @@ function crystallize(world: World, pool: BrinePool): void {
 }
 
 /** Stable, deterministic mass transfers; vapour and released smoke leave the local material. */
-export function updateChemistry(world: World, seconds: number, weather: WeatherConditions): void {
+export function updateChemistry(world: World, seconds: number, weather: WeatherConditions, heat = steadyFlameIntervals(world, seconds)): void {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   initializeChemistry(world)
   // At equal temperature and wind, dry air can take up more water vapour.
@@ -150,7 +151,6 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     crystallize(world, pool)
   }
   if (!world.objects?.length) return
-  const heat = new Map(world.fires?.map(fire => [fire.cell, fire.intensity]) ?? [])
   const decay = decayStep(seconds, weather.temperature)
   for (let i = 0; i < world.objects.length;) {
     const object = world.objects[i]
@@ -164,42 +164,29 @@ export function updateChemistry(world: World, seconds: number, weather: WeatherC
     if (!position) continue
     const x = Math.floor(position.x), y = Math.floor(position.y)
     const cell = y * world.width + x
-    const tile = world.tiles[cell]
     const location = object.location
     const cave = location.kind === 'ground' ? caveAt(world, position.x, position.y)
       : shelteredCave(world, { ...position, id: location.humanId })
     const outside = localAirTemperature(world, cell, weather.temperature)
     const temperature = cave ? caveClimateTemperature(outside) : outside
-    const inPool = object.location.kind === 'ground' && (world.brinePools ?? []).some(pool =>
-      pool.waterKg > 0 && Math.floor(pool.x) === x && Math.floor(pool.y) === y)
-    const immersed = inPool || isFlooded(world, cell) || (tile && (tile.biome === 'shallow_water' || tile.biome === 'deep_water' ||
-      tile.freshwater === 'river' || tile.freshwater === 'lake'))
+    const immersed = isImmersedGround(world, cell)
+    const cover = coverAt(world, position.x, position.y, location.kind === 'carried' ? { id: location.humanId } : undefined, object)
     let change: number
     if (immersed) change = 0.18
-    else if (!cave && (weather.weather === 'rain' || weather.weather === 'snow')) {
-      const canopy = canopyCoverAt(world, position.x, position.y)
-      const shelter = materialShelterAt(world, position.x, position.y, object)
-      const cover = 1 - (1 - canopy) * (1 - shelter)
+    else if (cover < 1 && (weather.weather === 'rain' || weather.weather === 'snow')) {
       change = (temperature > SNOW_THRESHOLD_C ? 0.05 : 0.014) * (1 - cover)
-    } else if (!cave && object.location.kind === 'ground' && temperature > 0 && snowDepthAt(world, cell) > 0) {
+    } else if (cover < 1 && object.location.kind === 'ground' && temperature > 0 && snowDepthAt(world, cell) > 0) {
       change = 0.02 // Liquid meltwater reaches material in contact with the snowpack.
-    } else change = -(0.008 + 0.0012 * Math.max(0, temperature) + 0.00055 * (cave ? 0 : weather.windKph ?? 0)) * drying
+    } else change = -(0.008 + 0.0012 * Math.max(0, temperature) + 0.00055 * (weather.windKph ?? 0) * (1 - cover)) * drying
     object.wetness = Math.max(0, Math.min(1, object.wetness + change * seconds))
     if (object.location.kind !== 'ground') continue
-    const intensity = heat.get(cell) ?? 0
-    if (!intensity || object.wetness >= 0.7) continue
+    const flame = heat.get(cell)
+    if (!flame || object.wetness >= 0.7) continue
     for (const part of object.parts) {
       if (part.kind !== 'branch' || part.lit) continue
-      part.heatExposure = Math.min(HEAT_TO_CHAR, (part.heatExposure ?? 0) + seconds * intensity)
+      part.heatExposure = Math.min(HEAT_TO_CHAR, (part.heatExposure ?? 0) + flame.duration * flame.intensity)
       if (part.heatExposure < HEAT_TO_CHAR) continue
-      const originalMass = part.mass
-      part.kind = 'charcoal'
-      delete part.woodForm
-      if (object.location.tool === 'barkGuard') delete object.location.tool
-      delete object.implement
-      part.mass *= CHAR_YIELD
-      delete part.heatExposure
-      world.emittedMatterKg = (world.emittedMatterKg ?? 0) + originalMass - part.mass
+      turnWoodToCharcoal(world, object, part, part.mass * CHAR_YIELD)
     }
   }
 }

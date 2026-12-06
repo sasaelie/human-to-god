@@ -1,4 +1,4 @@
-import type { ImpactCrater, Position, TsunamiWave, World } from '../types/simulation'
+import type { ImpactCrater, Position, Tile, TsunamiWave, World } from '../types/simulation'
 
 export const MAX_ASTEROIDS = 8
 export const MAX_TSUNAMIS = 4
@@ -20,15 +20,18 @@ export function cellAt(world: World, spot: Position): number {
 }
 
 export function seaCell(world: World, cell: number): boolean {
-  const biome = world.tiles[cell]?.biome
-  return biome === 'deep_water' || biome === 'shallow_water'
+  return isSeaTile(world.tiles[cell])
 }
 
+export function isSeaTile(tile: Tile | undefined): boolean {
+  return tile?.biome === 'deep_water' || tile?.biome === 'shallow_water'
+}
+
+// An impact that changes the relief replaces the crater array in addCrater.
 const depressions = new WeakMap<ImpactCrater[], Map<number, number>>()
-export function terrainElevationAt(world: World, cell: number): number {
-  const land = world.tiles[cell]?.elevation ?? 1
+export function craterDepressions(world: World): ReadonlyMap<number, number> | undefined {
   const craters = world.craters
-  if (!craters?.length) return land
+  if (!craters?.length) return undefined
   let depths = depressions.get(craters)
   if (!depths) {
     depths = new Map()
@@ -43,7 +46,11 @@ export function terrainElevationAt(world: World, cell: number): number {
     }
     depressions.set(craters, depths)
   }
-  return land - (depths.get(cell) ?? 0)
+  return depths
+}
+
+export function terrainElevationAt(world: World, cell: number): number {
+  return (world.tiles[cell]?.elevation ?? 1) - (craterDepressions(world)?.get(cell) ?? 0)
 }
 
 const activeFronts = new WeakMap<number[], Set<number>>()

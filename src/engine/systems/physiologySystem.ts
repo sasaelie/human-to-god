@@ -1,10 +1,12 @@
-import type { Human, World } from '../../types/simulation'
+import type { Human, Position, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
-import { applyInjury } from '../bodyHealth'
+import { applyInjury, injuryDuring, type LifeInjuries } from '../bodyHealth'
+import { clockForWalk, type BodyPath } from '../bodyMotion'
 import { breatheCaveAir } from '../caveSmoke'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
 import { updateBodyExposure, type BodyExposure } from '../exposure'
+import type { FireHeat } from '../fireHeat'
 import { speciesLabel } from '../family'
 import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
 import { humanMetabolicRates } from '../humanMetabolism'
@@ -35,7 +37,10 @@ function needs(human: Human, activity: Human['activity'], exposure: BodyExposure
   return { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation }
 }
 
-function advanceVitals(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure, smokeLoss: number, safeToRecover: boolean): void {
+type VitalEffects = Pick<LifeInjuries, 'doses' | 'recovery'>
+
+function advanceVitals(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure, smokeLoss: number,
+  safeToRecover: boolean, after: number, defer: boolean, effects?: VitalEffects): VitalEffects | undefined {
   const { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation } = needs(human, activity, exposure)
   // This part of a rest can heal. A meal's benefit can run out partway through the same interval.
   if (safeToRecover && human.health > 0 && human.health < 100 && exposure.healthLoss === 0 && smokeLoss === 0 &&
@@ -43,8 +48,10 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
     const nourishedUntil = Math.min(seconds, (40 - human.hunger) / hungerRate, (40 - thirst) / thirstRate)
     const recoverySeconds = Math.max(0, nourishedUntil - human.slowRemaining)
     const recovered = Math.min(100 - human.health, recoverySeconds * PHYSIOLOGY.restingHealthPerSecond * exposure.restEfficiency)
-    human.health += recovered
-    if (recovered > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + recovered
+    if (recovered > 0) {
+      if (defer) (effects ??= { doses: [] }).recovery = recovered
+      else restoreAfterRest(human, recovered)
+    }
   }
   const dehydrationTime = Math.max(0, seconds - timeToDehydration)
   human.thirst = Math.min(100, thirst + seconds * thirstRate)
@@ -52,8 +59,17 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
   human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
   const injury = starvationTime * PHYSIOLOGY.starvationDamagePerSecond +
     dehydrationTime * HYDRATION.dehydrationDamagePerSecond + exposure.healthLoss + smokeLoss
-  applyInjury(human, injury)
-  if (human.health === 0) {
+  if (defer && injury > 0) {
+    const until = after + seconds
+    const { doses } = effects ??= { doses: [] }
+    if (starvationTime > 0) doses.push(injuryDuring('de faim', PHYSIOLOGY.starvationDamagePerSecond, until - starvationTime, until))
+    if (dehydrationTime > 0) doses.push(injuryDuring('de soif', HYDRATION.dehydrationDamagePerSecond, until - dehydrationTime, until))
+    if (exposure.healthLoss > 0) doses.push(injuryDuring(exposure.cold > 0 ? 'de froid' : 'de chaleur', exposure.healthLoss / seconds, after, until))
+    if (smokeLoss > 0) doses.push(injuryDuring('des suites de l’inhalation de fumée', smokeLoss / seconds, after, until))
+  } else if (injury > 0) {
+    applyInjury(human, injury)
+  }
+  if (!defer && human.health === 0) {
     const causes: string[] = []
     if (smokeLoss > 0) causes.push('des suites de l’inhalation de fumée')
     if (starvationTime > 0) causes.push('de faim')
@@ -71,45 +87,24 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
   human.age = ageAfter(human.age, seconds)
-  if (hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge)) {
+  if (!defer && hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge)) {
     human.age = PHYSIOLOGY.maxAge + (human.illuminatedAtAge === undefined ? 0 : ILLUMINATION_YEARS)
     human.health = 0
   }
+  return effects
 }
 
-/** Could ongoing hunger or dehydration already have killed this traveller before a later impact?
- * The upper bound avoids projecting the body except when that ordering can change an actual death. */
-export function deprivationBefore(world: World, human: Human, seconds: number, from: { x: number; y: number }, weather: WeatherConditions,
-  walkingSeconds?: number) {
-  const hungerDamage = PHYSIOLOGY.starvationDamagePerSecond, thirstDamage = HYDRATION.dehydrationDamagePerSecond
-  if (!(seconds > 0) || human.health > seconds * (hungerDamage + thirstDamage)) return
-  const projected = { ...human, x: from.x, y: from.y }
-  const walk = Math.min(seconds, walkingSeconds ?? 0)
-  if (walk > 0) {
-    const earlier = deprivationDuring(projected, walk, 'acting', updateBodyExposure(world, projected, weather, walk, true))
-    if (earlier || walk === seconds) return earlier
-  }
-  const remainder = seconds - walk
-  const activity = walkingSeconds === undefined ? human.activity : 'idle'
-  const later = deprivationDuring(projected, remainder, activity, updateBodyExposure(world, projected, weather, remainder, false))
-  if (later) return { ...later, after: walk + later.after }
+function restoreAfterRest(human: Human, amount: number): void {
+  human.health += amount
+  if (amount > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + amount
 }
 
-function deprivationDuring(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure) {
-  const hungerDamage = PHYSIOLOGY.starvationDamagePerSecond, thirstDamage = HYDRATION.dehydrationDamagePerSecond
-  const { hungerRate, thirst, thirstRate, timeToDehydration, timeToStarvation } = needs(human, activity, exposure)
-  const first = Math.min(timeToStarvation, timeToDehydration), second = Math.max(timeToStarvation, timeToDehydration)
-  const hungerFirst = timeToStarvation < timeToDehydration
-  const firstRate = hungerFirst ? hungerDamage : thirstDamage
-  const firstDose = Math.max(0, Math.min(second, seconds) - first) * firstRate
-  if (firstDose >= human.health) return { after: first + human.health / firstRate, cause: hungerFirst ? 'de faim' : 'de soif' }
-  const combined = hungerDamage + thirstDamage
-  if (second < seconds && firstDose + (seconds - second) * combined >= human.health) {
-    return { after: second + (human.health - firstDose) / combined, cause: 'de faim et de soif' }
+export function settleRecovery(life: ReadonlyMap<Human, LifeInjuries>, bites: readonly WildlifeBite[]): void {
+  for (const [human, state] of life) {
+    if (human.health > 0 && state.recovery && !bites.some(bite => bite.humanId === human.id && bite.damage > 0)) {
+      restoreAfterRest(human, state.recovery)
+    }
   }
-  human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
-  human.thirst = Math.min(100, thirst + seconds * thirstRate)
-  human.health -= firstDose + Math.max(0, seconds - second) * combined
 }
 
 const CHILD_NAMES = ['Sira', 'Eno', 'Uma', 'Tao', 'Lio', 'Mira', 'Anouk', 'Élia']
@@ -157,12 +152,17 @@ export function moveActingHumans(world: World, seconds: number): ReadonlyMap<Hum
 
 export interface CompletedMovement {
   walkingSeconds: ReadonlyMap<Human, number>
-  burned?: ReadonlySet<Human>
+  exposed?: ReadonlySet<Human>
+}
+
+export interface HumanLifeInjuries extends LifeInjuries {
+  path?: BodyPath
 }
 
 function advanceBody(world: World, human: Human, seconds: number, weather: WeatherConditions,
-  activity: Human['activity'], walking: boolean, safeToRecover: boolean): void {
-  const exposure = updateBodyExposure(world, human, weather, seconds, walking)
+  activity: Human['activity'], walking: boolean, safeToRecover: boolean, fire: FireHeat | null | undefined, from: number,
+  defer: boolean, effects?: VitalEffects): VitalEffects | undefined {
+  const exposure = updateBodyExposure(world, human, weather, seconds, walking, fire, from)
   if (human.wornTrial) trackWornExposure(world, human, exposure, seconds)
   const previousIrritation = human.smokeLoad ?? 0
   const smokeLoss = breatheCaveAir(world, human, seconds)
@@ -170,43 +170,77 @@ function advanceBody(world: World, human: Human, seconds: number, weather: Weath
     logHuman(human, 'Tousse et ressent une irritation dans la fumée.', world)
     human.nextDecisionAt = world.elapsedSeconds
   }
-  advanceVitals(human, seconds, activity, exposure, smokeLoss, safeToRecover)
+  return advanceVitals(human, seconds, activity, exposure, smokeLoss, safeToRecover, from, defer, effects)
 }
 
 /** Apply physical consequences of elapsed simulation time and activities supplied by the caller. */
 export function updatePhysiology(
   world: World, seconds: number, _random: () => number, climate?: WeatherConditions, bites: readonly WildlifeBite[] = [],
-  movement?: CompletedMovement,
+  movement?: CompletedMovement, fire?: FireHeat | null, deferred?: Map<Human, HumanLifeInjuries>, canoeStarts?: ReadonlyMap<string, Position>,
 ): void {
   if (!Number.isFinite(seconds) || seconds <= 0 || !world.humans.length) return
   const weather = climate ?? climateOf(world)
   const endTime = world.elapsedSeconds + seconds
+  const defer = deferred !== undefined
   let survivors = 0
   const tick = {}
   for (const human of world.humans) {
     const wasAlive = human.health > 0
     if (wasAlive) {
+      const age = human.age
+      const ageLimit = PHYSIOLOGY.maxAge + (human.illuminatedAtAge === undefined ? 0 : ILLUMINATION_YEARS)
+      const oldAt = Math.max(0, (ageLimit - age) / PHYSIOLOGY.yearsPerSecond)
+      const startX = human.x, startY = human.y, slow = human.slowRemaining
       const walk = movement ? movement.walkingSeconds.get(human) : moveForStep(world, human, seconds, tick)
       const safeToRecover = human.activity === 'sleeping' && human.health < 100 &&
         !bites.some(bite => bite.humanId === human.id && bite.damage > 0) &&
-        !(movement ? movement.burned?.has(human) : world.fires?.some(fire =>
+        !(movement ? movement.exposed?.has(human) : world.fires?.some(fire =>
           fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x) && fire.intensity > 0 && fire.fuel > 0))
-      if (walk === undefined) advanceBody(world, human, seconds, weather, human.activity, false, safeToRecover)
+      let effects: VitalEffects | undefined
+      if (walk === undefined) effects = advanceBody(world, human, seconds, weather, human.activity, false, safeToRecover, fire, 0, defer)
       else {
-        if (walk > 0) advanceBody(world, human, walk, weather, 'acting', true, false)
-        if (walk < seconds && human.health > 0) advanceBody(world, human, seconds - walk, weather, 'idle', false, false)
+        if (walk > 0) effects = advanceBody(world, human, walk, weather, 'acting', true, false, fire, 0, defer)
+        if (walk < seconds && human.health > 0) effects = advanceBody(world, human, seconds - walk, weather, 'idle', false, false, fire, walk, defer, effects)
+      }
+      if (deferred && (movement || effects || oldAt <= seconds)) {
+        const life: HumanLifeInjuries = { age, oldAt, doses: effects?.doses ?? [], recovery: effects?.recovery }
+        if (!movement && (life.doses.length || oldAt <= seconds)) {
+          life.path = { from: canoeStarts?.get(human.id) ?? { x: startX, y: startY }, to: { x: human.x, y: human.y },
+            clock: clockForWalk(seconds, walk, slow) }
+        }
+        deferred.set(human, life)
       }
     }
     if (human.health <= 0) {
       const fatalBite = bites.find(bite => bite.fatal && bite.humanId === human.id)
-      const cause = fatalBite ? `des suites de la morsure du ${speciesLabel('wolf', fatalBite.predatorId).toLocaleLowerCase('fr-FR')}`
-        : human.fatalInjury ?? (wasAlive && hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge) ? 'de vieillesse' : undefined)
-      leaveRemains(world, human, cause, wasAlive && !fatalBite ? endTime : world.elapsedSeconds)
+      if (fatalBite) archiveFatalBite(world, human, fatalBite)
+      else {
+        const cause = human.fatalInjury ?? (wasAlive && hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge) ? 'de vieillesse' : undefined)
+        leaveRemains(world, human, cause, wasAlive ? endTime : world.elapsedSeconds)
+      }
       continue
     }
     world.humans[survivors++] = human
   }
   world.humans.length = survivors
+}
+
+function archiveFatalBite(world: World, human: Human, bite: WildlifeBite): void {
+  const predator = speciesLabel('wolf', bite.predatorId).toLocaleLowerCase('fr-FR')
+  leaveRemains(world, human, `des suites de la morsure du ${predator}`, bite.at)
+}
+
+export function archivePredationDeaths(world: World, bites: readonly WildlifeBite[], life: ReadonlyMap<Human, LifeInjuries>): void {
+  if (!bites.some(bite => bite.fatal)) return
+  const fatalities = new Map(bites.filter(bite => bite.fatal).map(bite => [bite.humanId, bite]))
+  world.humans = world.humans.filter(human => {
+    const bite = fatalities.get(human.id)
+    if (!bite) return true
+    const start = life.get(human)
+    if (start) human.age = ageAfter(start.age, (bite.at ?? world.elapsedSeconds) - world.elapsedSeconds)
+    archiveFatalBite(world, human, bite)
+    return false
+  })
 }
 
 /** Resolve mutual contact once damage and deaths for this interval are known. */

@@ -10,7 +10,7 @@ import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { workingImplement, useImplement } from '../implementUse'
 import { chooseSite } from './projects'
-import { routeTo } from './routes'
+import { routeTo, type KnownRoute } from './routes'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 
 export { HUT_CAPACITY, HUT_COVER_KG, HUT_FRAME_KG, HUT_RADIUS, canEnterHut, hasHutSpaceForNewborn, hutComplete,
@@ -51,18 +51,23 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
   const survey = view.illuminationProject
   if (!view.illuminated || !survey || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
   const sites = view.huts?.sites ?? []
-  const finished = sites.find(site => hutComplete(site) && (site.inside || site.occupants < HUT_CAPACITY))
-  if (finished) {
-    if (!finished.inside && (survey.wetWeather || (view.thermalLoad ?? 0) < -20 || view.energy < 34)) {
-      return walk(view, finished, HUT_RADIUS * 0.65, 'Il reste une place dans la cabane. Je vais y prendre abri.')
-    }
-    if (finished.inside && ((view.neuralContext?.wetness ?? 0) > 15 || (view.thermalLoad ?? 0) < -20)) {
+  const finished = sites.filter(site => hutComplete(site) && (site.inside || site.occupants < HUT_CAPACITY))
+  if (finished.some(site => site.inside)) {
+    if ((view.neuralContext?.wetness ?? 0) > 15 || (view.thermalLoad ?? 0) < -20) {
       return { thought: 'Je reste dans la cabane pour me réchauffer et sécher.', decision: { type: 'idle', reason: 'thermalRelief' } }
     }
     return
   }
+  const refuge = bestHutRoute(finished, view, HUT_RADIUS * 0.65)?.way
+  if (refuge) {
+    if (refuge.distance > 0.001 && (survey.wetWeather || (view.thermalLoad ?? 0) < -20 || view.energy < 34)) {
+      return { thought: 'Il reste une place dans la cabane. Je vais y prendre abri.', excursionSeconds: refuge.seconds,
+        decision: { type: 'move', reason: 'approach', direction: refuge.direction, waypoint: refuge.waypoint } }
+    }
+    return
+  }
   if (view.energy < 32 || view.hunger > 64 || (view.thirst ?? 0) > 60) return
-  let site = sites.find(s => !hutComplete(s))
+  let site = bestHutRoute(sites.filter(s => !hutComplete(s)), view, workReach * 0.8)?.site
   const looseWood = survey.buildingStock?.frameKg ?? 0
   let cutting: Choice | undefined
   if (!site) {
@@ -81,7 +86,7 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
   const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
   const carried = pieces.find(piece => piece.held)
   if (carried) {
-    if (range(view, site) > workReach) return walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.')
+    if (range(view, site) > workReach || !site.direct) return walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.')
     return { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
       thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
   }
@@ -93,6 +98,20 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
     if (trip) return trip
   }
   return cutting
+}
+
+function bestHutRoute(sites: readonly SiteView[], view: AgentPerception, reach: number): { site: SiteView; way: KnownRoute } | undefined {
+  let best: { site: SiteView; way: KnownRoute } | undefined
+  let cost = Infinity
+  for (const site of sites) {
+    const way = routeTo(view, site, reach)
+    if (!way?.complete) continue
+    const candidateCost = way.seconds + (way.dangerSeconds ?? 0)
+    if (candidateCost >= cost) continue
+    best = { site, way }
+    cost = candidateCost
+  }
+  return best
 }
 
 export function ordinaryHutOption(view: AgentPerception): { decision: AgentDecision; score: number; trialWeight: number } | undefined {

@@ -3,6 +3,7 @@ import { nextSerial } from './entityIds'
 import { elapsedAtWorldYear, worldYearsAt } from './time'
 import { isBurned } from './burnScars'
 import { recordIslandEvent } from './islandJournal'
+import { isExposedGround } from './groundSurface'
 import { SeededRandom } from './random'
 import { traversableFraction } from './terrainMovement'
 
@@ -370,7 +371,7 @@ export function plantTree(world: World, point: Position, species: TreeSpecies, s
   const { x, y } = point
   if (!(x >= 0 && x < world.width && y >= 0 && y < world.height)) return { message: 'Choisissez un emplacement sur une île.' }
   const cell = rootCell(world, point), tile = world.tiles[cell]
-  if (!tile.island || tile.freshwater || (tile.biome !== 'grass' && tile.biome !== 'forest') || isBurned(world, cell)) {
+  if (!isExposedGround(world, cell) || (tile.biome !== 'grass' && tile.biome !== 'forest') || isBurned(world, cell)) {
     return { message: 'Choisissez de l’herbe ou un sol forestier intact pour les racines.' }
   }
   if (rootedTreesAt(world, cell).length) return { message: 'Un arbre occupe déjà cet emplacement.' }
@@ -440,7 +441,7 @@ function fertileGround(world: World, origin: ForestTree, spot: Position): boolea
   if (spot.x < 0 || spot.y < 0 || spot.x >= world.width || spot.y >= world.height) return false
   const cell = rootCell(world, spot), tile = world.tiles[cell]
   const island = world.tiles[rootCell(world, origin)].island
-  if ((tile.biome !== 'forest' && tile.biome !== 'grass') || isBurned(world, cell)) return false
+  if ((tile.biome !== 'forest' && tile.biome !== 'grass') || isBurned(world, cell) || !isExposedGround(world, cell)) return false
   return traversableFraction(world, origin, spot, ground => ground.island === island && !ground.freshwater &&
     ground.biome !== 'deep_water' && ground.biome !== 'shallow_water') === 1
 }

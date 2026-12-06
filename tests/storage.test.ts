@@ -22,14 +22,15 @@ import { placeApparition } from '../src/engine/divinePresence'
 import { graze } from '../src/engine/animalSociety'
 import { availableForage } from '../src/engine/forage'
 import { forestTrees, inspectTree, plantTree, treeBranchSource } from '../src/engine/forest'
+import { archiveDeath } from '../src/engine/family'
 import { applyMaterialAction, availableBones, depositMaterial } from '../src/engine/materials'
 import { leaveRemains, updateRemains } from '../src/engine/remains'
-import { availableShrubFiber } from '../src/engine/systems/resourceSystem'
+import { availableShrubFiber, canHarvestBerry, harvestBerry } from '../src/engine/systems/resourceSystem'
 import { interceptBite, useTool } from '../src/engine/toolSystem'
 import { igniteFromLightning } from '../src/engine/fireSystem'
 import { worldCaves, refreshCaveResidents } from '../src/engine/caves'
 import { isValidWorld } from '../src/storage/validateWorld'
-import { InvalidSaveError, SaveConflictError, WorldStorage } from '../src/storage/worldStorage'
+import { InvalidSaveError, SaveConflictError, UnreadableSaveError, WorldStorage } from '../src/storage/worldStorage'
 
 function database(t: TestContext, suffix = '') {
   const name = 'human-to-god-test-' + t.name + suffix
@@ -1841,7 +1842,7 @@ test('un décès animal garde sa cause, son journal et son unique dépouille apr
   assert.deepEqual(death.logs, ['A entendu un appel.', 'A succombé sous la foudre.'])
 })
 
-test('le passage de la sauvegarde v1 à v2 conserve les dates historiques, les corps, les échéances et le solde de reprise', async t => {
+test('la migration v1 conserve les dates historiques, les corps, les échéances et le solde de reprise', async t => {
   const db = database(t), reader = db.open()
   await reader.load()
   const old = generateWorld(791)
@@ -1892,13 +1893,168 @@ test('le passage de la sauvegarde v1 à v2 conserve les dates historiques, les c
     assert.ok(Math.abs(worldYearsAt(first.world) - 2.5 - 1 / 365) < 1e-12)
     await reader.save(first)
     const rawState: unknown = await raw.get('world', 'state')
-    assert.ok(rawState && typeof rawState === 'object' && 'version' in rawState && rawState.version === 2)
+    assert.ok(rawState && typeof rawState === 'object' && 'version' in rawState && rawState.version === 3)
     const restored = await db.open().load()
     assert.ok(restored)
     assert.deepEqual(restored.world, first.world)
     assert.deepEqual(restored.clock, clock)
     assert.equal(worldYearsAt(restored.world, 50), 1)
     assert.equal(worldYearsAt(restored.world), worldYearsAt(first.world))
+  } finally { raw.close() }
+})
+
+test('une rivière nouvelle contourne le point de récolte conservé dans une partie en pause', async t => {
+  const db = database(t), storage = db.open()
+  await storage.load()
+  const world = generateWorld(42091, 'landscape')
+  const cell = world.tiles.findIndex(tile => tile.island === 'main' && tile.freshwater === 'river')
+  assert.ok(cell >= 0)
+  const point = { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
+  delete world.hydrologyVersion
+  for (const tile of world.tiles) delete tile.freshwater
+  const engine = new SimulationEngine(world)
+  assert.ok(engine.usePower({ power: 'spawn_food', point, radius: 1, berryKind: 'berry_safe' }).ok)
+  const plant = world.resources.at(-1)!
+  Object.assign(world.humans[0], point)
+  assert.ok(canHarvestBerry(world, plant))
+  const clock = { speed: 0, remainder: 0 } as const
+  await seedLegacyClock(db.name, world, clock)
+
+  const loaded = await storage.load()
+  assert.ok(loaded)
+  assert.ok(loaded.world.tiles.some(tile => tile.freshwater === 'river'))
+  assert.equal(loaded.world.tiles[cell].freshwater, undefined)
+  assert.equal(loaded.world.randomState, world.randomState)
+  assert.equal(loaded.world.elapsedSeconds, world.elapsedSeconds)
+  assert.deepEqual(loaded.world.resources.find(entry => entry.id === plant.id), plant)
+  await storage.save(loaded)
+  const resumed = await db.open().load()
+  assert.ok(resumed)
+  assert.deepEqual(resumed.clock, clock)
+  assert.deepEqual(resumed.world, loaded.world)
+  assert.equal(harvestBerry(resumed.world, resumed.world.humans[0], plant.id), 'berry_safe')
+})
+
+test('les filiations contrôlent les parents retrouvés et conservent les anciennes références incomplètes', () => {
+  const world = generateWorld(73)
+  const mother = world.humans[0], child = world.humans[1], rabbit = world.animals.find(entry => entry.species === 'rabbit')!
+  child.generation = world.maxGeneration = 2
+  child.parentIds = [mother.id, 'parent-historique-inconnu']
+  assert.ok(isValidWorld(world))
+  child.parentIds[0] = rabbit.id
+  assert.equal(isValidWorld(world), false)
+  child.parentIds[0] = mother.id
+  mother.parentIds = [child.id, 'autre-parent-inconnu']
+  assert.equal(isValidWorld(world), false)
+  mother.parentIds = null
+  world.humans.splice(0, 1)
+  archiveDeath(world, mother)
+  assert.ok(isValidWorld(world))
+  child.parentIds[0] = 'parent-sans-registre'
+  world.familyArchive![0] = { ...world.familyArchive![0], id: child.parentIds[0], species: 'rabbit' }
+  assert.equal(isValidWorld(world), false)
+})
+
+test('un parent redevenu identifiable reste contrôlé sans relire tout le registre déjà validé', async t => {
+  const db = database(t), storage = db.open()
+  await storage.load()
+  const world = generateWorld(73)
+  world.elapsedSeconds = 12
+  const rabbit = world.animals.find(entry => entry.species === 'rabbit')!
+  const wolf = world.animals.find(entry => entry.species === 'wolf')!
+  const id = 'parent-sans-registre'
+  archiveDeath(world, { ...rabbit, id: 'petit-archivé', parentIds: [id, 'mère-inconnue'], generation: 2 },
+    { cause: 'de froid', at: 12, logs: [] })
+  const clock = { speed: 0, remainder: 0 } as const
+  await storage.save({ world, clock })
+
+  world.animals.push({ ...wolf, id })
+  await assert.rejects(storage.save({ world, clock }), InvalidSaveError)
+  world.animals.pop()
+  world.elapsedSeconds = 11
+  await assert.rejects(storage.save({ world, clock }), InvalidSaveError)
+  world.elapsedSeconds = 12
+  archiveDeath(world, { ...wolf, id })
+  await assert.rejects(storage.save({ world, clock }), InvalidSaveError)
+  world.familyArchive!.pop()
+  archiveDeath(world, { ...rabbit, id })
+  await storage.save({ world, clock })
+  assert.deepEqual((await db.open().load())?.world, world)
+})
+
+test('le registre ajoute ses nouvelles pages avec le monde et la révision, même en cas d’échec et de concurrence', async t => {
+  const db = database(t), writer = db.open(), stale = db.open()
+  await writer.load()
+  const world = generateWorld(73)
+  const clock = { speed: 0, remainder: 0 } as const
+  const subject = world.animals[0]
+  for (let index = 0; index < 256; index++) archiveDeath(world, { ...subject, id: `ancêtre-${index}` })
+  await writer.save({ world, clock })
+  const previous = await stale.load()
+  assert.ok(previous)
+
+  const put = FakeObjectStore.prototype.put
+  const written: number[] = []
+  let interrupt = true
+  const recordWrite = t.mock.method(FakeObjectStore.prototype, 'put', function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    if (typeof key === 'number') written.push(key)
+    if (key === 'revision' && interrupt) throw new DOMException('Échec provoqué après les autres écritures.', 'QuotaExceededError')
+    return put.call(this, value, key)
+  })
+  archiveDeath(world, { ...subject, id: 'mort-suivante' })
+  world.weatherControl = 'wet'
+  await assert.rejects(writer.save({ world, clock }), { name: 'QuotaExceededError' })
+  assert.deepEqual(written, [1])
+  assert.deepEqual((await db.open().load())?.world, previous.world)
+
+  interrupt = false
+  written.length = 0
+  await writer.save({ world, clock })
+  assert.deepEqual(written, [1])
+  assert.deepEqual((await db.open().load())?.world, world)
+  await assert.rejects(stale.save(previous), SaveConflictError)
+  written.length = 0
+  await writer.save({ world, clock })
+  assert.deepEqual(written, [])
+  recordWrite.mock.restore()
+
+  const raw = await openDB(db.name, 1)
+  try {
+    await raw.delete('world', 0)
+    await assert.rejects(db.open().load(), UnreadableSaveError)
+    const newGame = generateWorld(175)
+    await writer.reset({ world: newGame, clock })
+    assert.equal(await raw.get('world', 1), undefined)
+    assert.deepEqual((await db.open().load())?.world, newGame)
+  } finally { raw.close() }
+})
+
+test('un registre v2 inclus dans son ancienne sauvegarde garde son horloge et son état en adoptant les pages', async t => {
+  const db = database(t), storage = db.open()
+  await storage.load()
+  const world = generateWorld(73)
+  archiveDeath(world, { ...world.animals[0], id: 'mère-historique' })
+  const { seed, width, height, tiles, islands, hydrologyVersion, ...simulation } = world
+  const clock = { speed: 0, resumeSpeed: 50, remainder: TICK_SECONDS / 2 } as const
+  const raw = await openDB(db.name, 1)
+  try {
+    const tx = raw.transaction('world', 'readwrite')
+    await tx.store.put({ seed, width, height, tiles, islands, hydrologyVersion }, 'terrain')
+    await tx.store.put({ version: 2, savedAt: 2000, simulatedThrough: 1500, remainingReplayMs: 1200,
+      awaitingReplayChoice: true, simulation, clock }, 'state')
+    await tx.store.put('02'.repeat(16), 'revision')
+    await tx.done
+    const loaded = await storage.load()
+    assert.ok(loaded)
+    assert.deepEqual(loaded, { world, clock, savedAt: 2000, simulatedThrough: 1500,
+      remainingReplayMs: 1200, awaitingReplayChoice: true })
+    assert.equal((await raw.get('world', 'state')).version, 2)
+    assert.equal(await raw.get('world', 0), undefined)
+    await storage.save(loaded)
+    assert.equal((await raw.get('world', 'state')).version, 3)
+    assert.deepEqual(await raw.get('world', 0), world.familyArchive)
+    const resumed = await db.open().load()
+    assert.deepEqual(resumed, { ...loaded, savedAt: resumed?.savedAt })
   } finally { raw.close() }
 })
 

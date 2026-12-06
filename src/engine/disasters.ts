@@ -8,15 +8,16 @@ import { ASTEROID_FALL_SECONDS, cataclysmEffect, cellAt, craterDepth, craterRadi
   waveRange, WAVE_STEP_SECONDS } from './disasterTerrain'
 import { reserveSerial } from './entityIds'
 import { archiveDeath } from './family'
-import { igniteFromLightning } from './fireSystem'
+import { extinguishFires, igniteFromLightning } from './fireSystem'
 import { stopTreeGrowth } from './forest'
-import { logHuman, recordIslandEvent } from './islandJournal'
+import { isImmersedGround } from './groundSurface'
+import { healthPointsLost, logInjury, recordIslandEvent } from './islandJournal'
 import { materialMass } from './materials'
 import { leaveRemains } from './remains'
 
 type Cause = 'impact' | 'lightning' | 'wave'
 const losses = { impact: 'dans l’impact de l’astéroïde', lightning: 'sous la foudre', wave: 'dans le tsunami' }
-const injuries = { impact: 'A été blessé par l’impact de l’astéroïde.', lightning: 'A été blessé par la foudre.', wave: 'A été blessé par la vague.' }
+const injuries = { impact: 'l’impact de l’astéroïde', lightning: 'la foudre', wave: 'la vague' }
 const centre = (world: World, i: number): Position => ({ x: i % world.width + 0.5, y: Math.floor(i / world.width) + 0.5 })
 const around = (point: Position, radius: number, spot: Position) => Math.max(0, 1 - Math.hypot(spot.x - point.x, spot.y - point.y) / radius)
 const validCharge = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1
@@ -35,6 +36,7 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
     const human = world.humans[i], damage = damageAt(human)
     if (damage <= 0 || human.health <= 0) continue
     const loss = applyInjury(human, damage)
+    logInjury(world, human, `A été blessé par ${injuries[cause]} et a perdu ${healthPointsLost(loss)}.`, at)
     if (cause === 'wave') human.wetness = 100
     if (human.health > 0) {
       remember(human, { x: human.x, y: human.y, timestamp: at, kind: 'danger',
@@ -46,9 +48,6 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
         delete human.restStartEnergy
         delete human.restStartContext
       }
-      const injury = injuries[cause]
-      logHuman(human, injury)
-      recordIslandEvent(world, 'human', `${human.name} ${injury[0].toLocaleLowerCase('fr-FR')}${injury.slice(1)}`, human.id, at)
       continue
     }
     leaveRemains(world, human, losses[cause], at)
@@ -56,8 +55,9 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
   }
   for (let i = world.animals.length - 1; i >= 0; i--) {
     const animal = world.animals[i], damage = damageAt(animal)
-    if (damage <= 0) continue
-    applyInjury(animal, damage)
+    if (damage <= 0 || (animal.health ?? 100) <= 0) continue
+    const loss = applyInjury(animal, damage)
+    logInjury(world, animal, `A été blessé par ${injuries[cause]} et a perdu ${healthPointsLost(loss)}.`, at)
     if (animal.health !== 0) continue
     leaveRemains(world, animal, losses[cause], at)
     world.animals.splice(i, 1)
@@ -125,7 +125,7 @@ function addCrater(world: World, hit: FallingAsteroid): ImpactCrater {
 function landImpact(world: World, hit: FallingAsteroid): void {
   const crater = addCrater(world, hit)
   forDisk(world, crater, crater.radius, (cell, point, force) => {
-    if (seaCell(world, cell) || world.tiles[cell].freshwater) return
+    if (isImmersedGround(world, cell)) return
     if (force >= 0.48) {
       markBurned(world, cell)
       stopTreeGrowth(world, cell)
@@ -143,7 +143,7 @@ function landImpact(world: World, hit: FallingAsteroid): void {
 }
 
 function impact(world: World, hit: FallingAsteroid, at: number, emit?: WorldEventSink): void {
-  const cell = cellAt(world, hit), ocean = seaCell(world, cell), wet = ocean || !!world.tiles[cell].freshwater
+  const cell = cellAt(world, hit), ocean = seaCell(world, cell), wet = isImmersedGround(world, cell)
   const radius = cataclysmEffect(hit.charge, 3, 10)
   const damage = wet ? cataclysmEffect(hit.charge, 65, 125) : cataclysmEffect(hit.charge, 120, 185)
   harm(world, 'impact', spot => damage * around(hit, radius, spot), at)
@@ -151,7 +151,7 @@ function impact(world: World, hit: FallingAsteroid, at: number, emit?: WorldEven
   if (wet) {
     for (const human of world.humans) if (around(hit, radius, human) > 0) human.wetness = 100
     for (const object of world.objects ?? []) if (object.location.kind === 'ground' && around(hit, radius, object.location) > 0) object.wetness = 1
-    if (world.fires) world.fires = world.fires.filter(fire => around(hit, radius, centre(world, fire.cell)) <= 0)
+    extinguishFires(world, cell => around(hit, radius, centre(world, cell)) > 0)
     message = ocean ? 'Un astéroïde a frappé la mer.' : 'Un astéroïde a frappé les eaux intérieures et soulevé une gerbe d’eau.'
     if (ocean && hit.charge >= 0.5) {
       if (beginWave(world, cell, hit.charge, at)) {
@@ -172,7 +172,7 @@ function applyWater(world: World, wave: TsunamiWave, arrivals: Map<number, numbe
   const intensity = Math.max(0, 1 - wave.step / (waveRange(wave.charge) + 1))
   const damage = cataclysmEffect(wave.charge, 20, 120) * intensity
   harm(world, 'wave', spot => arrivals.has(cellAt(world, spot)) ? damage : 0, at)
-  if (world.fires) world.fires = world.fires.filter(fire => !arrivals.has(fire.cell))
+  extinguishFires(world, cell => arrivals.has(cell))
   for (const bush of world.resources) {
     if (arrivals.has(cellAt(world, bush))) bush.regrowthRemaining = Math.max(bush.regrowthRemaining, 20 * intensity)
   }

@@ -1,11 +1,13 @@
 import { SECONDS_PER_DAY } from './worldUnits'
 import { canEnterCave, caveAt, caveClimateTemperature, shelteredCave, worldCaves } from './caves'
 import { nearHearth, torchHeatAt } from './hearth'
-import { isFlooded } from './disasterTerrain'
+import { isImmersedGround } from './groundSurface'
+import type { MaterialObject } from '../types/materials'
 import type { Human, Position, World } from '../types/simulation'
 import { climateOf, localAirTemperature, snowDepthAt, SNOW_THRESHOLD_C, type WeatherConditions } from './climate'
 import { forestTrees, hasMatureCrown, type ForestTree } from './forest'
-import { materialShelterAt } from './materials'
+import { materialPosition, materialShelterAt } from './materials'
+import { radiantHeat, type FireHeat } from './fireHeat'
 import { canEnterHut, shelteredHut } from './hutStructure'
 import { aboardCanoe } from './illumination/canoes'
 import { DECISION_SECONDS, PHYSIOLOGY } from './constants'
@@ -62,15 +64,15 @@ export function canopyCoverAt(world: World, x: number, y: number): number {
 }
 
 /** Roof protection at a point; living bodies need a place inside a cave. */
-export function coverAt(world: World, x: number, y: number, occupant?: { id: string }): number {
+export function coverAt(world: World, x: number, y: number, occupant?: { id: string }, exclude?: MaterialObject): number {
   const cave = occupant ? shelteredCave(world, { x, y, id: occupant.id }) : caveAt(world, x, y)
   if (cave || shelteredHut(world, { x, y }, occupant?.id)) return 1
-  return outdoorCover(world, x, y)
+  return outdoorCover(world, x, y, exclude)
 }
 
-function outdoorCover(world: World, x: number, y: number): number {
+function outdoorCover(world: World, x: number, y: number, exclude?: MaterialObject): number {
   const canopy = canopyCoverAt(world, x, y)
-  const shelter = materialShelterAt(world, x, y)
+  const shelter = materialShelterAt(world, x, y, exclude)
   return 1 - (1 - canopy) * (1 - shelter)
 }
 
@@ -169,43 +171,57 @@ export function anticipateExposure(world: World, human: Human, directions: reado
   if (Math.abs(human.thermalLoad ?? 0) - current > 1 && worst - current > 1) return { recoveringInPlace: true as const }
 }
 
-// Active fires are sparse. Compute their radiant field once per ground cell per tick.
-const radiantFields = new WeakMap<World, { at: number; fires: World['fires']; heat: Map<number, number> }>()
-
-function radiantHeat(world: World, cell: number): number {
-  const fires = world.fires
-  if (!fires?.length) return 0
-  let field = radiantFields.get(world)
-  if (!field || field.at !== world.elapsedSeconds || field.fires !== fires) {
-    field = { at: world.elapsedSeconds, fires, heat: new Map() }
-    for (const flame of fires) {
-      if (flame.fuel <= 0 || flame.intensity <= 0) continue
-      const fx = flame.cell % world.width, fy = Math.floor(flame.cell / world.width)
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const x = fx + dx, y = fy + dy
-          if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue
-          const index = y * world.width + x
-          const radiant = 27 * flame.intensity / (1 + dx * dx + dy * dy)
-          field.heat.set(index, Math.max(radiant, field.heat.get(index) ?? 0))
-        }
-      }
+/** Radiant warmth shared by all bodies; flame contact is resolved separately. */
+export function flameWarmthAt(world: World, spot: Position & { id?: string }, fire?: FireHeat | null, seconds = fire?.dt ?? 0, from = 0): number {
+  const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
+  if (fire === undefined) return radiantHeat(world, cell) + 12 * torchHeatAt(world, spot)
+  if (!fire || seconds <= 0) return 0
+  const ground: Warmth[] = [], torches: Warmth[] = []
+  const col = cell % world.width, row = Math.floor(cell / world.width)
+  if (fire.cells.size) {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const x = col + dx, y = row + dy
+      if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue
+      const flame = fire.cells.get(y * world.width + x)
+      if (flame && flame.duration > from) ground.push({
+        seconds: Math.min(seconds, flame.duration - from), strength: 27 * flame.intensity / (1 + dx * dx + dy * dy),
+      })
     }
-    radiantFields.set(world, field)
   }
-  return field.heat.get(cell) ?? 0
+  for (const tip of fire.tips) {
+    if (tip.duration <= from) continue
+    const position = materialPosition(world, tip.object) ?? tip
+    const strength = spot.id && spot.id === tip.carrier ? 12 : 12 * (1 - Math.hypot(position.x - spot.x, position.y - spot.y) / 1.65)
+    if (strength > 0) torches.push({ seconds: Math.min(seconds, tip.duration - from), strength })
+  }
+  return (highestWarmth(ground) + highestWarmth(torches)) / seconds
 }
 
-/** Radiant warmth shared by all bodies; flame contact is resolved separately. */
-export function flameWarmthAt(world: World, spot: Position & { id?: string }): number {
-  const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
-  return radiantHeat(world, cell) + 12 * torchHeatAt(world, spot)
+interface Warmth { seconds: number; strength: number }
+
+/** Use the strongest exposure on each interval, including after a stronger flame goes out. */
+function highestWarmth(sources: Warmth[]): number {
+  let seconds = 0, dose = 0
+  for (const source of sources.sort((a, b) => b.strength - a.strength)) {
+    if (source.seconds <= seconds) continue
+    dose += (source.seconds - seconds) * source.strength
+    seconds = source.seconds
+  }
+  return dose
+}
+
+function hearthWarmSeconds(world: World, point: Position, fire: FireHeat | null | undefined, seconds: number, from: number): number {
+  if (fire === undefined) return nearHearth(world, point) ? seconds : 0
+  let duration = 0
+  if (fire) for (const [cell, flame] of fire.cells) {
+    if (flame.source === 'hearth' && (cell % world.width + 0.5 - point.x) ** 2 +
+        (Math.floor(cell / world.width) + 0.5 - point.y) ** 2 <= 1.6 ** 2) duration = Math.max(duration, flame.duration - from)
+  }
+  return Math.min(seconds, duration)
 }
 
 export function isWadingAt(world: World, cell: number): boolean {
-  const tile = world.tiles[cell]
-  return isFlooded(world, cell) || tile?.biome === 'shallow_water' || tile?.biome === 'deep_water' ||
-    tile?.freshwater === 'river' || tile?.freshwater === 'lake'
+  return isImmersedGround(world, cell)
 }
 
 export function thermalTarget(exchange: number): number {
@@ -214,7 +230,7 @@ export function thermalTarget(exchange: number): number {
 
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number,
-  walking = human.activity === 'acting' && !!human.moveDirection): BodyExposure {
+  walking = human.activity === 'acting' && !!human.moveDirection, fire?: FireHeat | null, from = 0): BodyExposure {
   const cave = shelteredCave(world, human)
   const hut = !cave && shelteredHut(world, human, human.id)
   const underRoof = !!cave || !!hut
@@ -246,11 +262,13 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
   const clothing = human.hide ? 3.5 : 0
   const work = walking ? 2 : 0
-  const warmth = flameWarmthAt(world, human)
-  const exchange = air + sunlight + work + warmth + 5 * humidity * hotAir
+  const warmth = flameWarmthAt(world, human, fire, seconds, from)
+  const exchange = air + sunlight + work + 5 * humidity * hotAir
     - windLoss - wetLoss - Math.min(4, snow / 5) - (wading ? 3 : 0)
-  // Within reach of a fueled hearth the cold load stops accumulating, even in a winter storm.
-  const ambientExchange = exchange < 12 && nearHearth(world, human) ? 12 : exchange
+  // The hearth prevents further cold load only while its flame is actually present.
+  const warmSeconds = exchange < 12 ? hearthWarmSeconds(world, human, fire, seconds, from) : 0
+  const hearthWarmth = warmSeconds === seconds ? warmth : warmSeconds > 0 ? flameWarmthAt(world, human, fire, warmSeconds, from) : 0
+  const ambientExchange = exchange + warmth + Math.max(0, 12 - exchange - hearthWarmth) * warmSeconds / seconds
   const target = thermalTarget(ambientExchange + clothing)
   const previous = human.thermalLoad ?? 0
   const decay = Math.exp(-exchangeRate * seconds)

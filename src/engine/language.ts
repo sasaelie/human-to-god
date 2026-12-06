@@ -196,7 +196,7 @@ export function speakToPeer(world: World, speaker: Human, targetId: string, conc
       .sort((a, b) => b.strength - a.strength)[0]
     if (place) {
       // The testimony keeps its original location, age and uncertainty. Only arriving there can verify it.
-      remember(speaker, { ...place, strength: place.strength * 0.72 })
+      remember(speaker, { ...place, strength: place.strength * 0.72, source: 'reported' })
       answerDetail = concept === 'water' ? ' et indiqué un point d’eau de mémoire' : ' et indiqué un lieu de nourriture de mémoire'
     }
   }

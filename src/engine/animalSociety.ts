@@ -5,10 +5,15 @@ import { individualLabel } from './family'
 import { animalSpecies, isPredatorSpecies } from '../types/simulation'
 import { takeForage } from './forage'
 import { advanceAnimalBody, animalEnergy, animalThirst } from './animalPhysiology'
+import type { FireHeat } from './fireHeat'
 import { climateOf, type WeatherConditions } from './climate'
 import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 import { hasRoomForNewborn, settleCaveOccupant } from './caves'
 import { canSeeAcrossRelief } from './sight'
+import { cellAt } from './disasterTerrain'
+import { isImmersedGround } from './groundSurface'
+import { injuryDuring, type ContinuousInjury, type LifeInjuries } from './bodyHealth'
+import { breatheCaveAir } from './caveSmoke'
 import { fauna, habitatArea, inAnimalHabitat } from './fauna'
 import { recordIslandEvent } from './islandJournal'
 import { leaveRemains } from './remains'
@@ -86,7 +91,7 @@ export function crossesLand(world: World, from: Position, to: Position, island: 
 
 export function closestVisible(
   world: World, origin: Position, island: IslandId, candidates: readonly (Animal | Human)[],
-  radius: number, removed?: ReadonlySet<Animal | Human>, people?: readonly Human[],
+  radius: number, people?: readonly Human[],
 ): Animal | Human | undefined {
   let closest: Animal | Human | undefined
   let bestDistance = radius * radius
@@ -94,7 +99,7 @@ export function closestVisible(
   for (let i = 0; i < total; i++) {
     // Humans follow fauna in the historical search order, including at exactly equal distances.
     const candidate = i < size ? candidates[i] : people![i - size]
-    if (removed?.has(candidate) || (candidate.kind === 'human' && candidate.health <= 0)) continue
+    if ((candidate.health ?? 100) <= 0) continue
     const distance = (origin.x - candidate.x) ** 2 + (origin.y - candidate.y) ** 2
     if (distance > bestDistance || !crossesLand(world, origin, candidate, island) || !canSeeAcrossRelief(world, origin, candidate)) continue
     closest = candidate
@@ -103,16 +108,26 @@ export function closestVisible(
   return closest
 }
 
-export function advanceAnimalLife(world: World, seconds: number, weather: WeatherConditions = climateOf(world)): void {
+export interface AnimalLifeInjuries extends LifeInjuries {
+  from: Position
+}
+
+export function advanceAnimalLife(world: World, seconds: number, weather: WeatherConditions = climateOf(world),
+  fire?: FireHeat | null, deferred?: Map<Animal, AnimalLifeInjuries>): void {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   let living = 0
   for (const animal of world.animals) {
     const age = animal.age ?? maturityAge(animal.species)
     const lifespan = lifeHistory[animal.species].lifespan
     const toOldAge = Math.max(0, (lifespan - age) / PHYSIOLOGY.yearsPerSecond)
-    const { lived, cause } = advanceAnimalBody(world, animal, animalHunger(animal), Math.min(seconds, toOldAge), weather)
+    const doses: ContinuousInjury[] | undefined = deferred && toOldAge > 0 ? [] : undefined
+    const { lived, cause } = advanceAnimalBody(world, animal, animalHunger(animal), Math.min(seconds, toOldAge), weather, fire, doses)
     animal.age = ageAfter(age, lived)
-    if (cause || hasReachedAge(animal.age, lifespan)) {
+    if (deferred && doses) {
+      const smoke = world.caveSmoke || animal.smokeLoad ? breatheCaveAir(world, animal, lived) : 0
+      if (smoke > 0) doses.push(injuryDuring('aux fumées inhalées dans la grotte', smoke / lived, 0, lived))
+      if (fire || doses.length || toOldAge <= seconds) deferred.set(animal, { from: { x: animal.x, y: animal.y }, age, oldAt: toOldAge, doses })
+    } else if (cause || hasReachedAge(animal.age, lifespan)) {
       animal.health = 0
       leaveRemains(world, animal, cause ?? 'de vieillesse', world.elapsedSeconds + lived)
       continue
@@ -133,7 +148,7 @@ export function logAnimal(animal: Animal, observation: string): void {
 /** Only firsthand sightings produce a call. Hearing a call never relays it. */
 export function callConspecifics(
   world: World, caller: Animal, island: IslandId, sighting: Position, peers: readonly Animal[],
-  removed: ReadonlySet<Animal | Human>, emit?: WorldEventSink,
+  emit?: WorldEventSink,
 ): void {
   if (world.elapsedSeconds < (caller.nextSignalAt ?? 0) || caller.signal) return
   const range = lifeHistory[caller.species].signalRange
@@ -142,7 +157,7 @@ export function callConspecifics(
   let firstListener: Animal | undefined
   let listeners = 0
   for (const peer of peers) {
-    if (peer === caller || peer.species !== caller.species || peer.signal || removed.has(peer)) continue
+    if (peer === caller || peer.species !== caller.species || peer.signal) continue
     if (peer.kind === 'predator' && !predatorSeeksGame(peer)) continue
     if (Math.hypot(peer.x - caller.x, peer.y - caller.y) > range || !crossesLand(world, caller, peer, island)) continue
     peer.signal = { kind, fromId: caller.id, x: sighting.x, y: sighting.y, until: world.elapsedSeconds + 4 }
@@ -188,7 +203,9 @@ interface IslandPopulation {
   eligible: Record<Species, Animal[]>
 }
 
-function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | 'condition' | 'signal' | undefined {
+type BreedingBarrier = 'young' | 'recovering' | 'reserve' | 'condition' | 'signal' | 'activity' | 'flood' | 'fire'
+
+function personalBarrier(world: World, animal: Animal): BreedingBarrier | undefined {
   const maturity = maturityAge(animal.species)
   if (!hasReachedAge(animal.age ?? maturity, maturity)) return 'young'
   if (animal.reproductionCooldown) return 'recovering'
@@ -196,15 +213,19 @@ function personalBarrier(animal: Animal): 'young' | 'recovering' | 'reserve' | '
   if (animalHunger(animal) >= acuteHunger || (animal.health ?? 100) <= 35 || animalThirst(animal) >= 85 || animalEnergy(animal) <= 15 ||
       Math.abs(animal.thermalLoad ?? 0) >= 55 || (animal.smokeLoad ?? 0) > 0.14) return 'condition'
   if (animal.signal) return 'signal'
+  if (animal.bodyActivity) return 'activity'
+  const cell = cellAt(world, animal)
+  if (isImmersedGround(world, cell)) return 'flood'
+  if (world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0)) return 'fire'
 }
 
 /** On a calm roaming interval an adult can detect a receptive conspecific within the same local range as its calls. */
 export function courtshipHeading(world: World, animal: Animal, island: IslandId, peers: readonly Animal[]): number | undefined {
-  if (personalBarrier(animal)) return
+  if (personalBarrier(world, animal)) return
   let nearest: Animal | undefined
   let best = lifeHistory[animal.species].signalRange ** 2
   for (const peer of peers) {
-    if (peer === animal || peer.species !== animal.species || related(animal, peer) || personalBarrier(peer)) continue
+    if (peer === animal || peer.species !== animal.species || related(animal, peer) || personalBarrier(world, peer)) continue
     const square = (peer.x - animal.x) ** 2 + (peer.y - animal.y) ** 2
     if (square > best || !crossesLand(world, animal, peer, island)) continue
     if (square <= pairRange ** 2) return
@@ -237,12 +258,15 @@ export interface AnimalBreedingDetails {
   partner?: string
 }
 
-const barrierText = {
+const barrierText: Record<BreedingBarrier, string> = {
   young: 'est encore trop jeune.',
   recovering: 'doit attendre la fin de son délai de reproduction.',
   reserve: 'doit reconstituer ses réserves.',
   condition: 'est trop affaibli pour se reproduire dans son état actuel.',
   signal: 'répond à un signal d’alarme ou de chasse.',
+  activity: 'a déjà engagé une activité de repos, de boisson ou de protection.',
+  flood: 'se trouve sur une case submergée par l’eau.',
+  fire: 'se trouve dans une zone en flammes.',
 }
 
 /** Snapshot at the current positions. During the next census, movement or another pairing can change the outcome. */
@@ -276,7 +300,7 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
     other.kind !== animal.kind && (other.species !== 'fox' || animal.species === 'rabbit'))
   const radius = animal.kind === 'predator' ? WILDLIFE.wolfSight : WILDLIFE.preySight
   const obstacle = (candidate: Animal): string | undefined => {
-    const barrier = personalBarrier(candidate)
+    const barrier = personalBarrier(world, candidate)
     if (barrier) return barrierText[barrier]
     if ((candidate.species === 'beaver' || candidate.species === 'ibex') && !inAnimalHabitat(world, candidate.species, candidate.x, candidate.y)) return 'se trouve hors de son habitat de reproduction.'
     if (candidate.species === 'fox' && closestVisible(world, candidate, island, world.humans, WILDLIFE.preySight)) return 'évite un humain à proximité.'
@@ -289,7 +313,7 @@ export function inspectAnimalBreeding(world: World, animal: Animal): AnimalBreed
   if (ownBarrier) state.reasons.push(`Cet animal ${ownBarrier}`)
 
   if (!peers.length) state.reasons.push('Aucun congénère de la même espèce sur cette île.')
-  else {
+  else if (!ownBarrier) {
     const compatible = peers.filter(peer => !related(animal, peer))
     const close = compatible.filter(peer => withinPairRange(animal, peer) && crossesLand(world, animal, peer, island))
     if (!compatible.length) state.reasons.push('Les seuls congénères présents sont ses parents, ses petits ou sa fratrie.')
@@ -358,7 +382,7 @@ export function breedAnimals(world: World, disturbed: ReadonlySet<Animal>, at = 
     const species = animal.species
     population.count[species]++
     if (population.count[species] < lifeHistory[species].maxPopulation && !disturbed.has(animal) &&
-        !personalBarrier(animal) && (!(species === 'beaver' || species === 'ibex') || inAnimalHabitat(world, species, animal.x, animal.y))) {
+        !personalBarrier(world, animal) && (!(species === 'beaver' || species === 'ibex') || inAnimalHabitat(world, species, animal.x, animal.y))) {
       population.eligible[species].push(animal)
     }
   }

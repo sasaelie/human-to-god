@@ -1,5 +1,11 @@
 import type { SimulationEngine } from '../engine/SimulationEngine'
+import { TICK_SECONDS } from '../engine/constants'
 import { WorldTimeline } from '../engine/worldTimeline'
+
+const turnBudgetMs = 7
+const maxBatchTicks = 4
+const maxTurnTicks = 64
+const maxBatchesPerTurn = 32
 
 export interface CatchUpProgress {
   totalSeconds: number
@@ -28,7 +34,7 @@ export class WorldPlayback {
   private lastAnimationFrameAt = 0
   private absence?: { timeline: WorldTimeline; duration: number; population: number }
   private lastReportAt = 0
-  private sliceSeconds = 0.05
+  private tickCostMs?: number
   private lastClockSample?: { epoch: number; monotonic: number }
 
   constructor(
@@ -166,24 +172,25 @@ export class WorldPlayback {
   }
 
   private process(now: number) {
-    const deadline = performance.now() + 7
+    const deadline = performance.now() + turnBudgetMs
     let ticks = 0
     const timeline = this.absence?.timeline ?? this.timeline
     let remaining = timeline.remaining(now)
-    // The frame budget keeps buttons responsive. The slice count also bounds work
-    // on platforms that deliberately coarsen performance.now().
-    for (let batch = 0; remaining > 0 && ticks < 64 && batch < 32; batch++) {
+    // A single fixed tick is indivisible. Limit each synchronous batch even
+    // when old timings or the current timer resolution underestimate its cost.
+    for (let batch = 0; remaining > 0 && ticks < maxTurnTicks && batch < maxBatchesPerTurn; batch++) {
       const started = performance.now()
-      const step = timeline.advanceToward(now, this.sliceSeconds)
+      const availableMs = deadline - started
+      if (batch > 0 && availableMs < (this.tickCostMs ?? 0)) break
+      const batchTicks = this.tickCostMs === undefined ? 1 :
+        Math.min(maxBatchTicks, maxTurnTicks - ticks, Math.max(1, Math.floor(availableMs / this.tickCostMs)))
+      const step = timeline.advanceToward(now, batchTicks * TICK_SECONDS)
       ticks += step.ticks
       remaining = step.remainingWallMs
-      if (!remaining) break
-      const finished = performance.now()
-      this.sliceSeconds = Math.max(
-        0.05,
-        Math.min(2, (this.sliceSeconds * 2) / Math.max(0.5, finished - started)),
-      )
-      if (finished >= deadline) break
+      if (step.ticks > 0) {
+        const costPerTick = (performance.now() - started) / step.ticks
+        this.tickCostMs = Math.max(0.05, costPerTick, (this.tickCostMs ?? 0) * 0.75)
+      }
     }
     if (this.absence) {
       if (remaining > 0) {

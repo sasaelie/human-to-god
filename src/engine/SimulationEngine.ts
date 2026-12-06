@@ -1,13 +1,13 @@
 import { apparitionPerception } from './apparitionExperience'
-import { breedAnimals, breedingDue } from './animalSociety'
+import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSociety'
 import { observeWolfBites, resolveJointDisplays } from './collective'
-import type { Animal, DNA, KnowledgeKind, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
+import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import type { AgentBrain } from './brain/AgentBrain'
 import { refreshHuts } from './illumination/huts'
 import { updateCanoes } from './illumination/canoes'
 import { recordIntention, type Intention } from './illumination/mind'
-import { describeThought } from './brain/describeThought'
+import { describeActionOutcome, describeThought, withActionFeedback } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
@@ -22,7 +22,11 @@ import { observeHearthEncounters } from './brain/sensoryLearning'
 import { updateHearths } from './hearth'
 import { updateCooking } from './cooking'
 import { refreshCaveResidents } from './caves'
-import { beginFireStep, finishFireStep } from './fireSystem'
+import { beginFireStep } from './fireSystem'
+import { noFlameIntervals } from './fireHeat'
+import { collectFlameContacts } from './flameContact'
+import { travelClock, type BodyPath } from './bodyMotion'
+import { LifeStep } from './lifeStep'
 import { updateForest } from './forest'
 import { recordIslandEvent } from './islandJournal'
 import { considerPrayer } from './language'
@@ -31,11 +35,11 @@ import { updateRemains } from './remains'
 import { initializeMaterials, updateMaterialGrowth } from './materials'
 import { applyGodPower, type GodCommand, type GodResult } from './godPowers'
 import { practicalKinds, readTeachingKnowledge } from './teaching'
-import { deprivationBefore, moveActingHumans, resolveHumanBirths, updatePhysiology, type CompletedMovement } from './systems/physiologySystem'
+import { archivePredationDeaths, moveActingHumans, resolveHumanBirths, settleRecovery, updatePhysiology, type HumanLifeInjuries } from './systems/physiologySystem'
 import { PerceptionIndex } from './systems/perceptionIndex'
 import { updateResources } from './systems/resourceSystem'
 import { islandResources } from './islandResources'
-import { updateWildlife } from './systems/wildlifeSystem'
+import { resolveWildlifeContacts, updateWildlife, type PendingPredation } from './systems/wildlifeSystem'
 import { advanceForage } from './forage'
 import { calendarSeconds, nextWorldTick, worldAgeYears } from './time'
 
@@ -89,7 +93,9 @@ export class SimulationEngine {
     this.world.randomState = this.random.state
     if (result.ok && command.power !== 'inspect') {
       refreshCaveResidents(this.world)
-      recordIslandEvent(this.world, 'divine', result.message, result.humanId ?? result.event?.humanId)
+      const individualId = result.animalId ?? result.plantId
+      const subject = result.humanId ?? result.event?.humanId ?? (individualId ? { individualId } : undefined)
+      recordIslandEvent(this.world, 'divine', result.message, subject)
     }
     if (result.event) this.publish(result.event)
     return result
@@ -150,20 +156,26 @@ export class SimulationEngine {
       updateForest(this.world, TICK_SECONDS, emit)
       updateMaterialGrowth(this.world, TICK_SECONDS)
       const tips = updateHearths(this.world, TICK_SECONDS)
-      updateCaveSmoke(this.world, TICK_SECONDS, climate)
-      updateCooking(this.world, TICK_SECONDS)
-      updateChemistry(this.world, TICK_SECONDS, climate)
       const fire = beginFireStep(this.world, TICK_SECONDS, this.random.next, tips)
+      const heat = fire?.cells ?? noFlameIntervals
+      updateCaveSmoke(this.world, TICK_SECONDS, climate, fire ?? null, true)
+      updateCooking(this.world, TICK_SECONDS, heat)
+      updateChemistry(this.world, TICK_SECONDS, climate, heat)
       let disturbedAnimals: Set<Animal> | undefined
-      const bites = updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate, disturbed => {
+      const predation: PendingPredation[] = []
+      const animalLife = new Map<Animal, AnimalLifeInjuries>()
+      updateWildlife(this.world, TICK_SECONDS, this.random.next, emit, climate, disturbed => {
         disturbedAnimals = disturbed
-      })
+      }, predation, fire ?? null, animalLife)
+      const bites = predation.length ? resolveWildlifeContacts(this.world, TICK_SECONDS, predation, this.random.next, { phase: 'start' }) : []
+      if (bites.length) {
+        learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
+        observeWolfBites(this.world, bites, this.brain, emit)
+      }
       const endOfTick = nextWorldTick(this.world.elapsedSeconds)
       advanceForage(this.world, endOfTick)
       refreshCaveResidents(this.world)
       observeHearthEncounters(this.world)
-      learnFromBites(this.world, bites, this.brain, emit, climate.temperature)
-      if (bites.length) observeWolfBites(this.world, bites, this.brain, emit)
       let displayRequested = false
       let perceptionIndex: PerceptionIndex | undefined
       for (const human of this.world.humans) {
@@ -184,18 +196,49 @@ export class SimulationEngine {
         human.thought = { at: this.world.elapsedSeconds, text: explanation }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
+        human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
         recordIntention(human, view, decision, intention, explanation)
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)
-      updateCanoes(this.world, TICK_SECONDS)
-      let movement: CompletedMovement | undefined
-      if (fire) {
-        const walkingSeconds = moveActingHumans(this.world, TICK_SECONDS)
-        movement = { walkingSeconds, burned: finishFireStep(this.world, fire,
-          (human, seconds, from) => deprivationBefore(this.world, human, seconds, from, climate, walkingSeconds.get(human)), walkingSeconds) }
+      const humanStarts = fire || predation.length
+        ? new Map(this.world.humans.map(human => [human, { x: human.x, y: human.y }])) : undefined
+      let canoeStarts: Map<string, Position> | undefined
+      if (!humanStarts) for (const canoe of this.world.canoes ?? []) {
+        if (canoe.pilotId) (canoeStarts ??= new Map()).set(canoe.pilotId, { x: canoe.x, y: canoe.y })
       }
-      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites, movement)
+      updateCanoes(this.world, TICK_SECONDS)
+      const lifeStep = new LifeStep(this.world, TICK_SECONDS)
+      const walkingSeconds = humanStarts && moveActingHumans(this.world, TICK_SECONDS)
+      const flames = fire && collectFlameContacts(this.world, fire, walkingSeconds)
+      const paths = humanStarts && new Map<Human, BodyPath>()
+      const exposed = flames && new Set<Human>()
+      if (paths && humanStarts) for (const [human, from] of humanStarts) {
+        paths.set(human, { from, to: { x: human.x, y: human.y }, clock: travelClock(TICK_SECONDS, human, walkingSeconds) })
+        if (flames?.has(human)) exposed?.add(human)
+      }
+      const humanLife = new Map<Human, HumanLifeInjuries>()
+      updatePhysiology(this.world, TICK_SECONDS, this.random.next, climate, bites, walkingSeconds && { walkingSeconds, exposed },
+        fire ?? null, humanLife, canoeStarts)
+      for (const [human, life] of humanLife) {
+        const path = life.path ?? paths?.get(human)
+        if (path) lifeStep.add(human, life, path, flames?.get(human))
+      }
+      for (const [animal, life] of animalLife) {
+        const contact = flames?.get(animal)
+        if (contact) lifeStep.add(animal, life, contact.path, contact)
+        else lifeStep.add(animal, life, { from: life.from, to: { x: animal.x, y: animal.y }, clock: travelClock(TICK_SECONDS) })
+      }
+      const later = predation.length ? resolveWildlifeContacts(this.world, TICK_SECONDS, predation, this.random.next, {
+        humanPaths: paths, phase: 'movement', settle: (body, after) => lifeStep.settle(body, after),
+      }) : []
+      if (later.length) {
+        learnFromBites(this.world, later, this.brain, emit, climate.temperature)
+        observeWolfBites(this.world, later, this.brain, emit)
+        archivePredationDeaths(this.world, later, humanLife)
+      }
+      settleRecovery(humanLife, later)
+      lifeStep.finish()
       updateDisasters(this.world, TICK_SECONDS, emit)
       if (disturbedAnimals && healthAtStart) {
         for (const [animal, before] of healthAtStart) {
@@ -204,8 +247,8 @@ export class SimulationEngine {
       }
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds = endOfTick
+      refreshHuts(this.world, TICK_SECONDS, heat)
       resolveHumanBirths(this.world, this.random.next)
-      refreshHuts(this.world, TICK_SECONDS)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)
       updateApparitions(this.world)
       recordClimateChange(this.world, before)

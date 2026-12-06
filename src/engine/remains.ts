@@ -6,6 +6,8 @@ import { availableCarryMass, dropMaterialsAtDeath, hideMassKg, materialMass, mat
 import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
 import { canEnterCave } from './caves'
+import { cellAt } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
 import { canEnterHut } from './hutStructure'
 import { reserveSerial } from './entityIds'
 import { archiveDeath, individualLabel } from './family'
@@ -46,7 +48,7 @@ function* visibleHideBodies(world: World, human: Human, radius: number, targetId
     const body = bodies[i]
     if (!hasAvailableHide(body) || (targetId !== undefined && body.sourceId !== targetId)) continue
     const squared = (body.x - human.x) ** 2 + (body.y - human.y) ** 2
-    if (squared <= limit && canSeeAcrossRelief(world, human, body)) yield body
+    if (squared <= limit && isExposedGround(world, cellAt(world, body)) && canSeeAcrossRelief(world, human, body)) yield body
   }
 }
 
@@ -94,7 +96,7 @@ export function visibleHides(world: World, human: Human, sight: number, vicinity
   }
   for (const object of vicinity.looseHides) {
     const spot = object.location
-    if (spot.kind !== 'ground' || (targetId && object.id !== targetId) ||
+    if (spot.kind !== 'ground' || (targetId && object.id !== targetId) || !isExposedGround(world, cellAt(world, spot)) ||
         !canSeeAcrossRelief(world, human, spot)) continue
     add(object.id, 'ground', spot, materialReach, materialMass(object))
   }

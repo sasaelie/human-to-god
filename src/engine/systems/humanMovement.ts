@@ -5,6 +5,7 @@ import { canEnterCave, settleCaveOccupant } from '../caves'
 import { PHYSIOLOGY } from '../constants'
 import { effectiveSpeed } from '../humanLife'
 import { traversableFraction } from '../terrainMovement'
+import { recordWalk } from '../actionOutcome'
 
 /** Distance expressed in seconds at the walker's ordinary speed, and its inverse. */
 export function normalSpeedTime(seconds: number, slowRemaining: number): number {
@@ -28,18 +29,28 @@ export function moveHuman(world: World, human: Human, direction: Position, dt: n
   const speed = PHYSIOLOGY.walkSpeed * effectiveSpeed(human)
   const stride = speed * normalSpeedTime(dt, human.slowRemaining)
   const remaining = human.moveWaypoint ? Math.hypot(human.moveWaypoint.x - human.x, human.moveWaypoint.y - human.y) : Infinity
-  if (remaining < 1e-8 || stride <= 0) return 0
+  if (remaining < 1e-8 || stride <= 0) {
+    recordWalk(human, remaining < 1e-8 ? 'arrived' : 'blocked')
+    return 0
+  }
   const distance = Math.min(stride, remaining)
   const dx = (direction.x / magnitude) * distance
   const dy = (direction.y / magnitude) * distance
   const destination = { x: human.x + dx, y: human.y + dy }
   const fraction = traversableFraction(world, human, destination)
-  if (fraction === 0) return 0
+  if (fraction === 0) {
+    recordWalk(human, 'blocked')
+    return 0
+  }
   const next = { x: human.x + dx * fraction, y: human.y + dy * fraction }
-  if (!canEnterCave(world, human, next) || !canEnterHut(world, human, next)) return 0
+  if (!canEnterCave(world, human, next) || !canEnterHut(world, human, next)) {
+    recordWalk(human, 'blocked')
+    return 0
+  }
   human.x = next.x
   human.y = next.y
   settleCaveOccupant(world, human)
+  recordWalk(human, fraction < 1 ? 'blocked' : distance === remaining ? 'arrived' : 'walking', distance * fraction)
   if (fraction === 1 && distance === stride) return dt
   // The slowed part comes first. Distance / average speed is wrong if the body stops before recovery.
   return Math.min(dt, walkTime(distance * fraction / speed, human.slowRemaining))

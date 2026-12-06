@@ -3,7 +3,8 @@ import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
 import { explorationRoute, routeTo } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
-import { PHYSIOLOGY, WILDLIFE } from '../constants'
+import { DECISION_SECONDS, PHYSIOLOGY, WILDLIFE } from '../constants'
+import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { sensoryOptions } from './sensoryLearning'
@@ -49,9 +50,10 @@ function steer(view: AgentPerception, desired: Position, reason: MoveReason, tar
   let alignment = -Infinity
   // Coinciding positions still give a bitten individual a way out.
   const heading = desired.x === 0 && desired.y === 0 ? wanderHeading(view) : desired
+  const blocked = recentBlockedDirection(view)
   for (const direction of view.walkableDirections) {
     const length = Math.hypot(direction.x, direction.y)
-    if (!length) continue
+    if (!length || headsIntoBlock(blocked, direction.x, direction.y)) continue
     const dot = (direction.x * heading.x + direction.y * heading.y) / length
     if (dot > alignment) {
       alignment = dot
@@ -404,7 +406,14 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     })
   }
   if (canExperimentForLater && view.materialOptions?.length) {
-    const trials = distinctTrials(view.illuminated ? view.materialOptions.filter(option => option.revealedChange !== false) : view.materialOptions)
+    const previous = view.lastAction
+    const failed = previous?.kind === 'manipulate' && previous.effect?.success === false &&
+      view.time - previous.at <= DECISION_SECONDS + 1e-8 ? previous.action : undefined
+    const trials = distinctTrials(view.materialOptions.filter(option => {
+      if (view.illuminated && option.revealedChange === false) return false
+      return !failed || option.gesture !== failed.gesture || option.targetId !== failed.targetId ||
+        ('otherId' in option ? option.otherId : undefined) !== ('otherId' in failed ? failed.otherId : undefined)
+    }))
     for (const action of trials) {
       const known = view.materialKnowledge?.find(practice => samePractice(practice, action))
       const confidence = known?.confidence ?? 0

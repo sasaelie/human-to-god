@@ -1,5 +1,5 @@
 import type { IslandId, Position, Tile, World } from '../types/simulation'
-import { isFlooded } from './disasterTerrain'
+import { isImmersedGround } from './groundSurface'
 
 export const CAVE_CAPACITY = 20
 const radius = 2.2
@@ -68,7 +68,7 @@ export function caveAt(world: World, x: number, y: number): Cave | undefined {
   const cell = Math.floor(y) * world.width + Math.floor(x)
   const cave = geology(world).cells.get(cell)
   if (cave && (x - cave.x) ** 2 + (y - cave.y) ** 2 <= radius ** 2 &&
-      world.tiles[cell].freshwater !== 'river' && world.tiles[cell].freshwater !== 'lake' && !isFlooded(world, cell)) return cave
+      !isImmersedGround(world, cell)) return cave
 }
 
 export function validCaveResidents(value: unknown): boolean {

@@ -57,7 +57,7 @@ export function IslandJournalSheet({ entries, humans, archive, calendar, onInspe
     const newborn = journalNewborn(entry)
     if (filter !== 'all' && filter !== entry.category && !(filter === 'birth' && newborn) && !(filter === 'prayer' && entry.prayer)) return []
     // Repeated divine actions can share both the same text and the same paused instant.
-    const signature = `${entry.at}/${entry.category}/${entry.humanId ?? ''}/${entry.message}`
+    const signature = `${entry.at}/${entry.category}/${entry.humanId ?? entry.individualId ?? ''}/${entry.message}`
     const count = duplicates.get(signature) ?? 0
     duplicates.set(signature, count + 1)
     return [{ entry, newborn, key: signature + '/' + count }]
@@ -81,6 +81,7 @@ export function IslandJournalSheet({ entries, humans, archive, calendar, onInspe
           <ol className="island-journal-list">
             {rows.map(({ entry, newborn, key }) => {
               const { icon: Icon, name } = categories[entry.category]
+              const individualId = entry.individualId
               const human = entry.humanId ? living.get(entry.humanId) : undefined
               const deceased = !human && entry.humanId ? archivedIndividual({ familyArchive: archive }, entry.humanId) : undefined
               return (
@@ -93,6 +94,8 @@ export function IslandJournalSheet({ entries, humans, archive, calendar, onInspe
                     <p>{entry.message}</p>
                     {newborn ? <button type="button" className="island-journal-person" onClick={() => onInspect(newborn)}>
                       <ScanEye size={14} aria-hidden="true" />{entry.category === 'nature' ? 'Voir la fiche du petit' : 'Voir la fiche de l’enfant'}
+                    </button> : individualId ? <button type="button" className="island-journal-person" onClick={() => onInspect(individualId)}>
+                      <ScanEye size={14} aria-hidden="true" />Voir la fiche de l’individu
                     </button> : deceased ? <button type="button" className="island-journal-person" onClick={() => onInspect(deceased.id)}>
                       <ScanEye size={14} aria-hidden="true" />Voir le journal de {deceased.label}
                     </button> : human && <button type="button" className="island-journal-person"

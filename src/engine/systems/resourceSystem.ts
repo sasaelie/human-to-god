@@ -6,7 +6,7 @@ import { cellAt } from '../disasterTerrain'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
 import { isBurned } from '../burnScars'
-import { isDryIslandTile, isExposedGround } from '../hydrology'
+import { isExposedGround } from '../hydrology'
 import { recordIslandEvent } from '../islandJournal'
 import { remainingSeconds } from '../time'
 import { traversableFraction } from '../terrainMovement'
@@ -54,7 +54,7 @@ function soil(world: World, cell: number): boolean {
 /** Cutting stems and picking fruit draw on distinct plant tissues. */
 export function availableShrubFiber(world: World, bush: Resource): number {
   const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
-  return plantGrowth(bush, world.elapsedSeconds) >= 1 && isDryIslandTile(world.tiles[cell]) && !isBurned(world, cell)
+  return plantGrowth(bush, world.elapsedSeconds) >= 1 && isExposedGround(world, cell) && !isBurned(world, cell)
     ? bush.fiberReserveKg ?? SHRUB_FIBER_CAPACITY_KG : 0
 }
 
@@ -93,7 +93,7 @@ function seedSite(world: World, island: IslandId, parent: Resource, neighbours: 
     const x = Math.floor(parent.x) + dx, y = Math.floor(parent.y) + dy
     if (x < 0 || y < 0 || x >= world.width || y >= world.height || !soil(world, y * world.width + x)) continue
     const point = { x: x + 0.5, y: y + 0.5 }
-    if (!dryPath(world, island, parent, point)) continue
+    if (!isExposedGround(world, cellAt(world, point)) || !dryPath(world, island, parent, point)) continue
     let nearby = 0
     let crowded = false
     for (const bush of neighbours) {
@@ -105,8 +105,9 @@ function seedSite(world: World, island: IslandId, parent: Resource, neighbours: 
   }
 }
 
-function canFlower(plant: Resource, at: number): boolean {
-  return plantStage(plant, at) === 'ripe' && at + 1e-8 >= (plant.stressSignal?.at ?? -Infinity) + SHRUB_STRESS_SECONDS &&
+function canFlower(world: World, plant: Resource, at: number): boolean {
+  const cell = cellAt(world, plant)
+  return isExposedGround(world, cell) && !isBurned(world, cell) && plantStage(plant, at) === 'ripe' && at + 1e-8 >= (plant.stressSignal?.at ?? -Infinity) + SHRUB_STRESS_SECONDS &&
     at >= (plant.pollination?.at ?? -Infinity) + pollenRest
 }
 
@@ -129,8 +130,8 @@ function pollinate(world: World, at: number): void {
     // Even in an island flooded with divine plantings, inspect a rotating, bounded number of potential mothers.
     for (let i = 0; i < Math.min(count, 42) && crossed.size < 2; i++) {
       const mother = plants[(phase + i) % count]
-      if (crossed.has(mother.kind) || !canFlower(mother, at)) continue
-      const donor = plants.find(other => other !== mother && other.kind === mother.kind && canFlower(other, at) &&
+      if (crossed.has(mother.kind) || !canFlower(world, mother, at)) continue
+      const donor = plants.find(other => other !== mother && other.kind === mother.kind && canFlower(world, other, at) &&
         Math.hypot(mother.x - other.x, mother.y - other.y) <= pollenRange && dryPath(world, island, other, mother))
       if (!donor) continue
       mother.pollination = { partnerId: donor.id, at }
@@ -164,7 +165,7 @@ function grow(world: World, dt: number, at: number): void {
         plantGrowth(bush, at) >= 1 && soil(world, Math.floor(bush.y) * world.width + Math.floor(bush.x))) {
       climate ??= climateOf(world, at)
       const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
-      if (supportsFiberGrowth(world, cell, climate)) {
+      if (isExposedGround(world, cell) && supportsFiberGrowth(world, cell, climate)) {
         const gain = dt * SHRUB_FIBER_CAPACITY_KG / SEASON_SECONDS
         bush.fiberReserveKg = Math.min(SHRUB_FIBER_CAPACITY_KG, bush.fiberReserveKg + gain)
       }
@@ -173,7 +174,7 @@ function grow(world: World, dt: number, at: number): void {
     if (bush.germinatesAt === undefined || at + 1e-8 < bush.germinatesAt ||
         at - dt + 1e-8 >= bush.germinatesAt) continue
     const cell = Math.floor(bush.y) * world.width + Math.floor(bush.x)
-    if (!soil(world, cell)) {
+    if (!soil(world, cell) || !isExposedGround(world, cell)) {
       archiveDeath(world, bush)
       world.resources.splice(i, 1)
       recordIslandEvent(world, 'nature', `La graine de ${individualLabel(bush)} n’a pas germé.`)

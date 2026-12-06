@@ -26,10 +26,32 @@ export function familyRecord(entity: Individual): FamilyRecord {
   }
 }
 
+const immutableRecords = new WeakSet<object>()
+
+/** Archived facts stay fixed. Storage can reuse them when capturing later saves. */
+export function freezeFamilyRecord(record: FamilyRecord): void {
+  if (record.parentIds) Object.freeze(record.parentIds)
+  if (record.death) {
+    Object.freeze(record.death.logs)
+    if (record.death.decisions) Object.freeze(record.death.decisions)
+    Object.freeze(record.death)
+  }
+  Object.freeze(record)
+  immutableRecords.add(record)
+}
+
+export function isFrozenFamilyRecord(record: object): boolean {
+  return immutableRecords.has(record)
+}
+
 export function archiveDeath(world: World, entity: Individual, death?: FamilyRecord['death']): void {
   const archive = world.familyArchive ??= []
-  const record = familyRecord(entity)
-  if (death) record.death = death
+  const record = {
+    ...familyRecord(entity),
+    ...(death && { death: { ...death, logs: [...death.logs],
+      ...(death.decisions && { decisions: [...death.decisions] }) } }),
+  }
+  freezeFamilyRecord(record)
   archive.push(record)
 }
 

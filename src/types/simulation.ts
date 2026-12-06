@@ -1,4 +1,5 @@
 import type { IlluminationMind } from '../engine/illumination/mind'
+import type { ActionOutcome } from '../engine/actionOutcome'
 import type { AnimalTrack } from './tracks'
 import type { SensoryMemory } from './sensoryMemory'
 import type { ApparitionMemory } from './apparitionMemory'
@@ -95,6 +96,8 @@ export interface HumanLanguage {
 
 export interface SpatialMemory extends Position {
   kind: 'food' | 'danger' | 'water' | 'ingestionRisk' | 'coldRelief' | 'coldStress' | 'heatRelief' | 'heatStress'
+  /** People's reports are distinguishable from the observer's own experience and older memories. */
+  source?: 'reported'
   /** Identifies what was consumed here when the memory records an adverse ingestion. */
   consumedKind?: BerryKind | WaterKind
   timestamp: number
@@ -146,8 +149,9 @@ export interface Human extends Entity {
   implementMemory?: ImplementPractice[]
   shelterTrial?: ShelterTrial
   shelterLesson?: ShelterLesson
-  /** Most recent intention, recorded from the decision before its physical outcome. */
+  /** Latest intention and any direct feedback already available from its execution. */
   thought?: { at: number; text: string }
+  lastAction?: ActionOutcome
   cooperation?: Cooperation
   language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
@@ -308,19 +312,26 @@ export interface IslandJournalEntry {
   at: number
   category: 'nature' | 'human' | 'divine'
   message: string
+  individualId?: string
   humanId?: string
   newbornId?: string
   prayer?: boolean
 }
 
 export interface FamilyRecord {
-  id: string
-  label: string
-  species: 'human' | Animal['species'] | BerryKind | TreeSpecies
-  parentIds: [string, string] | null
-  generation: number
+  readonly id: string
+  readonly label: string
+  readonly species: 'human' | Animal['species'] | BerryKind | TreeSpecies
+  readonly parentIds: readonly [string, string] | null
+  readonly generation: number
   /** Recorded deaths retain their cause and final journal. Some older animals have no recorded age. */
-  death?: { cause: string; at: number; age?: number; logs: string[]; decisions?: string[] }
+  readonly death?: {
+    readonly cause: string
+    readonly at: number
+    readonly age?: number
+    readonly logs: readonly string[]
+    readonly decisions?: readonly string[]
+  }
 }
 
 export const treeSpeciesKinds = ['oak', 'alder', 'pine'] as const

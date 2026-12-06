@@ -29,6 +29,7 @@ import { validSensoryMemory } from '../types/sensoryMemory'
 import { validCaveResidents } from '../engine/caves'
 import { validShelterMemory } from '../types/shelterMemory'
 import { PHYSIOLOGY } from '../engine/constants'
+import { isFrozenFamilyRecord } from '../engine/family'
 import { guideResponses } from '../types/apparitionMemory'
 
 type Fields = Record<string, unknown>
@@ -44,6 +45,7 @@ const sizeNames = new Set<string>(treeSizes)
 const familySpecies = new Set([...remainsSpecies, ...treeSpecies, 'berry_safe', 'berry_toxic'])
 const materialNames = new Set<string>(materialKinds)
 const gestures = new Set<string>(materialGestures)
+const consumedSources = new Set(['berry_safe', 'berry_toxic', 'prey', 'fresh_water', 'salt_water', 'rawMeat', 'cookedMeat'])
 const bonesBySpecies = new Map<string, number>(Object.entries(boneYields))
 
 function record(value: unknown): value is Fields {
@@ -93,6 +95,34 @@ function validMaterialKnowledge(entries: unknown): boolean {
     seen.add(key)
     return true
   }, practiceLimit)
+}
+
+function validActionOutcome(value: unknown, now: number, inside: (point: Fields) => boolean): boolean {
+  if (!record(value) || !between(value.at, 0, now)) return false
+  if (value.kind === 'move') {
+    const direction = value.direction
+    return (value.state === 'refused' || value.state === 'walking' || value.state === 'blocked' || value.state === 'arrived') &&
+      nonNegative(value.distance) && record(value.position) && inside(value.position) && record(direction) &&
+      finite(direction.x) && finite(direction.y) && Math.abs(Math.hypot(direction.x, direction.y) - 1) < 1e-8
+  }
+  if (value.kind === 'manipulate') {
+    const action = value.action
+    if (!record(action) || !text(action.gesture) || !gestures.has(action.gesture) || !text(action.targetId)) return false
+    const paired = action.gesture === 'rub' || action.gesture === 'join'
+    if (paired ? !text(action.otherId) || action.otherId === action.targetId : action.otherId !== undefined) return false
+    if (action.material !== undefined && (action.gesture !== 'detach' || !text(action.material) || !materialNames.has(action.material))) return false
+    return optional(value.effect, effect => record(effect) && effect.gesture === action.gesture &&
+      text(effect.material) && materialNames.has(effect.material) &&
+      (paired ? text(effect.otherMaterial) && materialNames.has(effect.otherMaterial) : effect.otherMaterial === undefined) &&
+      gauge(effect.energySpent) && nonNegative(effect.massMoved) && between(effect.abrasionGain, 0, 1) &&
+      typeof effect.joined === 'boolean' && typeof effect.success === 'boolean')
+  }
+  if (value.kind !== 'contact' || (value.action !== 'interact' && value.action !== 'eatStored' && value.action !== 'eatMeat') ||
+      (value.action === 'eatStored' ? value.targetId !== undefined : !text(value.targetId))) return false
+  if (value.state === 'refused') return value.consumption === undefined
+  return value.state === 'performed' && optional(value.consumption, effect => record(effect) && text(effect.source) &&
+    consumedSources.has(effect.source) && ['deltaHunger', 'deltaThirst', 'deltaEnergy', 'deltaHealth']
+      .every(key => between(effect[key], -100, 100)))
 }
 
 function validCooperation(value: unknown, owner: unknown, inside: (point: Fields) => boolean, now: number): boolean {
@@ -163,6 +193,7 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
     optional(s.preparation, p => record(p) && inside(p) && between(p.steps, 0, 3) && Number.isInteger(p.steps) &&
       between(p.quality, 0, 1) && at(p.startedAt)) && optional(s.hunt, h => record(h) && text(h.id) && nonNegative(h.distance) && at(h.progressAt) && optional(h.retryAt, nonNegative)) &&
     optional(s.searching, v => v === true) && optional(s.destination, p => record(p) && inside(p) && optional(p.id, text)) &&
+    optional(s.evidence, source => source === 'seen' || source === 'remembered' || source === 'reported') &&
     optional(s.rejected, checkedSites))
 }
 
@@ -196,6 +227,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       !between(person.age, person.illuminatedAtAge, PHYSIOLOGY.maxAge + ILLUMINATION_YEARS)) return false
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
+  if (!optional(person.lastAction, outcome => validActionOutcome(outcome, elapsedSeconds, inside))) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   const thermalIndex = (value: unknown) => between(value, -100, 100)
@@ -232,7 +264,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
        (memory.kind === 'ingestionRisk' && (memory.consumedKind === 'berry_safe' || memory.consumedKind === 'berry_toxic' ||
          memory.consumedKind === 'fresh_water' || memory.consumedKind === 'salt_water')) ||
        memory.kind === 'coldRelief' || memory.kind === 'coldStress' || memory.kind === 'heatRelief' || memory.kind === 'heatStress') &&
-      nonNegative(memory.timestamp) && optional(memory.observedAir, air => between(air, -100, 100)) &&
+      nonNegative(memory.timestamp) && optional(memory.source, source => source === 'reported') &&
+      optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
   if (!list(person.logs, text, 10)) return false
 
@@ -279,26 +312,103 @@ function resource(entry: Fields): boolean {
     optional(entry.stressSignal, signal => record(signal) && text(signal.fromId) && signal.fromId !== entry.id && nonNegative(signal.at))
 }
 
-function validHumanSerial(id: string, nextHumanId: number): boolean {
+function humanSerial(id: string): number {
   const serial = /^human-(\d+)$/.exec(id)
-  return !serial || Number(serial[1]) < nextHumanId
+  return serial ? Number(serial[1]) : 0
 }
 
-function validFamilyArchive(entries: unknown, archived: Map<string, string>, nextHumanId: number, at: number): boolean {
-  return list(entries, entry => {
-    if (!record(entry) || !text(entry.id) || archived.has(entry.id) || !validHumanSerial(entry.id, nextHumanId) ||
-        !text(entry.label) || !text(entry.species) || !familySpecies.has(entry.species) ||
-        !positiveInteger(entry.generation) || !validParents(entry.parentIds, entry.id) ||
-        !optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
-          between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
-          list(death.logs, text, 10) && optional(death.decisions, entries => entry.species === 'human' && list(entries, text, 6)))) return false
-    archived.set(entry.id, entry.species)
-    return true
-  })
+function validHumanSerial(id: string, nextHumanId: number): boolean {
+  return humanSerial(id) < nextHumanId
+}
+
+type ArchivedIndividual = Fields & { id: string; species: string; generation: number; parentIds: readonly [string, string] | null }
+function validArchiveEntry(entry: unknown, at: number): entry is ArchivedIndividual {
+  return record(entry) && text(entry.id) && text(entry.label) && text(entry.species) && familySpecies.has(entry.species) &&
+    positiveInteger(entry.generation) && validParents(entry.parentIds, entry.id) &&
+    optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
+      between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
+      list(death.logs, text, 10) && optional(death.decisions, entries => entry.species === 'human' && list(entries, text, 6)))
+}
+
+function parentMatches(parent: Fields, species: unknown, generation: unknown): boolean {
+  return (parent.species ?? parent.kind) === species &&
+    (!finite(parent.generation) || !finite(generation) || parent.generation < generation)
+}
+
+interface ExpectedParent { species: string | null; youngerGeneration: number }
+
+/** Index only the immutable prefix. New living identities still have to match old references. */
+export class FamilyArchiveValidation {
+  private entries: readonly unknown[] = []
+  private reusable = true
+  private highestSerial = 0
+  private latestDeath = 0
+  private archived = new Map<string, Fields>()
+  private missing = new Map<string, ExpectedParent>()
+
+  index(input: unknown, nextHumanId: number, at: number): ReadonlyMap<string, Fields> | undefined {
+    const entries = input === undefined ? [] : input
+    if (!Array.isArray(entries)) return
+    const append = this.reusable && this.entries.length <= entries.length && this.entries.every((entry, index) => entry === entries[index])
+    let highestSerial = append ? this.highestSerial : 0
+    let latestDeath = append ? this.latestDeath : 0
+    let reusable = true
+    const first = append ? this.entries.length : 0
+    const added = new Map<string, ArchivedIndividual>()
+    const newExpectations = new Map<string, ExpectedParent>()
+    for (let index = first; index < entries.length; index++) {
+      const entry: unknown = entries[index]
+      if (!validArchiveEntry(entry, at) || added.has(entry.id) || (append && this.archived.has(entry.id))) return
+      highestSerial = Math.max(highestSerial, humanSerial(entry.id))
+      if (record(entry.death) && finite(entry.death.at)) latestDeath = Math.max(latestDeath, entry.death.at)
+      reusable &&= isFrozenFamilyRecord(entry)
+      added.set(entry.id, entry)
+    }
+    if (highestSerial >= nextHumanId || latestDeath > at + 1e-8) return
+    for (const [id, entry] of added) {
+      if (append && !this.accepts(id, entry)) return
+      for (const parentId of entry.parentIds ?? []) {
+        const parent = added.get(parentId) ?? (append ? this.archived.get(parentId) : undefined)
+        if (parent) {
+          if (!parentMatches(parent, entry.species, entry.generation)) return
+        } else {
+          const previous = newExpectations.get(parentId) ?? (append ? this.missing.get(parentId) : undefined)
+          newExpectations.set(parentId, {
+            species: previous && previous.species !== entry.species ? null : entry.species,
+            youngerGeneration: Math.min(entry.generation, previous?.youngerGeneration ?? Infinity),
+          })
+        }
+      }
+    }
+    if (!append) {
+      this.archived.clear()
+      this.missing.clear()
+    }
+    for (const [id, entry] of added) {
+      this.archived.set(id, entry)
+      this.missing.delete(id)
+    }
+    for (const [id, expected] of newExpectations) this.missing.set(id, expected)
+    if (!append || first !== entries.length) this.entries = entries.slice()
+    this.reusable = reusable
+    this.highestSerial = highestSerial
+    this.latestDeath = latestDeath
+    return this.archived
+  }
+
+  accepts(id: string, parent: Fields): boolean {
+    const expected = this.missing.get(id)
+    return !expected || parentMatches(parent, expected.species, expected.youngerGeneration)
+  }
+
+  reuseFrozenEntries(): void {
+    this.reusable = this.entries.every(entry => record(entry) && isFrozenFamilyRecord(entry))
+  }
 }
 
 function validRemains(
-  entries: unknown, inside: (point: Fields) => boolean, ids: Set<string>, archived: ReadonlyMap<string, string>, nextHumanId: number,
+  entries: unknown, inside: (point: Fields) => boolean, ids: Set<string>, archived: ReadonlyMap<string, Fields>,
+  present: Map<string, Fields>, nextHumanId: number,
 ): boolean {
   return list(entries, entry => {
     if (!record(entry) || !inside(entry) || !text(entry.sourceId) || ids.has(entry.sourceId) ||
@@ -309,11 +419,29 @@ function validRemains(
         !optional(entry.hideTaken, flag => entry.species !== 'human' && typeof flag === 'boolean')) return false
     const availableBones = bonesBySpecies.get(entry.species) ?? 0
     if (!optional(entry.bonesTaken, count => between(count, 0, availableBones) && Number.isInteger(count))) return false
-    const savedSpecies = archived.get(entry.sourceId)
+    const savedSpecies = archived.get(entry.sourceId)?.species
     if (savedSpecies !== undefined && savedSpecies !== entry.species) return false
+    if (savedSpecies === undefined) present.set(entry.sourceId, entry)
     ids.add(entry.sourceId)
     return true
   })
+}
+
+function validFamilyLinks(validation: FamilyArchiveValidation, archived: ReadonlyMap<string, Fields>,
+  present: ReadonlyMap<string, Fields>): boolean {
+  for (const [id, child] of present) {
+    if (!validation.accepts(id, child)) return false
+    if (!Array.isArray(child.parentIds)) continue
+    const species = child.species ?? child.kind
+    const generation = child.generation
+    for (const id of child.parentIds) {
+      const parent = typeof id === 'string' ? present.get(id) ?? archived.get(id) : undefined
+      // Old saves may still name a parent whose full identity was never archived.
+      if (!parent) continue
+      if (!parentMatches(parent, species, generation)) return false
+    }
+  }
+  return true
 }
 
 function objectSerial(id: unknown): number {
@@ -323,7 +451,7 @@ function objectSerial(id: unknown): number {
 }
 
 function validObjects(world: Fields, inside: (point: Fields) => boolean, living: ReadonlyMap<string, Fields>,
-  occupiedIds: Set<string>, archived: ReadonlyMap<string, string>): boolean {
+  occupiedIds: Set<string>, archived: ReadonlyMap<string, Fields>): boolean {
   const hands = new Map<string, number>()
   const wearing = new Set<string>()
   const tools = new Set<string>()
@@ -449,7 +577,7 @@ function validIslandHistory(world: Fields, cellCount: number): boolean {
   }, cellCount))) return false
   return optional(world.journal, entries => list(entries, entry => record(entry) && nonNegative(entry.at) &&
     (entry.category === 'nature' || entry.category === 'human' || entry.category === 'divine') &&
-    text(entry.message) && optional(entry.humanId, text) && optional(entry.newbornId, text) &&
+    text(entry.message) && optional(entry.individualId, text) && optional(entry.humanId, text) && optional(entry.newbornId, text) &&
     optional(entry.prayer, flag => flag === true && entry.category === 'human' && text(entry.humanId)), 120))
 }
 
@@ -491,7 +619,7 @@ function validDisasters(world: Fields, tiles: unknown[], width: number, at: numb
   }, MAX_TSUNAMIS))
 }
 
-function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): value is World {
+function validWorldFields(value: unknown, validatedTiles: readonly Tile[] | undefined, archive: FamilyArchiveValidation): value is World {
   if (!record(value)) return false
   const { width, height, tiles, maxGeneration, nextHumanId, elapsedSeconds } = value
   if (!positiveInteger(width) || !positiveInteger(height) || !Array.isArray(tiles) ||
@@ -508,9 +636,10 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
   if (!validCaveSmoke(value.caveSmoke) || !validTracks(value.tracks, width, height, elapsedSeconds) ||
       !validWolfScents(value.wolfScents, elapsedSeconds, inside)) return false
   const ids = new Set<string>()
-  const archived = new Map<string, string>()
-  if (!optional(value.familyArchive, entries => validFamilyArchive(entries, archived, nextHumanId, elapsedSeconds)) ||
-      !optional(value.remains, entries => validRemains(entries, inside, ids, archived, nextHumanId))) return false
+  const archived = archive.index(value.familyArchive, nextHumanId, elapsedSeconds)
+  if (!archived) return false
+  const present = new Map<string, Fields>()
+  if (!optional(value.remains, entries => validRemains(entries, inside, ids, archived, present, nextHumanId))) return false
   const islands = new Set<string>()
   if (!list(value.islands, island => {
     if (!record(island) || !inside(island) || !text(island.id) || !islandIds.has(island.id) ||
@@ -531,7 +660,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     }) || land.size !== islands.size) return false
   }
 
-  function entities(group: unknown, check: (entry: Fields) => boolean, limit = Infinity): boolean {
+  const entities = (group: unknown, check: (entry: Fields) => boolean, limit = Infinity): boolean => {
     return list(group, entry => {
       if (!record(entry) || !inside(entry) || !text(entry.id) || ids.has(entry.id) || archived.has(entry.id) || !check(entry)) return false
       ids.add(entry.id)
@@ -548,10 +677,16 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
           ((entry.kind === 'dread' && entry.destination === undefined) ||
            (entry.kind === 'angel' && optional(entry.destination, point => record(point) && inside(point))))
       }, MAX_APPARITIONS))) return false
+  const individual = (entry: Fields) => {
+    if (!text(entry.id)) return false
+    present.set(entry.id, entry)
+    return true
+  }
   if (!optional(value.forestRecruits, recruits => entities(recruits, entry =>
     text(entry.species) && treeSpecies.has(entry.species) && nonNegative(entry.bornAt) &&
     optional(entry.stoppedAt, time => finite(entry.bornAt) && between(time, entry.bornAt, elapsedSeconds)) &&
-    positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id), Math.max(24, width * height)))) return false
+    positiveInteger(entry.generation) && Array.isArray(entry.parentIds) && validParents(entry.parentIds, entry.id) && individual(entry),
+    Math.max(24, width * height)))) return false
   const plantedCells = new Set<number>()
   if (!optional(value.nativePines, pines => list(pines, pine => {
     if (!record(pine) || !inside(pine) || !finite(pine.x) || !finite(pine.y) ||
@@ -560,6 +695,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     const id = `tree-native-pine-${plantedCells.size + 1}`
     if (plantedCells.has(cell) || ids.has(id) || archived.has(id)) return false
     ids.add(id)
+    present.set(id, { species: 'pine', generation: 1 })
     plantedCells.add(cell)
     return true
   }, 6))) return false
@@ -572,6 +708,7 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     const cell = Math.floor(entry.y) * width + Math.floor(entry.x)
     if (plantedCells.has(cell)) return false
     plantedCells.add(cell)
+    present.set(entry.id, { species: entry.species, generation: 1 })
     return true
   }, tiles.length))) return false
   const harvests = new Set<string>()
@@ -602,14 +739,15 @@ function validWorldFields(value: unknown, validatedTiles?: readonly Tile[]): val
     // Births use this counter directly. Parents may have died and left the island.
     if (!text(entry.id) || !human(entry, inside, maxGeneration, elapsedSeconds, width, height) || !validHumanSerial(entry.id, nextHumanId)) return false
     if (finite(entry.health) && entry.health > 0) livingHumans.set(entry.id, entry)
-    return true
-  }) && entities(value.animals, entry => animal(entry, inside, elapsedSeconds)) && entities(value.resources, resource) &&
-    validObjects(value, inside, livingHumans, ids, archived) && validBrine(value, inside)
+    return individual(entry)
+  }) && entities(value.animals, entry => animal(entry, inside, elapsedSeconds) && individual(entry)) &&
+    entities(value.resources, entry => resource(entry) && individual(entry)) && validObjects(value, inside, livingHumans, ids, archived) &&
+    validBrine(value, inside) && validFamilyLinks(archive, archived, present)
 }
 
 /** Reconstruct tree IDs only after validating their seed, terrain and all dynamic records. */
-export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[]): value is World {
-  if (!validWorldFields(value, validatedTiles)) return false
+export function isValidWorld(value: unknown, validatedTiles?: readonly Tile[], archive = new FamilyArchiveValidation()): value is World {
+  if (!validWorldFields(value, validatedTiles, archive)) return false
   if (value.canoes !== undefined && !validCanoes(value.canoes, value)) return false
   if (value.huts !== undefined && !validHuts(value.huts, value.width, value.height)) return false
   if (!value.treeHarvests?.length && !value.woodcuts?.length) {

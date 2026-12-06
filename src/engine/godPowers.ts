@@ -2,7 +2,7 @@ import type { Animal, BerryKind, GodPower, Human, Position, PredatorSpecies, Pre
 import { logHuman } from './brain/cognitiveMemory'
 import { fallingAsteroid, lightningSurge, summonTsunami } from './disasters'
 import { placeApparition } from './divinePresence'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
 import { nextSerial } from './entityIds'
 import { isPredatorSpecies, isPreySpecies } from '../types/simulation'
 import { animalNames, archiveDeath, individualLabel, remainsLabel } from './family'
@@ -10,7 +10,9 @@ import { inspectTree, plantTree, stopTreeGrowth } from './forest'
 import { materialLabel, moveGroundObject } from './materials'
 import { placeMeatFromRemains } from './cooking'
 import { extinguishAtSpring, igniteFromLightning } from './fireSystem'
-import { addSpring, isDryIslandTile, isExposedGround } from './hydrology'
+import { addSpring } from './hydrology'
+import { isExposedGround, surfaceWaterAt } from './groundSurface'
+import { isBurned } from './burnScars'
 import { createFounder } from './mapGenerator'
 import { leaveRemains } from './remains'
 import { applyLanguageCommand, revealFrench, type LanguageCommand } from './language'
@@ -64,15 +66,12 @@ function targetAt(world: World, command: MapCommand): Entity | undefined {
 }
 
 function directSmite(world: World, impact: Position, target?: Entity): GodResult {
-  const wetPool = world.brinePools?.some(pool => pool.waterKg > 0 &&
-    Math.floor(pool.x) === Math.floor(impact.x) && Math.floor(pool.y) === Math.floor(impact.y))
-  const fire = !wetPool && igniteFromLightning(world, impact)
+  const cell = cellAt(world, impact)
+  const fire = isExposedGround(world, cell) && igniteFromLightning(world, impact)
   const event: WorldEvent = { kind: 'lightning', from: positionOf(impact) }
   if (!target) {
-    const tile = impact.x >= 0 && impact.x < world.width && impact.y >= 0 && impact.y < world.height
-      ? world.tiles[Math.floor(impact.y) * world.width + Math.floor(impact.x)] : undefined
     const message = fire ? 'La foudre frappe la végétation et attise un foyer.' :
-      wetPool || !tile || isFlooded(world, Math.floor(impact.y) * world.width + Math.floor(impact.x)) || tile.freshwater || tile.island === null ? 'La foudre frappe la surface de l’eau.' :
+      surfaceWaterAt(world, cell) !== undefined ? 'La foudre frappe la surface de l’eau.' :
         'La foudre frappe le sol.'
     return { ok: true, message, event }
   }
@@ -96,7 +95,8 @@ function directSmite(world: World, impact: Position, target?: Entity): GodResult
   }
   return {
     ok: true, message: fire ? `${message} La végétation brûle.` : message,
-    ...(event.humanId ? { humanId: event.humanId } : {}),
+    ...(target.kind === 'human' ? { humanId: target.id } :
+      target.kind === 'prey' || target.kind === 'predator' ? { animalId: target.id } : { plantId: target.id }),
     event,
   }
 }
@@ -245,9 +245,8 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     extinguishAtSpring(world, command.point)
     return { ok: true, message: 'Une source d’eau douce jaillit.' }
   }
-  const tile = x >= 0 && x < world.width && y >= 0 && y < world.height
-    ? world.tiles[Math.floor(y) * world.width + Math.floor(x)] : undefined
-  if (!isDryIslandTile(tile)) return { ok: false, message: 'Touchez un terrain sec sur l’une des trois îles.' }
+  const cell = cellAt(world, command.point)
+  if (!isExposedGround(world, cell)) return { ok: false, message: 'Touchez un terrain sec sur l’une des trois îles.' }
   if (command.power === 'spawn_tree') {
     const planted = plantTree(world, command.point, command.treeSpecies ?? 'oak', command.treeSize ?? 'adult')
     return planted.id ? { ok: true, plantId: planted.id, message: planted.message } : { ok: false, message: planted.message }
@@ -260,12 +259,14 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     return { ok: true, humanId: human.id, message: `${human.name} apparaît sur l’île.` }
   }
   if (command.power === 'spawn_food') {
+    if (isBurned(world, cell)) return { ok: false, message: 'Le sol brûlé ne permet pas à ce buisson de pousser.' }
     const kind = command.berryKind ?? 'berry_safe'
     if (kind !== 'berry_safe' && kind !== 'berry_toxic') return { ok: false, message: 'Cette espèce de baies est inconnue.' }
     const serial = nextSerial(world.resources, 'resource-', world.nextResourceId)
-    world.resources.push({ id: `resource-${serial}`, kind, x, y, regrowthRemaining: 0 })
+    const id = `resource-${serial}`
+    world.resources.push({ id, kind, x, y, regrowthRemaining: 0 })
     world.nextResourceId = serial + 1
-    return { ok: true, message: kind === 'berry_safe' ? 'Un buisson de baies ambre a poussé.' : 'Un buisson de baies pourpres a poussé.' }
+    return { ok: true, plantId: id, message: kind === 'berry_safe' ? 'Un buisson de baies ambre a poussé.' : 'Un buisson de baies pourpres a poussé.' }
   }
 
   const serial = nextSerial(world.animals, 'animal-', world.nextAnimalId, world.remains)
@@ -275,11 +276,11 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
     const species = command.species ?? (random() < 0.5 ? 'rabbit' : 'deer')
     world.animals.push({ id, kind: 'prey', species, x, y })
     world.nextAnimalId = serial + 1
-    return { ok: true, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
+    return { ok: true, animalId: id, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
   }
   if (command.species !== undefined && !isPredatorSpecies(command.species)) return { ok: false, message: 'Cette espèce ne correspond pas à un prédateur.' }
   const species = command.species ?? 'wolf'
   world.animals.push({ id, kind: 'predator', species, x, y })
   world.nextAnimalId = serial + 1
-  return { ok: true, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
+  return { ok: true, animalId: id, message: `Un ${animalNames[species].toLocaleLowerCase('fr-FR')} apparaît.` }
 }

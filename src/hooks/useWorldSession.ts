@@ -82,7 +82,8 @@ export function useWorldSession() {
     save(): void
     retry(): void
     reset(): void
-    resume(): void
+    resume(): Promise<'confirm' | undefined>
+    confirmContinue(): void
     resolveAbsence(replay: boolean): void
     playNowPaused(): void
     home(): void
@@ -188,14 +189,20 @@ export function useWorldSession() {
       }
     }
 
-    async function read(reason: 'open' | 'continue' | 'retry') {
+    async function read(reason: 'open' | 'continue' | 'confirmedContinue' | 'retry'): Promise<'confirm' | undefined> {
       if (busy || disposed) return
       busy = true
       update({ status: 'loading', error: null })
       let saveRecoveredSession = false
       try {
-        if (reason === 'continue' && current.session && await storage.isCurrent()) {
-          if (!disposed) update({ screen: 'game', played: true, status: 'idle' })
+        if (reason === 'continue' && current.session) {
+          const stillCurrent = await storage.isCurrent()
+          if (disposed) return
+          if (stillCurrent) update({ screen: 'game', played: true, status: 'idle' })
+          else {
+            fail(new SaveConflictError(), 'read')
+            return 'confirm'
+          }
           return
         }
         const stored = await storage.load()
@@ -215,7 +222,7 @@ export function useWorldSession() {
             ? current.session
             : null
         const screen =
-          nextSession && (reason === 'continue' || current.screen === 'game') ? 'game' : 'home'
+          nextSession && (reason === 'confirmedContinue' || current.screen === 'game') ? 'game' : 'home'
         update({
           session: nextSession,
           screen,
@@ -279,14 +286,14 @@ export function useWorldSession() {
       }
     }
 
-    function resume() {
+    async function resume() {
       if (busy || !current.session || current.screen !== 'home') return
-      if (current.status === 'error') {
+      if (current.status === 'error' && (!current.confirmRestore || storageUnavailable || current.hasUnreadableSave)) {
         // Keep locally played progress available after a failed write or read.
         update({ screen: 'game', played: true })
       } else {
         // Another tab may have saved a later version while this title screen was idle.
-        void read('continue')
+        return read('continue')
       }
     }
 
@@ -322,6 +329,7 @@ export function useWorldSession() {
       save,
       reset,
       resume,
+      confirmContinue: () => { if (current.confirmRestore && current.screen === 'home') void read('confirmedContinue') },
       resolveAbsence(replay) {
         const active = current.session
         if (current.screen !== 'game' || !active || !active.playback.resolveAbsence(replay)) return
@@ -392,6 +400,7 @@ export function useWorldSession() {
     onRetry: () => actions.current?.retry(),
     onReset: () => actions.current?.reset(),
     onContinue: () => actions.current?.resume(),
+    onConfirmContinue: () => actions.current?.confirmContinue(),
     onResolveAbsence: (replay: boolean) => actions.current?.resolveAbsence(replay),
     onPlayNowPaused: () => actions.current?.playNowPaused(),
     onHome: () => actions.current?.home(),

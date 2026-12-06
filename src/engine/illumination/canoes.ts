@@ -1,10 +1,12 @@
 import type { MaterialAction, MaterialObject } from '../../types/materials'
 import type { Human, Position, Tile, World } from '../../types/simulation'
-import type { AgentPerception } from '../brain/AgentBrain'
+import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { canEnterCave, settleCaveOccupant } from '../caves'
 import { canEnterHut } from '../hutStructure'
 import { isFlooded } from '../disasterTerrain'
 import { nearbyTreeBranches } from '../forest'
+import { isExposedGround } from '../groundSurface'
+import { humanMetabolicRates } from '../humanMetabolism'
 import { useImplement } from '../implementUse'
 import { logHuman } from '../islandJournal'
 import { materialProperties, materialReach } from '../materials'
@@ -14,7 +16,7 @@ import { availableShrubFiber } from '../systems/resourceSystem'
 import { traversableFraction } from '../terrainMovement'
 import { SECONDS_PER_DAY } from '../worldUnits'
 import { arrivalRisk, routeTo } from './routes'
-import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 
 /** These are stocks on the island's material scale: three wood portions and two fibre portions. */
@@ -69,18 +71,19 @@ function floats(tile: Tile | undefined): boolean {
 function activeHazard(world: World, cell: number): boolean {
   return isFlooded(world, cell) || !!world.fires?.some(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
 }
+function clearWater(world: World, cell: number): boolean {
+  return floats(world.tiles[cell]) && !activeHazard(world, cell)
+}
 function safeLanding(world: World, human: Human, cell: number): boolean {
-  const tile = world.tiles[cell]
-  if (!tile?.island || floats(tile) || activeHazard(world, cell)) return false
+  if (!isExposedGround(world, cell) || activeHazard(world, cell)) return false
   const p = center(world, cell)
   return canEnterCave(world, human, p) && canEnterHut(world, human, p)
 }
 function accessibleBank(world: World, human: Human, cell: number): boolean {
-  return safeLanding(world, human, cell) && neighbors(world, cell).some(c => floats(world.tiles[c]) && !activeHazard(world, c))
+  return safeLanding(world, human, cell) && neighbors(world, cell).some(c => clearWater(world, c))
 }
 function dryBank(world: World, cell: number): boolean {
-  const tile = world.tiles[cell]
-  return !!tile?.island && !tile.freshwater && !floats(tile) && !activeHazard(world, cell) && neighbors(world, cell).some(c => floats(world.tiles[c]) && !activeHazard(world, c))
+  return isExposedGround(world, cell) && !activeHazard(world, cell) && neighbors(world, cell).some(c => clearWater(world, c))
 }
 const near = (world: World, human: Human, p: Position) => distance(human, p) <= workRange && traversableFraction(world, human, p) === 1
 export const canoeReady = (boat: Canoe) => boat.formed >= 1
@@ -88,7 +91,19 @@ export const aboardCanoe = (world: World, humanId: string) => world.canoes?.find
 
 type Ingredient = Position & { id: string; kind: Stock; held?: boolean; action?: MaterialAction }
 interface Landing { cell: number; way: number; steps: number; novelty: number; fromHome: number; useful: boolean }
-interface WaterView { current: number; landings: Landing[]; open?: number; retreat?: number; stranded?: boolean }
+interface WaterView { current: number; landings: Landing[]; open?: number; retreat?: number; stranded?: boolean; legAllowed?: boolean }
+interface Embarkation {
+  boat: Canoe
+  bank: Position
+  seconds: number
+  dangerSeconds: number
+}
+interface Passage extends Embarkation {
+  need: 'food' | 'water'
+  target: Position & { id: string }
+  landing: number
+  energyCost: number
+}
 export interface CanoePerception {
   aboard: boolean
   boat?: Canoe
@@ -96,7 +111,8 @@ export interface CanoePerception {
   supplies?: Ingredient[]
   freeHand?: string
   chart?: WaterView
-  passages?: { need: 'food' | 'water'; landing: number; seconds: number }[]
+  passages?: Passage[]
+  embarkations?: Embarkation[]
 }
 
 function visibleBank(world: World, human: Human, view: AgentPerception): Position | undefined {
@@ -121,7 +137,7 @@ function shipSupplies(world: World, human: Human, view: AgentPerception): Ingred
   const seen: Ingredient[] = []
   const visible = (p: Position) => distance(human, p) <= SIGHT_RADIUS && canSeeAcrossRelief(world, human, p)
   function add(p: Position, id: string, kind: Stock, held = false) {
-    if (!held && !visible(p)) return
+    if (!held && (!visible(p) || !isExposedGround(world, cellAt(world, p)))) return
     const action = view.materialOptions?.find(a => a.targetId === id && (a.gesture === 'take' || a.gesture === 'detach'))
     seen.push({ ...point(p), id, kind, held, action })
   }
@@ -148,7 +164,7 @@ function chartFromBoat(world: World, human: Human, view: AgentPerception, boat: 
     for (const cell of reachable) if (safeLanding(world, human, cell)) {
       landings.push({ cell, way: current, steps: 0, novelty: 0, fromHome: 0, useful: false })
     }
-    const open = neighbors(world, current).find(c => floats(world.tiles[c]) && !activeHazard(world, c))
+    const open = neighbors(world, current).find(c => clearWater(world, c))
     return { current, landings, open, stranded: true }
   }
   const departure = boat.departure ?? current, from = center(world, departure)
@@ -183,48 +199,91 @@ function chartFromBoat(world: World, human: Human, view: AgentPerception, boat: 
     }
   }
   const back = boat.trail?.indexOf(current) ?? -1
-  const retreat = back > 0 ? boat.trail?.[back - 1] : undefined
-  return { current, landings, open, retreat }
+  const previous = back > 0 ? boat.trail?.[back - 1] : undefined
+  const retreat = previous !== undefined && clearWater(world, previous) ? previous : undefined
+  return { current, landings, open, retreat, legAllowed: boat.leg !== undefined && clearWater(world, boat.leg) }
+}
+
+function accessibleEmbarkations(world: World, human: Human, view: AgentPerception): Embarkation[] {
+  const result: Embarkation[] = []
+  for (const boat of world.canoes ?? []) {
+    if (boat.pilotId || !canoeReady(boat) || distance(boat, human) > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, boat)) continue
+    const cell = cellAt(world, boat)
+    const banks = floats(world.tiles[cell]) ? neighbors(world, cell) : [cell]
+    let best: Embarkation | undefined
+    for (const shore of banks) {
+      if (!accessibleBank(world, human, shore) || launchCell(world, boat, shore) === undefined) continue
+      const bank = center(world, shore)
+      const route = routeTo(view, bank, 0.2)
+      if (!route?.complete) continue
+      const dangerSeconds = route.dangerSeconds ?? 0
+      if (!best || route.seconds + dangerSeconds < best.seconds + best.dangerSeconds) {
+        best = { boat: structuredClone(boat), bank, seconds: route.seconds, dangerSeconds }
+      }
+    }
+    if (best) result.push(best)
+  }
+  return result.sort((a, b) => a.seconds + a.dangerSeconds - b.seconds - b.dangerSeconds ||
+    Number(b.boat.builderId === human.id) - Number(a.boat.builderId === human.id) || a.boat.id.localeCompare(b.boat.id))
+}
+
+function visiblePassages(world: World, human: Human, view: AgentPerception, embarkations: readonly Embarkation[]): Passage[] {
+  const offshore = view.nearby.filter(s => (s.kind === 'fresh_water' || s.kind === 'berry_safe') && s.directPathBlocked)
+  const passages: Passage[] = []
+  for (const embarkation of embarkations) {
+    if (!offshore.length) break
+    const { boat, bank } = embarkation
+    const departure = cellAt(world, bank)
+    const water = launchCell(world, boat, departure)
+    if (water === undefined) continue
+    const start = center(world, water)
+    const chart = chartFromBoat(world, human, view, { ...boat, ...start, heading: Math.atan2(start.y - bank.y, start.x - bank.x),
+      departure, trail: [water] })
+    const shoreViews = new Map<number, AgentPerception>()
+    for (const target of offshore) {
+      const need = target.kind === 'fresh_water' ? 'water' : 'food'
+      const reach = need === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius
+      let best: Passage | undefined
+      for (const shore of chart.landings) {
+        if (shore.cell === departure) continue
+        const spot = center(world, shore.cell)
+        if (distance(spot, target) > reach + 1 || arrivalRisk(view, spot) >= 0.3) continue
+        let shoreView = shoreViews.get(shore.cell)
+        if (!shoreView) {
+          shoreView = { ...view, ...spot }
+          shoreViews.set(shore.cell, shoreView)
+        }
+        const lastLeg = routeTo(shoreView, target, reach)
+        if (!lastLeg?.complete) continue
+        const walkSeconds = embarkation.seconds + lastLeg.seconds
+        const energyCost = walkSeconds * PHYSIOLOGY.actionEnergyPerSecond + shore.steps * 0.18
+        const pace = paddlePace(Math.max(0, view.energy - energyCost))
+        const seconds = walkSeconds + (2 + shore.steps * Math.max(1, Math.ceil(1 / pace / DECISION_SECONDS))) * DECISION_SECONDS
+        const dangerSeconds = embarkation.dangerSeconds + (lastLeg.dangerSeconds ?? 0)
+        if (!best || seconds + dangerSeconds < best.seconds + best.dangerSeconds) {
+          best = { ...embarkation, need, target: { ...point(target), id: target.id }, landing: shore.cell,
+            seconds, dangerSeconds, energyCost }
+        }
+      }
+      if (best) passages.push(best)
+    }
+  }
+  return passages
 }
 
 export function perceiveCanoe(world: World, human: Human, view: AgentPerception): CanoePerception | undefined {
   const occupied = aboardCanoe(world, human.id)
   if (occupied) return { aboard: true, boat: structuredClone(occupied), chart: chartFromBoat(world, human, view, occupied) }
   if (!view.illuminated || view.onBurningGround) return
-  const own = world.canoes?.find(b => b.builderId === human.id)
-  const candidate = own && !own.pilotId ? own : world.canoes?.find(b => !b.pilotId && canoeReady(b) && distance(b, human) <= SIGHT_RADIUS && canSeeAcrossRelief(world, human, b))
-  if (candidate && canoeReady(candidate)) {
-    // An owner remembers the building site, not a hull carried away and moored elsewhere by others.
-    if (distance(candidate, human) > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, candidate)) return
-    const cell = cellAt(world, candidate)
-    const banks = accessibleBank(world, human, cell) ? [cell] : neighbors(world, cell).filter(c => accessibleBank(world, human, c))
-    const bank = banks.map(c => center(world, c)).filter(p => canSeeAcrossRelief(world, human, p)).sort((a, b) => distance(human, a) - distance(human, b))
-      .find(p => near(world, human, p) || !!routeTo(view, p, workRange * 0.8)?.complete)
-    if (bank) {
-      const passages: NonNullable<CanoePerception['passages']> = []
-      const offshore = view.nearby.filter(s => (s.kind === 'fresh_water' || s.kind === 'berry_safe') && s.directPathBlocked &&
-        !routeTo(view, s, s.kind === 'fresh_water' ? HYDRATION.drinkRadius : 2)?.complete)
-      const water = launchCell(world, candidate, cellAt(world, bank))
-      if (offshore.length && water !== undefined) {
-        const chart = chartFromBoat(world, human, view, { ...candidate, ...center(world, water), departure: cellAt(world, bank), trail: [water] })
-        for (const resource of offshore) {
-          const shore = chart.landings.find(l => {
-            const spot = center(world, l.cell)
-            return l.steps > 0 && distance(spot, resource) < 2 && arrivalRisk(view, spot) < 0.3 &&
-              (traversableFraction(world, spot, resource) === 1 || resource.kind === 'fresh_water' &&
-                neighbors(world, l.cell).includes(cellAt(world, resource)))
-          })
-          if (shore) passages.push({
-            need: resource.kind === 'fresh_water' ? 'water' : 'food', landing: shore.cell,
-            seconds: (routeTo(view, bank)?.seconds ?? 0) + 2 + shore.steps * (human.energy < 30 ? 2 : 1)
-          })
-        }
-      }
-      return { aboard: false, boat: structuredClone(candidate), bank, passages }
-    }
-    return
+  const embarkations = accessibleEmbarkations(world, human, view)
+  if (embarkations.length) {
+    const best = embarkations[0]
+    return { aboard: false, boat: best.boat, bank: best.bank, passages: visiblePassages(world, human, view, embarkations), embarkations }
   }
-  if (own?.pilotId || human.health < 40 || view.energy < 28 || view.hunger > 72 || (view.thirst ?? 0) > 68) return
+  const candidate = world.canoes?.find(b => b.builderId === human.id)
+  if (candidate && (candidate.pilotId || canoeReady(candidate) || distance(candidate, human) > SIGHT_RADIUS ||
+      !canSeeAcrossRelief(world, human, candidate) || !dryBank(world, cellAt(world, candidate)) || !routeTo(view, candidate, 0)?.complete)) return
+  if (human.health < 40 || view.energy < 28 || view.hunger > 72 || (view.thirst ?? 0) > 68) return
   if (!candidate && !view.nearby.some(site => site.kind === 'salt_water' || site.kind === 'fresh_water')) return
   const site = candidate?.home ?? visibleBank(world, human, view)
   if (!site) return
@@ -243,7 +302,7 @@ type Choice = BuildingChoice
 
 function walk(view: AgentPerception, point: Position, reach: number, thought: string): Choice | undefined {
   const path = routeTo(view, point, reach)
-  if (!path || path.distance < 0.001) return
+  if (!path?.complete || path.distance < 0.001) return
   return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint }, thought, excursionSeconds: path.seconds }
 }
 
@@ -255,7 +314,7 @@ function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {
     if (chart.open !== undefined) return act('paddle', chart.open, 'Je repousse la coque vers une eau dégagée.')
     return wait()
   }
-  if (boat.leg !== undefined) return act('paddle', boat.leg, 'Je poursuis mon mouvement sur l’eau.')
+  if (boat.leg !== undefined && chart.legAllowed) return act('paddle', boat.leg, 'Je poursuis mon mouvement sur l’eau.')
   const turns = boat.trail?.length ?? 0
   const worn = boat.returning || view.energy < 32 + turns * 0.45 || (view.thirst ?? 0) + turns * 1.3 > 78 || view.hunger + turns > 82 || turns >= maxPassage
   const scored = chart.landings.filter(l => worn || l.novelty === 2 || l.fromHome >= 6 && l.useful)
@@ -272,40 +331,48 @@ function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {
   return wait()
 }
 
-export function chooseResourcePassage(view: AgentPerception, need: 'food' | 'water'): Choice | undefined {
-  const seen = view.canoe, boat = seen?.boat, bank = seen?.bank
-  if (!seen || !boat || !bank || seen.aboard || !canoeReady(boat) || view.energy < 5) return
-  const destination = seen.passages?.filter(p => p.need === need).sort((a, b) => a.seconds - b.seconds)[0]
-  if (!destination) return
-  // At critical thirst even a depleted gauge still leaves a finite amount of time while health lasts.
+export function resourcePassages(view: AgentPerception, need: 'food' | 'water') {
+  if (view.canoe?.aboard || view.energy < 5) return []
   const hot = Math.max(0, (view.thermalLoad ?? 0) / 100), cold = Math.max(0, -(view.thermalLoad ?? 0) / 100)
-  const dryTime = (100 - (view.thirst ?? 0)) / (HYDRATION.thirstPerSecond * 1.2 * (1 + 2 * hot))
-  const hungryTime = (100 - view.hunger) / (PHYSIOLOGY.hungerPerSecond * 4 / 3 * (1 + 1.4 * cold))
-  const loss = Math.max(0, destination.seconds - dryTime) * HYDRATION.dehydrationDamagePerSecond +
-    Math.max(0, destination.seconds - hungryTime) * PHYSIOLOGY.starvationDamagePerSecond
-  if (loss >= view.health) return
-  if (distance(view, bank) > 0.4) return walk(view, bank, 0.2, 'Je rejoins la pirogue pour gagner la ressource visible sur l’autre rive.')
-  return {
-    decision: { type: 'canoe', verb: 'embark', boatId: boat.id, destinationBank: destination.landing },
-    thought: need === 'water' ? 'Je traverse pour rejoindre une source visible que je ne peux atteindre à pied.' :
-      'Je traverse pour gagner les baies visibles que je ne peux atteindre à pied.'
+  const rates = humanMetabolicRates('acting', hot, cold)
+  const dryTime = (100 - (view.thirst ?? 0)) / rates.thirstRate
+  const hungryTime = (100 - view.hunger) / rates.hungerRate
+  const result: { target: Passage['target']; seconds: number; dangerSeconds: number; decision: AgentDecision; reason: string }[] = []
+  for (const passage of view.canoe?.passages ?? []) {
+    if (passage.need !== need || passage.energyCost > view.energy) continue
+    // At critical thirst, a full gauge still gives a finite amount of time while health lasts.
+    const loss = Math.max(0, passage.seconds - dryTime) * HYDRATION.dehydrationDamagePerSecond +
+      Math.max(0, passage.seconds - hungryTime) * PHYSIOLOGY.starvationDamagePerSecond
+    if (loss >= view.health) continue
+    const bankWalk = distance(view, passage.bank) > 0.4
+      ? walk(view, passage.bank, 0.2, 'Je rejoins la pirogue pour gagner la ressource visible sur l’autre rive.') : undefined
+    if (distance(view, passage.bank) > 0.4 && !bankWalk) continue
+    result.push({ target: passage.target, seconds: passage.seconds, dangerSeconds: passage.dangerSeconds,
+      decision: bankWalk?.decision ?? { type: 'canoe', verb: 'embark', boatId: passage.boat.id, destinationBank: passage.landing },
+      reason: bankWalk?.thought ?? (need === 'water' ? 'Je traverse pour rejoindre une source visible sur l’autre rive.' :
+        'Je traverse pour gagner les baies visibles sur l’autre rive.') })
   }
+  return result
 }
 
 export function chooseCanoe(view: AgentPerception): Choice | undefined {
   const seen = view.canoe
   if (!seen) return
-  const boat = seen.boat
+  let boat = seen.boat
   if (seen.aboard && boat && seen.chart) return voyage(view, boat, seen.chart)
-  const bank = seen.bank
+  const available = seen.embarkations?.find(option => option.boat.lastLandingAt === undefined ||
+    view.time - option.boat.lastLandingAt >= SECONDS_PER_DAY / 3)
+  if (seen.embarkations?.length && !available) return
+  const bank = available?.bank ?? seen.bank
+  boat = available?.boat ?? boat
   if (!bank || !view.illuminated || view.energy < 28 || view.health < 40) return
   const approach = distance(view, bank) <= workRange ? routeTo(view, bank, 0) : undefined
   const beside = !!approach?.complete && approach.distance <= workRange
   if (boat && canoeReady(boat)) {
     if (boat.lastLandingAt !== undefined && view.time - boat.lastLandingAt < SECONDS_PER_DAY / 3) return
     if (view.energy < 50 || (view.thirst ?? 0) > 42 || view.hunger > 48) return
-    if (distance(view, bank) > 0.4) return walk(view, bank, 0.2, 'Je rejoins ma pirogue avant de reconnaître une autre rive.')
-    return { decision: { type: 'canoe', verb: 'embark', boatId: boat.id }, thought: 'Mes réserves me permettent d’explorer. Je mets ma pirogue à l’eau.', excursionSeconds: 12 }
+    if (distance(view, bank) > 0.4) return walk(view, bank, 0.2, 'Je rejoins la pirogue disponible avant de reconnaître une autre rive.')
+    return { decision: { type: 'canoe', verb: 'embark', boatId: boat.id }, thought: 'Mes réserves me permettent d’explorer. Je mets la pirogue à l’eau.', excursionSeconds: 12 }
   }
   const needed = (k: Stock) => k === 'branch' ? (boat?.wood ?? 0) < CANOE_WOOD - 1e-8 : (boat?.fiber ?? 0) < CANOE_FIBER - 1e-8
   if (!needed('branch') && !needed('fiber') && boat) {
@@ -347,7 +414,7 @@ export function releaseCanoe(world: World, humanId: string): void {
 
 function launchCell(world: World, boat: Canoe, shore: number): number | undefined {
   const at = cellAt(world, boat)
-  const waters = (floats(world.tiles[at]) ? [at] : neighbors(world, at)).filter(c => floats(world.tiles[c]) && !activeHazard(world, c) && neighbors(world, shore).includes(c))
+  const waters = (floats(world.tiles[at]) ? [at] : neighbors(world, at)).filter(c => clearWater(world, c) && neighbors(world, shore).includes(c))
   return waters.sort((a, b) => neighbors(world, b).filter(c => floats(world.tiles[c])).length - neighbors(world, a).filter(c => floats(world.tiles[c])).length)[0]
 }
 function launch(world: World, human: Human, boat: Canoe): void {
@@ -433,11 +500,15 @@ export function resolveCanoe(world: World, human: Human, action: CanoeAction): v
     human.activity = 'acting'
     logHuman(human, 'Amarre la pirogue et débarque sur la terre ferme.', world)
   } else if (action.verb === 'paddle') {
-    if (!floats(world.tiles[action.cell]) || action.cell !== boat.leg && (!neighbors(world, here).includes(action.cell) || activeHazard(world, action.cell))) return
+    if (!clearWater(world, action.cell) || (action.cell !== here || boat.leg !== here) && !neighbors(world, here).includes(action.cell)) return
     if (action.returning) boat.returning = true
     boat.leg = action.cell
     human.activity = 'acting'
   }
+}
+
+function paddlePace(energy: number): number {
+  return 1.8 * (0.5 + 0.5 * Math.min(1, energy / 35))
 }
 
 export function updateCanoes(world: World, dt: number): void {
@@ -447,10 +518,10 @@ export function updateCanoes(world: World, dt: number): void {
     const human = world.humans.find(h => h.id === boat.pilotId && h.health > 0)
     if (!human) { clearPilot(boat); continue }
     if (boat.leg === undefined) continue
-    if (!floats(world.tiles[boat.leg])) { delete boat.leg; human.nextDecisionAt = 0; continue }
+    if (!clearWater(world, boat.leg)) { delete boat.leg; human.nextDecisionAt = 0; continue }
     const to = center(world, boat.leg)
     const span = distance(boat, to)
-    const pace = 1.8 * (0.5 + 0.5 * Math.min(1, human.energy / 35))
+    const pace = paddlePace(human.energy)
     const step = Math.min(dt * pace, span)
     if (span > 0) {
       // Only a checked four-neighbour water segment is ever advanced; there is no shortcut across headlands.

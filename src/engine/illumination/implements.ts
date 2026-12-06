@@ -1,10 +1,12 @@
 import { craftedImplementKinds, type CraftedImplementKind, type MaterialObject } from '../../types/materials'
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception, ImplementCraftExperience } from '../brain/AgentBrain'
+import { CALL_RANGE, DISPLAY_RANGE } from '../brain/collectiveChoice'
 import { WILDLIFE } from '../constants'
-import { cellAt, isFlooded } from '../disasterTerrain'
+import { cellAt } from '../disasterTerrain'
 import { nearbyTreeBranches } from '../forest'
 import { huntWolfWithImplement } from '../huntingEquipment'
+import { isExposedGround } from '../groundSurface'
 import { acceptsStock, functionalImplement, implementLife, implementNames, shapingAbrasionLimit, workingImplement } from '../implementUse'
 import { logHuman } from '../islandJournal'
 import { materialMass, materialProperties, materialReach, materialsInReach, MATERIAL_HAND_LIMIT, remainingLoad, type MaterialVicinity } from '../materials'
@@ -59,7 +61,7 @@ export function observeWorkshop(world: World, human: Human, view: AgentPerceptio
     const pos = loc.kind === 'carried' ? human : loc
     const range = distance(human, pos)
     if (range > SIGHT_RADIUS || (loc.kind === 'ground' && (materialMass(object) > free ||
-        isFlooded(world, cellAt(world, pos)) || !canSeeAcrossRelief(world, human, pos)))) continue
+        !isExposedGround(world, cellAt(world, pos)) || !canSeeAcrossRelief(world, human, pos)))) continue
     const inReach = loc.kind === 'carried' || (range <= materialReach && traversableFraction(world, human, pos) === 1)
     for (const kind of relevant) local.push({ x: pos.x, y: pos.y, id: object.id, kind, inReach, action: object.implement ? 'recover' : 'shape' })
   }
@@ -76,9 +78,13 @@ export function observeWorkshop(world: World, human: Human, view: AgentPerceptio
   }
   local.sort((a, b) => distance(human, a) - distance(human, b) || a.id.localeCompare(b.id))
   for (const kind of needed) {
-    const stock = local.filter(site => site.kind === kind)
-    // The only usable axe blank may be beyond a cluster of stones on the opposite bank.
-    scene.options.push(...(kind === 'stoneAxe' ? stock : stock.slice(0, 8)))
+    let count = 0
+    // Unreachable stock must not occupy the slots available for usable pieces.
+    for (const piece of local) {
+      if (piece.kind !== kind || (!piece.inReach && !routeTo(view, piece, materialReach * 0.9)?.complete)) continue
+      scene.options.push(piece)
+      if (++count === 8 && kind !== 'stoneAxe') break
+    }
   }
   return scene
 }
@@ -134,11 +140,12 @@ export function choosePredatorHunt(view: AgentPerception): Choice | undefined {
   if (!view.illuminated || !staff || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.55 ||
       view.health < 70 || view.energy < 48 || view.hunger > 72 || (view.thirst ?? 0) > 65 || (view.availableStrength ?? 0) < 0.9) return
   const wolves = view.nearby.filter(e => e.species === 'wolf' && !e.directPathBlocked)
-  const allies = view.nearby.filter(e => e.kind === 'human' && !e.sleeping && !e.directPathBlocked && distance(view, e) <= 5)
-  if (wolves.length > 1 + allies.length) return
   const site = view.illuminationMind?.project?.site
   const people = view.nearby.filter(e => e.kind === 'human')
   for (const wolf of wolves) {
+    const support = people.filter(peer => peer.rallySupport?.leaderId === view.id && peer.rallySupport.predatorId === wolf.id &&
+      !peer.sleeping && !peer.directPathBlocked && distance(view, peer) <= CALL_RANGE && distance(wolf, peer) <= DISPLAY_RANGE)
+    if (wolves.length > 1 + support.length) continue
     const approaching = threatPressure(view, wolf) >= 0.25
     const threatenedPlace = (site && distance(wolf, site) <= 3) || view.huts?.sites.some(h => h.occupants > 0 && distance(h, wolf) <= 3) ||
       view.nearby.some(e => e.kind === 'fresh_water' && distance(wolf, e) <= 2) ||
@@ -167,7 +174,7 @@ export function resolveImplement(world: World, human: Human, action: ImplementAc
   if (!piece || !blankFits(piece, kind)) return
   const location = piece.location
   if (location.kind === 'carried' ? location.humanId !== human.id : (distance(human, location) > materialReach ||
-      isFlooded(world, cellAt(world, location)) || !canSeeAcrossRelief(world, human, location) || traversableFraction(world, human, location) !== 1)) return
+      !isExposedGround(world, cellAt(world, location)) || !canSeeAcrossRelief(world, human, location) || traversableFraction(world, human, location) !== 1)) return
   const vicinity = materialsInReach(world, human)
   if (location.kind === 'ground' && (vicinity.held.length >= MATERIAL_HAND_LIMIT ||
       remainingLoad(human, vicinity.held, vicinity.equipped) < materialMass(piece))) return

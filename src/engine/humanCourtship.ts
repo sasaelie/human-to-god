@@ -4,7 +4,8 @@ import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveCho
 import { frightLevel } from './apparitionExperience'
 import { canEnterCave, caveAt, hasRoomForNewborn, shelteredCave } from './caves'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from './constants'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
+import { isImmersedGround } from './groundSurface'
 import { biologicalAge } from './humanLife'
 import { logHuman } from './islandJournal'
 import { canSeeAcrossRelief } from './sight'
@@ -15,12 +16,15 @@ import { humanSex } from './humanSex'
 import { archivedIndividual } from './family'
 import { canEnterHut, hasHutSpaceForNewborn } from './hutStructure'
 import { aboardCanoe } from './illumination/canoes'
+import type { KnownRoute } from './illumination/routes'
 export { humanSex } from './humanSex'
 
 export interface MeetingOpportunity {
   targetId: string
   distance: number
   invited: boolean
+  route?: KnownRoute
+  requiresDetour?: true
 }
 
 const isAdult = (human: Human): boolean => hasReachedAge(biologicalAge(human), PHYSIOLOGY.adultAge)
@@ -56,14 +60,16 @@ function signalled(human: Human, targetId: string, at: number): boolean {
 
 function safeLocation(world: World, human: Human): boolean {
   const cell = cellAt(world, human)
-  return !aboardCanoe(world, human.id) && !isFlooded(world, cell) &&
+  return !aboardCanoe(world, human.id) && !isImmersedGround(world, cell) &&
     !world.fires?.some(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
 }
 
-function landPath(world: World, observer: Human, target: Position): boolean {
+function landPath(world: World, observer: Human, target: Position, avoidHazards = false): boolean {
   const island = world.tiles[cellAt(world, observer)]?.island
-  return !!island && traversableFraction(world, observer, target, tile => tile.island === island &&
-    tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') === 1
+  return !!island && traversableFraction(world, observer, target, (tile, cell) => tile.island === island &&
+    tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' &&
+    (!avoidHazards || !isImmersedGround(world, cell) &&
+      !world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0))) === 1
 }
 
 function noticesDanger(world: World, human: Human, at: number): boolean {
@@ -89,26 +95,41 @@ export function readyToMeet(world: World, person: Human): boolean {
   return ready(person, world.elapsedSeconds) && safeLocation(world, person) && !noticesDanger(world, person, world.elapsedSeconds)
 }
 
-function possibleApproach(world: World, human: Human, peer: Human, distance: number): boolean {
+function compatiblePeer(world: World, human: Human, peer: Human, distance: number): boolean {
   if (peer === human || !isAdult(peer) || peer.activity === 'sleeping' || peer.health <= 0 ||
       humanSex(human) === humanSex(peer) || distance > SIGHT_RADIUS || related(world, human, peer)) return false
-  if (aboardCanoe(world, peer.id) || !canEnterCave(world, human, peer) || !canEnterHut(world, human, peer)) return false
+  if (!safeLocation(world, peer) || !canEnterCave(world, human, peer) || !canEnterHut(world, human, peer)) return false
   const shelter = shelteredCave(world, human)
   if (distance > PHYSIOLOGY.reproductionRadius && shelter && caveAt(world, peer.x, peer.y)?.id !== shelter.id) return false
-  return landPath(world, human, peer)
+  return true
+}
+
+function possibleApproach(world: World, human: Human, peer: Human, distance: number): boolean {
+  return compatiblePeer(world, human, peer, distance) && landPath(world, human, peer, true)
 }
 
 /** The observer knows their own needs and can see a gesture, not a neighbour's private gauges. */
-export function meetingOpportunity(world: World, human: Human, visiblePeers: readonly Human[]): MeetingOpportunity | undefined {
+export function meetingOpportunity(world: World, human: Human, visiblePeers: readonly Human[],
+  routeToPeer?: (peer: Human) => KnownRoute | undefined): MeetingOpportunity | undefined {
   if (!visiblePeers.length || !readyToMeet(world, human)) return
   let best: MeetingOpportunity | undefined
+  let bestCost = Infinity
   for (const peer of visiblePeers) {
     const distance = Math.hypot(peer.x - human.x, peer.y - human.y)
     const invited = signalled(peer, human.id, world.elapsedSeconds)
     const attempt = human.courtshipAttempt
     if (!invited && attempt?.targetId === peer.id && (attempt.retryAt ?? 0) > world.elapsedSeconds) continue
-    if (best && (best.invited && !invited || best.invited === invited && distance >= best.distance)) continue
-    if (possibleApproach(world, human, peer, distance)) best = { targetId: peer.id, distance, invited }
+    if (best?.invited && !invited || !routeToPeer && best?.invited === invited && distance >= bestCost ||
+      !compatiblePeer(world, human, peer, distance)) continue
+    const immediatePath = landPath(world, human, peer, true)
+    const route = routeToPeer?.(peer)
+    if (routeToPeer ? !route?.complete : !immediatePath) continue
+    const remaining = route ? route.seconds + (route.dangerSeconds ?? 0) : distance
+    const stillApproaching = signalled(human, peer.id, world.elapsedSeconds)
+    const cost = Math.max(0, remaining - (stillApproaching && route ? DECISION_SECONDS : 0))
+    if (best?.invited === invited && cost >= bestCost) continue
+    best = { targetId: peer.id, distance, invited, ...(route && { route }), ...(!immediatePath && { requiresDetour: true }) }
+    bestCost = cost
   }
   return best
 }

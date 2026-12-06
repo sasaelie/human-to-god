@@ -184,7 +184,7 @@ test('la mort de faim précède une flamme rejointe trop tard ; être déjà dan
   assert.ok(late.body && late.body.x > 2.95 && late.body.x < 3)
   const immediate = cross(3.5)
   assert.match(immediate.death.cause, /brûlures du feu de camp/u)
-  close(immediate.death.at, health / 12)
+  close(immediate.death.at, health / (12 + PHYSIOLOGY.starvationDamagePerSecond))
 })
 
 test('un foyer éloigné conserve la démarche des deux partenaires et le même instant de naissance', () => {

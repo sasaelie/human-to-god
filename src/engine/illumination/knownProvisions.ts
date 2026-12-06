@@ -4,6 +4,7 @@ import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '..
 import { materialReach } from '../materials'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { SECONDS_PER_DAY } from '../worldUnits'
+import { resourcePassages } from './canoes'
 import { arrivalRisk, observesCell, routeTo } from './routes'
 
 export type Need = 'food' | 'water'
@@ -14,6 +15,7 @@ export interface SurvivalIntent {
   need: Need
   since: number
   destination?: Destination
+  evidence?: Opportunity['evidence']
   searching?: true
   lastLevel?: number
   rejected?: CheckedSite[]
@@ -29,6 +31,8 @@ export interface Opportunity {
   riskCost: number
   reason: string
   ready: boolean
+  evidence: 'seen' | 'remembered' | 'reported'
+  mode: 'land' | 'canoe'
 }
 
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -92,11 +96,12 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
   let huntReserve: number | undefined
   const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
   function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
-    riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true) {
+    riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true, evidence: Opportunity['evidence'] = 'seen',
+    mode: Opportunity['mode'] = 'land') {
     // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
     const committed = previous?.need === need && stillSame(previous.destination, target)
     const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
-    const option = { target, decision, seconds, cost, riskCost, reason, ready: decision.type !== 'move' }
+    const option = { target, decision, seconds, cost, riskCost, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
     if (!best || cost < best.cost) best = option
     if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
@@ -111,7 +116,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     return false
   }
   function approach(target: Destination, reach: number, extra: number, reason: string,
-    options: { hunt?: boolean; recall?: boolean; subjectId?: string; cutting?: boolean } = {}) {
+    options: { hunt?: boolean; recall?: Opportunity['evidence']; subjectId?: string; cutting?: boolean } = {}) {
     let path = routeTo(view, target, reach)
     if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
     if (!path || path.distance <= 0.001 || (options.hunt && target.id && !canPursue(target.id, path.seconds))) return
@@ -122,8 +127,8 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     const acquisition = DECISION_SECONDS + (options.hunt ? pursuitAllowance : options.cutting ? DECISION_SECONDS : 0)
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
-    const canBudget = options.recall ? !observesCell(view, target) : path.complete
-    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget)
+    const canBudget = path.complete && (!options.recall || !observesCell(view, target))
+    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall)
   }
   for (const subject of view.nearby) {
     const hunt = subject.kind === 'prey'
@@ -162,19 +167,25 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
   }
   // Following a report or the last known position cannot consume an unseen entity.
   // On arrival, the next decision has to find a real target to complete the action.
-  function recall(point: Destination, evidence: number) {
+  function recall(point: Destination, confidence: number, source: Opportunity['evidence']) {
     if (distance(view, point) <= 1.5 || disprovedResource(view, need, point) || checked.some(s => s.need === need && distance(s, point) < 1.5)) return
     // Visible supplies already competed above with their actual routes and requirements.
     // A report near an inaccessible or exhausted prey must not offer a second, cheaper route to the same area.
     if (supplySeenAt(view, need, point)) return
-    approach(point, 1, (2 - evidence) * 3, 'Je retourne vérifier ' + placeName[need] + ' que je connais.', { recall: true })
+    approach(point, 1, (2 - confidence) * 3, 'Je retourne vérifier ' + placeName[need] +
+      (source === 'reported' ? ' qu’on m’a indiqué.' : ' que je connais.'), { recall: source })
   }
-  if (previous?.need === need && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) recall(previous.destination, 1)
+  if (previous?.need === need && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) {
+    recall(previous.destination, 1, previous.evidence === 'reported' ? 'reported' : 'remembered')
+  }
   for (const place of view.spatialMemory) {
-    if (place.kind === need && place.strength > 0) recall({ x: place.x, y: place.y }, place.strength)
+    if (place.kind === need && place.strength > 0) recall(place, place.strength, place.source === 'reported' ? 'reported' : 'remembered')
   }
   for (const landmark of view.illuminationMind?.landmarks ?? []) {
-    if (landmark.kind === need) recall({ x: landmark.x, y: landmark.y }, 0.75)
+    if (landmark.kind === need) recall(landmark, 0.75, 'remembered')
+  }
+  for (const crossing of resourcePassages(view, need)) {
+    offer(crossing.target, crossing.decision, crossing.seconds, 0, crossing.reason, crossing.dangerSeconds, true, 'seen', 'canoe')
   }
   if (best && fastest && best !== fastest && fastest.riskCost > best.riskCost + DECISION_SECONDS && best.seconds > fastest.seconds) {
     best.reason += ' Le trajet le plus court m’exposerait davantage au loup.'

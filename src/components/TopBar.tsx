@@ -8,6 +8,7 @@ import './god-controls.css'
 interface TopBarProps {
   climate: Climate
   speed: SimulationSpeed
+  effectiveSpeed?: number
   resumeSpeed: RunningSpeed
   clock: IslandClock
   population: number
@@ -28,14 +29,14 @@ const weather = {
   rain: { name: 'Pluie', icon: CloudRain },
   snow: { name: 'Neige', icon: CloudSnow },
 } as const
-const degrees = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+const oneDecimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 export function describeClimate(climate: Climate) {
-  return { ...weather[climate.weather], season: seasons[climate.season], degrees: degrees.format(climate.temperature || 0) }
+  return { ...weather[climate.weather], season: seasons[climate.season], degrees: oneDecimal.format(climate.temperature || 0) }
 }
 
 export function TopBar({
-  climate, speed, resumeSpeed, clock, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
+  climate, speed, effectiveSpeed, resumeSpeed, clock, population, showSignals, onSpeedChange, onToggleSignals, onStats, onHelp, onGame, onWeather, onJournal, hasSaveError = false,
 }: TopBarProps) {
   const gameLabel = hasSaveError ? 'Gérer la partie — problème de sauvegarde' : 'Gérer la partie'
   const elapsed = `${formatAgeYears(clock.years)} ${clock.years < 2 ? 'écoulé' : 'écoulés'}`
@@ -103,12 +104,16 @@ export function TopBar({
           {simulationSpeeds.map((rate) => {
             const resume = rate === 0 && speed === 0
             const label = resume ? `Reprendre à ×${resumeSpeed}` : rate === 0 ? 'Pause' : `Vitesse ×${rate}`
+            const measured = rate === 50 && speed === 50 && effectiveSpeed !== undefined
             return (
               <button
                 key={rate} type="button" aria-label={label} title={label}
+                className={measured ? 'god-clock__measured' : undefined}
+                aria-describedby={measured ? 'god-effective-speed' : undefined}
                 aria-pressed={speed === rate} onClick={() => onSpeedChange(resume ? resumeSpeed : rate)}
               >
                 {rate === 0 ? (resume ? <Play aria-hidden="true" size={15} /> : <Pause aria-hidden="true" size={15} />) : `×${rate}`}
+                {measured && <small id="god-effective-speed" className="god-clock__effective">×{oneDecimal.format(effectiveSpeed)} réel</small>}
               </button>
             )
           })}

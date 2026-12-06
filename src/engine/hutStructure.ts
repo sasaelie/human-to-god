@@ -1,8 +1,9 @@
 import type { Human, Position, World } from '../types/simulation'
 import { caveAt } from './caves'
 import { hasMatureCrown, rootedTreesAt } from './forest'
-import { isFlooded } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
 import { recordIslandEvent } from './islandJournal'
+import { steadyFlameIntervals } from './fireHeat'
 
 export interface Hut extends Position {
   id: string
@@ -27,9 +28,8 @@ export function hutComplete(hut: Pick<Hut, 'frameKg' | 'coverKg'>): boolean {
 
 export function dryHutGround(world: World, spot: Position): boolean {
   if (spot.x < 0 || spot.y < 0 || spot.x >= world.width || spot.y >= world.height) return false
-  const cell = cellAt(world, spot), tile = world.tiles[cell]
-  return !!tile?.island && !tile.freshwater && tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' &&
-    !isFlooded(world, cell) && !world.fires?.some(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
+  const cell = cellAt(world, spot)
+  return isExposedGround(world, cell) && !world.fires?.some(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
 }
 
 export function viableHutSite(world: World, point: Position): boolean {
@@ -78,17 +78,21 @@ export function shelteredHut(world: World, point: Position, id?: string): Hut | 
 }
 
 /** Fire consumes built stock too. Flooded structures offer no shelter while their floor is submerged. */
-export function refreshHuts(world: World, dt: number): void {
+export function refreshHuts(world: World, dt: number, heat = steadyFlameIntervals(world, dt)): void {
   if (!world.huts?.length) return
   for (let i = world.huts.length - 1; i >= 0; i--) {
     const hut = world.huts[i], cell = cellAt(world, hut)
-    const flame = world.fires?.find(fire => fire.cell === cell && fire.intensity > 0 && fire.fuel > 0)
+    const flame = heat.get(cell)
     if (flame && dt > 0) {
       const completed = hutComplete(hut)
-      hut.frameKg = Math.max(0, hut.frameKg - flame.intensity * 0.18 * dt)
-      hut.coverKg = Math.max(0, hut.coverKg - flame.intensity * 0.09 * dt)
+      const before = hut.frameKg + hut.coverKg
+      const dose = flame.intensity * flame.duration
+      hut.frameKg = Math.max(0, hut.frameKg - dose * 0.18)
+      hut.coverKg = Math.max(0, hut.coverKg - dose * 0.09)
+      world.emittedMatterKg = (world.emittedMatterKg ?? 0) + (before - (hut.frameKg + hut.coverKg))
       if (completed && !hutComplete(hut)) recordIslandEvent(world, 'nature', 'Le feu a endommagé une cabane qui ne protège plus ses occupants.')
       if (hut.frameKg <= epsilon && hut.coverKg <= epsilon) {
+        world.emittedMatterKg += hut.frameKg + hut.coverKg
         world.huts.splice(i, 1)
         continue
       }

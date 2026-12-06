@@ -1,4 +1,4 @@
-import { isFlooded } from './disasterTerrain'
+import { isExposedGround } from './groundSurface'
 import type { ForagePatch, Position, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { snowDepthAt, soilMoistureAt } from './climate'
@@ -18,7 +18,7 @@ function indexOf(world: World): ForageIndex {
 
 function supportsForage(world: World, cell: number): boolean {
   const tile = world.tiles[cell]
-  return !!tile.island && tile.freshwater !== 'lake' && (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) && !isFlooded(world, cell)
+  return (tile.biome === 'grass' || tile.biome === 'forest') && !isBurned(world, cell) && isExposedGround(world, cell)
 }
 
 function edibleCell(world: World, spot: Position): number {

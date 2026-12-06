@@ -5,7 +5,8 @@ import type { Human, Knowledge, Position, Remains, World } from '../types/simula
 import type { AgentDecision } from './brain/AgentBrain'
 import { canEnterCave } from './caves'
 import { PHYSIOLOGY } from './constants'
-import { cellAt, isFlooded } from './disasterTerrain'
+import { cellAt } from './disasterTerrain'
+import { steadyFlameIntervals } from './fireHeat'
 import { isExposedGround } from './hydrology'
 import { canEnterHut } from './hutStructure'
 import { logHuman, recordIslandEvent } from './islandJournal'
@@ -110,9 +111,7 @@ function firePosition(world: World, cell: number): Position {
 }
 
 function heatsFood(world: World, fire: NonNullable<World['fires']>[number]): boolean {
-  const tile = world.tiles[fire.cell]
-  return fire.intensity > 0 && fire.fuel > 0 && !!tile && !tile.freshwater &&
-    tile.biome !== 'deep_water' && tile.biome !== 'shallow_water' && !isFlooded(world, fire.cell)
+  return fire.intensity > 0 && fire.fuel > 0 && isExposedGround(world, fire.cell)
 }
 
 export function visibleCookingFire(world: World, human: Human, sight: number, target?: number): MealPerception['fire'] {
@@ -227,16 +226,15 @@ export function resolveMeal(world: World, human: Human, action: MealAction): Mea
 }
 
 /** Heat transforms existing ground pieces in simulated time; interrupted progress stays on the meat. */
-export function updateCooking(world: World, seconds: number): void {
-  if (!world.fires?.length || !world.objects?.length || !(seconds > 0) || !Number.isFinite(seconds)) return
-  const heat = new Map(world.fires.filter(fire => heatsFood(world, fire)).map(fire => [fire.cell, fire.intensity]))
+export function updateCooking(world: World, seconds: number, heat = steadyFlameIntervals(world, seconds)): void {
+  if (!heat.size || !world.objects?.length || !(seconds > 0) || !Number.isFinite(seconds)) return
   for (const piece of world.objects) {
     const place = piece.location
     if (place.kind !== 'ground' || foodStage(piece) !== 'raw') continue
-    const intensity = heat.get(cellAt(world, place))
-    if (!intensity) continue
+    const flame = heat.get(cellAt(world, place))
+    if (!flame) continue
     const part = piece.parts[0]
-    part.cooked = Math.min(1, (part.cooked ?? 0) + seconds * intensity / cookingExposure)
+    part.cooked = Math.min(1, (part.cooked ?? 0) + flame.duration * flame.intensity / cookingExposure)
     if (part.cooked < 1) continue
     recordIslandEvent(world, 'nature', 'Une portion de viande a cuit au feu.')
     for (const human of world.humans) {

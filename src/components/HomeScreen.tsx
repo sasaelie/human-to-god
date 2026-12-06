@@ -13,7 +13,8 @@ interface HomeScreenProps {
   error: string | null
   canSave: boolean
   confirmRestore?: boolean
-  onContinue(): void
+  onContinue(): Promise<'confirm' | undefined> | undefined
+  onConfirmContinue(): void
   onNew(): void
   onSave(): void
   onRetry(): void
@@ -36,19 +37,20 @@ const dateFormatter = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', ti
 
 export function HomeScreen({
   canContinue, hasProgress, lastSavedAt, busy, error, canSave, confirmRestore = false,
-  onContinue, onNew, onSave, onRetry,
+  onContinue, onConfirmContinue, onNew, onSave, onRetry,
 }: HomeScreenProps) {
   const [guideOpen, setGuideOpen] = useState(false)
-  const [confirmation, setConfirmation] = useState<keyof typeof confirmations | null>(null)
+  const [confirmation, setConfirmation] = useState<keyof typeof confirmations | 'continue' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
+  const continueButton = useRef<HTMLButtonElement>(null)
   const dialogId = useId()
-  const copy = confirmation ? confirmations[confirmation] : null
+  const copy = confirmation ? confirmations[confirmation === 'continue' ? 'restore' : confirmation] : null
 
   useLayoutEffect(() => {
     if (!confirmation || !dialog.current) return
     const element = dialog.current
-    const previous = document.activeElement
+    const previous = confirmation === 'continue' ? continueButton.current : document.activeElement
     element.showModal()
     cancel.current?.focus({ preventScroll: true })
     return () => {
@@ -78,7 +80,9 @@ export function HomeScreen({
           </header>
           <div className="home-menu">
             <div className="home-actions" role="group" aria-label="Partie">
-              {canContinue && <button type="button" className="home-action home-main-action" disabled={busy} onClick={onContinue}>
+              {canContinue && <button type="button" ref={continueButton} className="home-action home-main-action" disabled={busy} onClick={async () => {
+                if (await onContinue() === 'confirm') setConfirmation('continue')
+              }}>
                 <Play size={18} aria-hidden="true" />Continuer
               </button>}
               <button type="button" className={`home-action ${canContinue ? 'home-secondary' : 'home-main-action'}`} disabled={busy}
@@ -119,6 +123,7 @@ export function HomeScreen({
           <button type="button" className="home-main-action" disabled={busy} onClick={() => {
             setConfirmation(null)
             if (confirmation === 'new') onNew()
+            else if (confirmation === 'continue') onConfirmContinue()
             else onRetry()
           }}>{copy.action}</button>
         </div>

@@ -12,6 +12,7 @@ export interface SurvivalChoice {
   intent: SurvivalIntent
   urgent: boolean
   arrivalSeconds?: number
+  transport?: Opportunity['mode']
   decision: AgentDecision
   reason: string
 }
@@ -119,14 +120,17 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
     // A meal in hand travels with its owner; eating it does not mark a place to return to.
     const carried = decision.type === 'eatStored' || (decision.type === 'eatMeat' &&
       view.meals?.portions.some(piece => piece.id === decision.targetId && piece.held))
-    if (!carried) intent.destination = { x: target.x, y: target.y, ...(target.id && { id: target.id }) }
+    if (!carried) {
+      intent.destination = { x: target.x, y: target.y, ...(target.id && { id: target.id }) }
+      intent.evidence = chosen.option.evidence
+    }
     const quarry = view.nearby.find(subject => subject.kind === 'prey' && subject.id === target.id)
     if (quarry) {
       intent.hunt = hunt?.id === quarry.id && hunt.retryAt === undefined ? hunt : {
         id: quarry.id, distance: quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry), progressAt: view.time,
       }
     }
-    return { intent, urgent, decision, arrivalSeconds: chosen.option.seconds, reason: changedHunt + reason }
+    return { intent, urgent, decision, arrivalSeconds: chosen.option.seconds, transport: chosen.option.mode, reason: changedHunt + reason }
   }
   intent.searching = true
   if (chosen.need === 'food') {
