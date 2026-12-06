@@ -87,3 +87,22 @@ Les tests du moteur comparent la position et la décision sur deux mondes identi
 | Carte procédurale 42091, même fondateur ordinaire et même état aléatoire 73 | Première gorgée à 17,10 s | 213 cases parcourues distinctes, aucune observation d’eau douce à une décision, décès par le froid à 100,75 s |
 
 Sur cette dernière carte, l’Illuminé atteint toujours l’eau à 7,05 s. Sur un autre terrain, la présence d’un passage dans le chenal permet à l’ordinaire de boire à 10,10 s. Si le chenal coupe entièrement le terrain, aucun rappel vers la rive inaccessible et aucune gorgée n’ont été observés en deux minutes. Ces essais vérifient les mécanismes et illustrent aussi l’effet du choix initial de direction sur la survie d’un individu.
+
+## 7. Audit de la mémoire des ressources et correction en 0.18.0
+
+En 0.17, marcher sur une nouvelle partie de l’île agrandissait déjà la carte personnelle du relief. Le carnet des humains ordinaires ne situait que l’eau et deux types de baies. L’Illuminé conservait un autre carnet pour la nourriture et l’eau. Les matières existaient dans le moteur, mais les possibilités de manipulation de l’humain ordinaire apparaissaient généralement à moins d’une case. Une branche pouvait donc être visible sur la carte du joueur sans devenir une destination pour la personne. Le simple comptage de cases parcourues masquait ce défaut.
+
+| Étape du comportement | Règle vérifiable |
+|---|---|
+| Choisir où explorer | Parmi les passages accessibles, le cerveau estime le terrain inconnu qui pourrait se découvrir. Un passage répété ou dangereux et la durée du trajet entrent dans la décision. |
+| Remarquer ce qui se trouve là | L’adaptateur du moteur fournit ce qui est visible depuis la position de la personne. Un morceau de bois posé par terre, du bois encore sur un arbre et un outil fabriqué gardent leur nature physique et leurs conditions de prélèvement. |
+| S’en souvenir en quittant les lieux | Les deux profils utilisent le même carnet personnel borné. L’identité d’une pièce suit la matière. Une nouvelle observation peut corriger son état, sa position ou l’endroit où elle a disparu. Le tri conserve plusieurs familles. Le souvenir d’un animal vieillit plus vite que celui d’un arbre. |
+| Décider d’y retourner | Un ordinaire peut faire un détour pour examiner une matière jamais manipulée, ou chercher du gibier si la chasse lui a déjà procuré de la nourriture. Un Illuminé peut chercher un matériau pour un ouvrage en cours. Se déplacer en direction d’un souvenir consomme du temps et de l’énergie. |
+| Vérifier et agir | En arrivant, le geste dépend de ce qui se trouve réellement à portée. Le retour vers une place vide est aussi un résultat. Le carnet en tient compte pour les décisions suivantes. |
+| Reprendre sa partie | La sauvegarde enregistre les observations de chacun, leur ancienneté et leurs vérifications. Une ancienne partie retrouve les lieux attestés dans ses propres carnets. |
+
+Le test décisif utilise deux copies du même monde. Une personne voit une ressource, s’en éloigne, puis une seule copie déplace ou retire la ressource pendant son absence. Elle doit d’abord revenir vers les mêmes coordonnées dans les deux copies. La suite doit diverger au moment où elle peut constater la différence. Les tests couvrent aussi un chantier dont la fibre manque, la vérification d’une piste de gibier et le refus d’un trajet à travers un obstacle. [Matières](tests/materialInvestigation.test.ts) · [Chantiers](tests/explorationProjets.test.ts) · [Pistes alimentaires](tests/rememberedForaging.test.ts) · [Reprise](tests/locationMemoryStorage.test.ts)
+
+**Résultats sur deux versions du moteur.** Sur la prairie de contrôle, à graine et conditions identiques, l’humain ordinaire curieux et rassasié prend une branche initialement à dix cases à 9,05 secondes simulées en 0.18. En 0.17, la même branche reste au sol durant les 57 secondes de l’essai. Sur le trajet interrompu pour boire, une pierre observée au départ est reprise à 19,05 secondes en 0.18. Dans la variante où une branche a été retirée pendant l’absence, l’Illuminée revient à son ancienne position et la consigne vide à 14 secondes.
+
+**Coût mesuré.** Sur une sauvegarde identique, six passages alternés par version après échauffement, la médiane pour sept secondes simulées sous Node et sans Canvas passe de 354 à 369 ms à 32 habitants et de 780 à 1 075 ms à 100 habitants. Ces chiffres mesurent le moteur sur la machine de test. La cadence sur téléphone dépend aussi du rendu et du matériel.

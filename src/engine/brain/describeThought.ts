@@ -2,6 +2,7 @@ import type { AgentDecision, AgentPerception, HideMotive, PerceivedEntity } from
 import type { Human } from '../../types/simulation'
 import type { MaterialAction } from '../../types/materials'
 import type { ActionOutcome } from '../actionOutcome'
+import { materialNames } from '../materials'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'les baies ambrées', berry_toxic: 'les baies pourpres',
@@ -76,6 +77,11 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
         : 'Je cherche le morceau de viande que je voulais goûter.'
     }
     case 'move': {
+      if (decision.reason === 'examineMaterial' && decision.materialSite) {
+        const material = materialNames[decision.materialSite.kind]
+        return decision.materialSite.recalled ? `Je retourne voir la matière que j’ai repérée ici (${material}).` :
+          `Je me rapproche pour examiner ce que j’aperçois (${material}).`
+      }
       if (decision.reason === 'followPrint') return view.senses?.trailValue && view.senses.trailValue > 0
         ? 'Des marques comme celles-ci m’ont déjà mené vers un animal. Je vais suivre leur direction.'
         : 'Ces marques vont dans cette direction. Je vais voir où elles mènent.'
@@ -94,6 +100,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       if (decision.reason === 'startled') return 'Cet endroit me fait encore peur. Je vais prendre mes distances.'
       if (decision.reason === 'regroup') return 'Je me rapproche d’une personne en qui j’ai confiance en m’éloignant du danger.'
       if (decision.reason === 'recall' && decision.recalledResource) {
+        if (decision.recalledResource === 'prey') return 'J’ai faim. Je retourne là où j’ai vu du gibier pour voir s’il y en a encore.'
+        if (decision.recalledResource === 'meat') return 'Je me souviens avoir vu de la viande ici. Je vais vérifier son état.'
         const water = decision.recalledResource === 'fresh_water' || decision.recalledResource === 'salt_water'
         return water ? 'J’ai soif. Je retourne vérifier le point d’eau que j’ai aperçu.' :
           'J’ai faim. Je retourne voir si les baies que j’ai aperçues sont encore là.'

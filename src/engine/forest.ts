@@ -292,7 +292,7 @@ function harvestRecord(world: World, id: string): TreeHarvest | undefined {
   return index.get(id)
 }
 
-function availableBranchKg(world: World, tree: ForestTree): number {
+export function availableBranchKg(world: World, tree: ForestTree): number {
   if (!treeAlive(world, tree)) return 0
   const capacity = treeBranchCapacity(tree)
   const harvest = harvestRecord(world, tree.id)

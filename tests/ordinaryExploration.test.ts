@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { recalledTerrain, terrainCell } from '../src/engine/illumination/explorationMemory'
-import { ordinaryRouteTo } from '../src/engine/illumination/routes'
+import { frontierGain, ordinaryRouteTo } from '../src/engine/illumination/routes'
 import { createFounder } from '../src/engine/mapGenerator'
 import { chooseOrdinarySurvey, maxSurveySectors, ordinaryTerrainPatches, recordOrdinaryExploration } from '../src/engine/ordinaryExploration'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
@@ -127,4 +127,30 @@ test('la carte et les secteurs visités restent bornés, et la perception est d�
   view.exploration.terrain[0].land[0] ^= 1
   assert.deepEqual(person.exploration?.terrain, saved.terrain)
   assert.deepEqual(person.exploration?.visits, saved.visits)
+})
+
+test('la curiosité mesure le terrain encore à découvrir derrière chaque bord de la carte personnelle', () => {
+  const seen = new Set(['0,0', '0,1', '0,-1', '-1,0'])
+  const terrain = (x: number, y: number) => seen.has(x + ',' + y) ? terrainCell.open : terrainCell.unseen
+  const deepFrontier = frontierGain(terrain, 0, 0)
+  seen.add('2,0')
+  assert.ok(deepFrontier > frontierGain(terrain, 0, 0), 'un simple trou sur la carte apporte moins de terrain neuf')
+  seen.add('1,0')
+  assert.equal(frontierGain(terrain, 0, 0), 0)
+})
+
+test('une halte pour examiner une trouvaille préserve brièvement la destination de prospection', () => {
+  const world = atlas(30, 5, { x: 10.5, y: 2.5 }), [person] = world.humans
+  const view = perceive(world, person)
+  const route = chooseOrdinarySurvey(view, { x: 1, y: 0 })
+  assert.ok(route)
+  recordOrdinaryExploration(person, view, { type: 'move', reason: 'explore', direction: route.direction },
+    { target: route.destination, distance: route.distance })
+  world.elapsedSeconds++
+  const atStop = perceive(world, person)
+  recordOrdinaryExploration(person, atStop, { type: 'manipulate', action: { gesture: 'take', targetId: 'branche' } })
+  assert.deepEqual(person.exploration?.destination, atStop.exploration?.destination)
+  world.elapsedSeconds += 20
+  const later = perceive(world, person).exploration
+  assert.ok(!later?.destination && !later?.failed?.length, 'une halte prolongée ne déclare pas le passage infranchissable')
 })

@@ -194,6 +194,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Carte personnelle et ressources découvertes (0.18.0)
+
+Chaque humain conserve jusqu’à 32 observations géographiques. La même mémoire sert avant et après l’illumination. Elle situe les matières libres ou à prélever, les dépôts, les outils, les végétaux, les points d’eau, les êtres vivants, les dépouilles, les abris, les feux et les pirogues. Chaque observation garde sa date. Un stock épuisé, un objet vu porté et une place vérifiée vide correspondent à trois observations distinctes. Les objets déplacés hors de vue gardent leur dernière position connue. Un enfant commence avec une carte vierge.
+
+Sur un terrain inconnu, la curiosité favorise les bords accessibles depuis lesquels il reste du terrain à observer. Un besoin, une expérience utile ou un projet peuvent justifier le retour vers une ressource déjà remarquée. Le moteur vérifie l’existence, la portée, la quantité et le geste possible à l’arrivée. L’humain ordinaire peut examiner une matière inconnue. Son efficacité s’apprend par les effets du geste. L’Illuminé peut se servir de ses propres observations pour approvisionner un chantier. L’illumination lui laisse les mêmes contraintes de perception et de déplacement.
+
+**Fiche → Mémoire → Ressources aperçues** présente les observations de la personne sélectionnée, filtrables par famille, avec position, état et ancienneté. Les parties de la 0.17 conservent leurs observations attestées à la reprise. Les nouvelles familles entrent dans la mémoire au fil de l’exploration.
+
 ### Prospection, points d’eau et curiosité (0.17.0)
 
 L’humain ordinaire conserve une carte personnelle bornée du sol observé et des secteurs visités. Il peut prolonger un trajet vers la limite de ce terrain, essayer un autre passage après un blocage et revisiter un secteur ancien. Un lieu entièrement reconnu peut le conduire à s’arrêter. Les sens, les besoins physiologiques et les actions disponibles continuent d’être évalués pendant la marche.

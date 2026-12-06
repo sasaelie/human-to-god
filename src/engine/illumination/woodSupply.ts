@@ -2,6 +2,7 @@ import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { WOOD_BILLET_KG, woodcutReach } from '../woodcutting'
 import { routeTo } from './routes'
 import { chooseStoneSearch, type WoodTrip } from './woodSearch'
+import type { HutTrip } from './huts'
 
 export interface BuildingChoice {
   decision: AgentDecision
@@ -9,6 +10,7 @@ export interface BuildingChoice {
   excursionSeconds?: number
   preparingCutter?: true
   woodTrip?: WoodTrip
+  hutTrip?: HutTrip
 }
 
 /** A trunk is worth working only for an identified shortage at a viable building site. */

@@ -119,9 +119,10 @@ test('la fiche distingue des baies vues pour la première fois du retour vers un
   engine.advance(TICK_SECONDS)
   assert.match(human.thought!.text, /baies ambrées/)
   assert.match(human.illuminationMind!.thought!, /baies comestibles/)
-  world.resources.length = 0
-  human.illuminationMind = { landmarks: [{ kind: 'food', x: 27.5, y: 6.5, at: 0 }] }
+  assert.ok(human.locationSightings?.some(place => place.id === 'fruit'))
+  human.x = 28.5
   const fromMemory = sight()
+  assert.ok(!fromMemory.nearby.some(entity => entity.id === 'fruit'))
   const recalled = chooseSurvival(fromMemory)?.decision
   assert.ok(recalled?.type === 'move' && recalled.reason === 'recall')
   assert.match(describeThought(fromMemory, recalled), /souviens/)

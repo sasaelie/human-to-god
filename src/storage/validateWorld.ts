@@ -26,7 +26,7 @@ import { validCaveSmoke } from '../engine/caveSmoke'
 import { validTracks } from '../engine/tracks'
 import { validWolfScents } from '../engine/scent'
 import { maxFailedSurveys, maxSurveySectors, ordinaryTerrainPatches, surveySectorSize } from '../engine/ordinaryExploration'
-import { MAX_RESOURCE_SIGHTINGS } from '../engine/brain/resourceSightings'
+import { isLocationObservation, MAX_LOCATION_SIGHTINGS, MAX_RESOURCE_SIGHTINGS } from '../engine/brain/resourceSightings'
 import { validSensoryMemory } from '../types/sensoryMemory'
 import { validCaveResidents } from '../engine/caves'
 import { validShelterMemory } from '../types/shelterMemory'
@@ -105,7 +105,8 @@ function validActionOutcome(value: unknown, now: number, inside: (point: Fields)
     const direction = value.direction
     return (value.state === 'refused' || value.state === 'walking' || value.state === 'blocked' || value.state === 'arrived') &&
       nonNegative(value.distance) && record(value.position) && inside(value.position) && record(direction) &&
-      finite(direction.x) && finite(direction.y) && Math.abs(Math.hypot(direction.x, direction.y) - 1) < 1e-8
+      finite(direction.x) && finite(direction.y) && Math.abs(Math.hypot(direction.x, direction.y) - 1) < 1e-8 &&
+      optional(value.materialSite, site => record(site) && text(site.id) && text(site.kind) && materialNames.has(site.kind))
   }
   if (value.kind === 'manipulate') {
     const action = value.action
@@ -181,6 +182,7 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
       !optional(value.terrain, terrain => validExplorationMemory(terrain, width, height)) ||
       !optional(value.checkedSites, checkedSites) ||
       !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
+      !optional(value.hutTrip, trip => record(trip) && place(trip.site) && (trip.need === 'frame' || trip.need === 'cover')) ||
       !optional(value.toolStones, items => list(items, place, 4)) ||
       !optional(value.woodTrip, p => record(p) && (p.project === 'cabane' || p.project === 'pirogue') &&
         text(p.treeId) && p.treeId.length <= 160 && place(p.origin) && at(p.startedAt) && optional(p.destination, place) &&
@@ -224,6 +226,16 @@ function validResourceSightings(value: unknown, elapsed: number, inside: (point:
       finite(sighting.seenAt) && between(at, sighting.seenAt, elapsed + 1e-8)), MAX_RESOURCE_SIGHTINGS)
 }
 
+function validLocationSightings(value: unknown, elapsed: number, inside: (point: Fields) => boolean): boolean {
+  return list(value, sighting => record(sighting) && inside(sighting) && isLocationObservation(sighting) &&
+    sighting.objectId === undefined && sighting.inReach === undefined && sighting.gestures === undefined && sighting.contact === undefined &&
+    between(sighting.seenAt, 0, elapsed + 1e-8) && optional(sighting.lastPresentAt, at =>
+      finite(sighting.seenAt) && between(at, 0, sighting.seenAt)) &&
+    optional(sighting.handledAt, at => sighting.family === 'material' && between(at, 0, elapsed + 1e-8)) &&
+    optional(sighting.checkedEmptyAt, at => finite(sighting.seenAt) && between(at, sighting.seenAt, elapsed + 1e-8)),
+  MAX_LOCATION_SIGHTINGS)
+}
+
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
@@ -256,7 +268,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.lastAction, outcome => validActionOutcome(outcome, elapsedSeconds, inside))) return false
   if (!optional(person.exploration, exploration => validOrdinaryExploration(exploration, width, height, elapsedSeconds, inside)) ||
-      !optional(person.resourceSightings, sightings => validResourceSightings(sightings, elapsedSeconds, inside))) return false
+      !optional(person.resourceSightings, sightings => validResourceSightings(sightings, elapsedSeconds, inside)) ||
+      !optional(person.locationSightings, sightings => validLocationSightings(sightings, elapsedSeconds, inside))) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   const thermalIndex = (value: unknown) => between(value, -100, 100)

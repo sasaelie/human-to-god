@@ -51,6 +51,7 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
     candidates.push(offer)
   }
   const hut = chooseHut(view)
+  if (hut?.hutTrip && view.illuminationMind?.hutTrip) return { ...hut, pursuit: 'hut' }
   const boat = chooseCanoe(view)
   // Keep the only suitable stone for a recognised timber shortage instead of shaping a different tool with it.
   if (!hut?.preparingCutter && !boat?.preparingCutter) {

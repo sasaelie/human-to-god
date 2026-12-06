@@ -5,6 +5,7 @@ import { deleteDB, openDB } from 'idb'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { archiveDeath } from '../src/engine/family'
+import { restoreLocationSightings } from '../src/engine/brain/legacyLocationMemory'
 import { MAX_RESOURCE_SIGHTINGS, type ResourceSighting } from '../src/engine/brain/resourceSightings'
 import { maxFailedSurveys, maxSurveySectors, ordinaryTerrainPatches, surveySectorSize } from '../src/engine/ordinaryExploration'
 import { isValidWorld } from '../src/storage/validateWorld'
@@ -48,6 +49,7 @@ test('la reprise conserve une prospection en cours, une berge vue mais bloquée 
   const [walker, illuminated] = world.humans
   const memory = observations(world)
   Object.assign(walker, memory)
+  restoreLocationSightings(walker)
   illuminated.illuminatedAtAge = illuminated.age
   illuminated.illuminationMind = { terrain: structuredClone(memory.exploration.terrain) }
   archiveDeath(world, world.animals.pop()!)

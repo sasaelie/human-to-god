@@ -1,4 +1,4 @@
-import type { ResourceSighting } from '../engine/brain/resourceSightings'
+import type { LocationSighting, ResourceSighting } from '../engine/brain/resourceSightings'
 import type { IlluminationMind } from '../engine/illumination/mind'
 import type { ActionOutcome } from '../engine/actionOutcome'
 import type { AnimalTrack } from './tracks'
@@ -158,6 +158,7 @@ export interface Human extends Entity {
   language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   resourceSightings?: ResourceSighting[]
+  locationSightings?: LocationSighting[]
   spatialMemory: SpatialMemory[]
   logs: string[]
   /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */

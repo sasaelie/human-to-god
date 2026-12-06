@@ -277,3 +277,9 @@
 }
 @media (prefers-reduced-motion: reduce) { .obs-dialog[open] { animation: none; } }
 .obs-fauna-learning { margin: 7px 0; color: var(--obs-muted); font-size: .78rem; }
+
+.obs-sightings > p, .obs-sightings > label { color: var(--obs-muted); font-size: .79rem; }
+.obs-sightings > label { display: flex; align-items: center; gap: .6rem; }
+.obs-sightings select, .obs-sightings > button { border: 1px solid var(--obs-edge); border-radius: 6px; background: #19313a; color: #e4eee7; min-height: 36px; padding: 3px 8px; font-size: .8rem; }
+.obs-sightings select { max-width: 100%; }
+.obs-sightings .obs-places strong::first-letter { text-transform: uppercase; }

@@ -10,6 +10,7 @@ import { recordIntention, type Intention } from './illumination/mind'
 import { recordOrdinaryExploration } from './ordinaryExploration'
 import { describeActionOutcome, describeThought, withActionFeedback } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
+import { recordLocationSightings } from './brain/resourceSightings'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, learnFromExposure, perceive, senseContext } from './systems/interactionSystem'
@@ -190,7 +191,6 @@ export class SimulationEngine {
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const view = perceive(this.world, human, context, perceptionIndex, signs)
-        if (!view.illuminated) human.resourceSightings = view.resourceSightings?.map(place => ({ ...place }))
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })
         if (decision.type === 'rally') displayRequested = true
@@ -201,6 +201,7 @@ export class SimulationEngine {
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)
+        recordLocationSightings(human, view)
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { World } from '../src/types/simulation'
 import type { AgentDecision } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
-import { observeResourceSites, revisitResource } from '../src/engine/brain/resourceSightings'
+import { observeResourceSites, projectResourceSightings, revisitResource } from '../src/engine/brain/resourceSightings'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { perceive } from '../src/engine/systems/interactionSystem'
@@ -34,7 +34,7 @@ test('une source seulement aperçue peut guider un retour hors de vue, puis une 
   const { world, person, spring } = clearing()
   const observer = new SimulationEngine(world, new Stay())
   observer.advance(0.05)
-  const sight = person.resourceSightings?.find(site => site.kind === 'fresh_water')
+  const sight = projectResourceSightings(person.locationSightings)?.find(site => site.kind === 'fresh_water')
   assert.ok(sight && sight.x === spring.x && sight.y === spring.y)
   assert.equal(person.waterKnowledge?.fresh_water.confidence ?? 0, 0)
   assert.equal(person.spatialMemory.some(memory => memory.kind === 'water'), false)
@@ -59,20 +59,20 @@ test('un fruit disparu est révisé seulement quand son lieu est revu, et un fru
     regrowthRemaining: 0 }
   world.resources.push(berry)
   observer.advance(0.05)
-  const originallySeen = person.resourceSightings?.find(site => site.kind === berry.kind)
+  const originallySeen = projectResourceSightings(person.locationSightings)?.find(site => site.kind === berry.kind)
   assert.ok(originallySeen)
   assert.equal(person.knowledge.berry_toxic.confidence, 0)
   berry.regrowthRemaining = 90
   person.x -= 16
   observer.advance(1)
-  assert.equal(person.resourceSightings?.find(site => site.kind === berry.kind)?.checkedEmptyAt, undefined)
+  assert.equal(projectResourceSightings(person.locationSightings)?.find(site => site.kind === berry.kind)?.checkedEmptyAt, undefined)
   person.x = berry.x - 1
   observer.advance(1)
-  const empty = person.resourceSightings?.find(site => site.kind === berry.kind)
+  const empty = projectResourceSightings(person.locationSightings)?.find(site => site.kind === berry.kind)
   assert.ok(empty && empty.checkedEmptyAt !== undefined && empty.checkedEmptyAt > empty.seenAt)
   berry.regrowthRemaining = 0
   observer.advance(1)
-  assert.equal(person.resourceSightings?.find(site => site.kind === berry.kind)?.checkedEmptyAt, undefined)
+  assert.equal(projectResourceSightings(person.locationSightings)?.find(site => site.kind === berry.kind)?.checkedEmptyAt, undefined)
   assert.equal(person.knowledge.berry_toxic.confidence, 0)
 })
 
@@ -82,12 +82,17 @@ test('l’Illumination conserve les passages et points d’eau personnellement o
   engine.advance(0.05)
   const terrain = structuredClone(person.exploration?.terrain)
   const visited = person.exploration?.visits.map(({ x, y }) => ({ x, y }))
+  const sightings = structuredClone(person.locationSightings)
   assert.ok(terrain?.length && observeResourceSites(perceive(world, person))?.length)
-  assert.ok(visited?.length)
+  assert.ok(visited?.length && person.exploration)
+  const destination = { x: person.x + 1, y: person.y }
+  person.exploration.destination = { ...destination, progressAt: world.elapsedSeconds, remaining: 1 }
   assert.equal(engine.usePower({ power: 'illuminate', humanId: person.id }).ok, true)
+  assert.deepEqual(person.illuminationMind?.survey, destination)
   assert.deepEqual(person.illuminationMind?.terrain, terrain)
   assert.deepEqual(person.illuminationMind?.visited, visited)
-  assert.ok(person.illuminationMind?.landmarks?.some(site => site.kind === 'water' && site.x === spring.x && site.y === spring.y))
+  assert.deepEqual(person.locationSightings, sightings)
+  assert.ok(perceive(world, person).illuminationMind?.landmarks?.some(site => site.kind === 'water' && site.x === spring.x && site.y === spring.y))
   assert.equal(person.spatialMemory.some(site => site.kind === 'water'), false)
   assert.ok(isValidWorld(structuredClone(world)))
 })
@@ -97,7 +102,7 @@ test('perdre de vue une berge bloquée ne transforme pas le passage en raccourci
   for (let y = 0; y < world.height; y++) world.tiles[y * world.width + 28].biome = 'deep_water'
   const watcher = new SimulationEngine(world, new Stay())
   watcher.advance(0.05)
-  const sight = person.resourceSightings?.find(site => site.kind === 'fresh_water')
+  const sight = projectResourceSightings(person.locationSightings)?.find(site => site.kind === 'fresh_water')
   assert.ok(sight?.directPathBlocked)
   person.x = 16.5
   person.thirst = 74

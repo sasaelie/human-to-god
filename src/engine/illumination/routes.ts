@@ -330,6 +330,13 @@ export function ordinaryRouteTo(view: AgentPerception, target: Readonly<Position
   return findRoute(view, target, reach, view.exploration?.terrain, allowFrontier)
 }
 
+/** A remembered place beyond the local map can justify a safe next step while the full path is still unknown. */
+export function routeToObservedPlace(view: AgentPerception, site: Readonly<Position> & { directPathBlocked?: true }, reach: number): KnownRoute | undefined {
+  const knownTerrain = view.illuminated ? view.illuminationMind?.terrain : view.exploration?.terrain
+  const path = findRoute(view, site, reach, knownTerrain, !site.directPathBlocked)
+  if (path && (path.complete || !site.directPathBlocked)) return path
+}
+
 function findRoute(view: AgentPerception, target: Readonly<Position>, reach: number, prior?: ExplorationMemory, allowFrontier = false): KnownRoute | undefined {
   const nav = view.navigation
   if (!nav || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return
@@ -414,6 +421,16 @@ export function routeOffFire(view: AgentPerception): KnownRoute | undefined {
 
 function frontier(terrain: RememberedTerrain, x: number, y: number): boolean {
   return cardinal.some(([dx, dy]) => terrain(x + dx, y + dy) === unseen)
+}
+
+/** Estimate the next view using this individual's chart. Count the second cell only behind an unseen edge. */
+export function frontierGain(terrain: RememberedTerrain, x: number, y: number): number {
+  let gain = 0
+  for (const [dx, dy] of cardinal) {
+    if (terrain(x + dx, y + dy) !== unseen) continue
+    gain += terrain(x + 2 * dx, y + 2 * dy) === unseen ? 1.5 : 1
+  }
+  return gain
 }
 
 interface RememberedStep { x: number; y: number; via: number; cost: number; settled?: true }
@@ -524,13 +541,12 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
   const tree = routes(view)
   if (!tree) return
   const terrain = recalledTerrain(memory)
-  const noveltyAt = (x: number, y: number) => cardinal.reduce((count, [dx, dy]) => count + Number(terrain(x + dx, y + dy) === unseen), 0)
   if (previous && distance(view, previous) > 0.4 && !rejected(previous)) {
     const node = indexOf(tree.nav, previous)
-    if (node >= 0 && tree.parent[node] >= 0 && noveltyAt(Math.floor(previous.x), Math.floor(previous.y))) {
+    if (node >= 0 && tree.parent[node] >= 0 && frontierGain(terrain, Math.floor(previous.x), Math.floor(previous.y))) {
       return itinerary(view, tree, node, centerOf(tree.nav, node))
     }
-    if (noveltyAt(Math.floor(previous.x), Math.floor(previous.y))) {
+    if (frontierGain(terrain, Math.floor(previous.x), Math.floor(previous.y))) {
       const step = rememberedPaths(tree, terrain).pathTo(Math.floor(previous.x), Math.floor(previous.y))
       if (step) return followMemory(view, tree, step)
     }
@@ -539,7 +555,7 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
   for (const node of tree.reached) {
     if (node === tree.origin) continue
     const point = centerOf(tree.nav, node)
-    const novelty = noveltyAt(Math.floor(point.x), Math.floor(point.y))
+    const novelty = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
     if (!novelty || rejected(point)) continue
     const cost = rank(point, novelty, tree.costs[node])
     if (cost < best) { best = cost; chosen = node }
@@ -547,7 +563,7 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
   if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
   let distant: RememberedStep | undefined
   for (const step of rememberedPaths(tree, terrain).all()) {
-    const novelty = noveltyAt(step.x, step.y)
+    const novelty = frontierGain(terrain, step.x, step.y)
     const point = { x: step.x + 0.5, y: step.y + 0.5 }
     if (!novelty || rejected(point)) continue
     const cost = rank(point, novelty, step.cost)
@@ -582,10 +598,11 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
     const point = centerOf(tree.nav, node)
     if (node === tree.origin && distance(view, point) < 0.15) continue
     if (node === tree.origin && headsIntoBlock(blocked, point.x - view.x, point.y - view.y)) continue
-    if (!frontier(terrain, Math.floor(point.x), Math.floor(point.y))) continue
+    const gain = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
+    if (!gain) continue
     const alignment = (point.x - view.x) * heading.x + (point.y - view.y) * heading.y
     const revisiting = recentPlaces.reduce((cost, place) => Math.max(cost, 1 - distance(place, point) / 3), 0)
-    const score = tree.costs[node] - 0.25 * alignment + 1.5 * revisiting
+    const score = tree.costs[node] - 0.25 * alignment + 1.5 * revisiting - (0.25 + 0.95 * view.dna.curiosity) * gain
     if (score < best) { best = score; chosen = node }
   }
   if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))

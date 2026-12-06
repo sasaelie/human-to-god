@@ -1,4 +1,4 @@
-import type { MaterialAction, MaterialOutcome } from '../types/materials'
+import type { MaterialAction, MaterialKind, MaterialOutcome } from '../types/materials'
 import type { BerryKind, Human, Position, WaterKind } from '../types/simulation'
 import type { AgentPerception } from './brain/AgentBrain'
 import { describeActionOutcome, withActionFeedback } from './brain/describeThought'
@@ -13,6 +13,7 @@ type Walk = {
   direction: Position
   position: Position
   distance: number
+  materialSite?: { id: string; kind: MaterialKind }
 }
 
 type Manipulation = {

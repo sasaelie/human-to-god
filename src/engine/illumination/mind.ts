@@ -1,10 +1,13 @@
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import type { ShelterProject } from './projects'
-import { disprovedResource, type SurvivalIntent } from './survival'
+import type { SurvivalIntent } from './survival'
 import { rememberToolStone, settleWoodTrip, type WoodTrip } from './woodSearch'
 import { rememberTerrain, type ExplorationMemory } from './explorationMemory'
 import { describeActionOutcome, withActionFeedback } from '../brain/describeThought'
+import type { HutTrip } from './huts'
+import { HUT_COVER_KG, HUT_FRAME_KG } from '../hutStructure'
+import { observesCell } from './routes'
 
 export interface Landmark extends Position {
   kind: 'food' | 'water'
@@ -19,6 +22,7 @@ export interface IlluminationMind {
   checkedSites?: SurvivalIntent['rejected']
   toolStones?: Position[]
   woodTrip?: WoodTrip
+  hutTrip?: HutTrip
   flints?: import('./campCooking').SparkSite[]
   camp?: import('./campCooking').CampPlan
   occupation?: { focus: Pursuit; since: number; attempted: Partial<Record<Pursuit, number>> }
@@ -34,6 +38,7 @@ export interface IlluminationMind {
 
 export interface Intention {
   woodTrip?: WoodTrip
+  hutTrip?: HutTrip
   camp?: import('./campCooking').CampPlan
   pursuit?: Pursuit
   survey?: Position
@@ -45,24 +50,6 @@ export interface Intention {
 }
 
 export type ReportIntention = (intention: Intention) => void
-
-/** Recognising a resource adds a sighting. It never credits a drink, a meal or a neural trial. */
-function updateLandmarks(view: AgentPerception): Landmark[] {
-  const seen: Landmark[] = []
-  for (const entity of view.nearby) {
-    if (entity.kind !== 'fresh_water' && entity.kind !== 'berry_safe') continue
-    const kind = entity.kind === 'fresh_water' ? 'water' : 'food'
-    const sameKind = seen.filter(s => s.kind === kind)
-    if (sameKind.length >= 3 || sameKind.some(s => Math.hypot(s.x - entity.x, s.y - entity.y) < 3)) continue
-    seen.push({ kind, at: view.time, x: entity.x, y: entity.y })
-  }
-  const older = (view.illuminationMind?.landmarks ?? []).filter(site =>
-    !disprovedResource(view, site.kind, site) &&
-    !seen.some(s => s.kind === site.kind && Math.hypot(site.x - s.x, site.y - s.y) < 3))
-  // Keep the most recent observations of each resource, including when a shore contains many drinking sites.
-  const entries = [...seen, ...older]
-  return [...entries.filter(s => s.kind === 'water').slice(0, 6), ...entries.filter(s => s.kind === 'food').slice(0, 6)]
-}
 
 export function recordIntention(human: Human, view: AgentPerception, decision: AgentDecision, intention: Intention | undefined, explanation: string): void {
   if (!view.illuminated) return
@@ -91,6 +78,12 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   else if (!intention?.interrupted) delete mind.survival
   if (intention?.project && progressed) mind.project = intention.project
   if (intention?.camp && progressed) mind.camp = intention.camp
+  if (intention?.hutTrip && progressed) mind.hutTrip = intention.hutTrip
+  const hutTrip = mind.hutTrip
+  if (hutTrip && observesCell(view, hutTrip.site)) {
+    const hut = view.huts?.sites.find(site => site.x === hutTrip.site.x && site.y === hutTrip.site.y)
+    if (!hut || (hutTrip.need === 'frame' ? HUT_FRAME_KG - hut.frameKg : HUT_COVER_KG - hut.coverKg) <= 1e-8) delete mind.hutTrip
+  }
   const trip = settleWoodTrip(view, mind.woodTrip, intention?.woodTrip, acted)
   if (trip) mind.woodTrip = trip
   else delete mind.woodTrip
@@ -112,7 +105,6 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     visited.push({ x: view.x, y: view.y })
     if (visited.length > 16) visited.shift()
   }
-  mind.landmarks = updateLandmarks(view)
   const terrain = rememberTerrain(view, mind.terrain)
   if (terrain) mind.terrain = terrain
   mind.thought = withActionFeedback(thought, feedback)

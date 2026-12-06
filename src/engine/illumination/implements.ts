@@ -15,6 +15,7 @@ import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { threatPressure } from './protection'
 import { routeTo } from './routes'
+import { rememberedMaterialRoute, rememberedPieceMass } from './rememberedMaterials'
 
 export { implementNames, workingImplement, useImplement } from '../implementUse'
 export type { CraftedImplementKind } from '../../types/materials'
@@ -122,7 +123,23 @@ function chooseWorkshopAction(view: AgentPerception, forWoodcutting: boolean): C
     cost = units
     bestEstimate = estimate
   }
-  return best
+  if (best) return best
+  const needed = craftedImplementKinds.filter(kind => !workshop.equipped[kind] && (kind === 'stoneAxe') === forWoodcutting)
+  const free = view.illuminationProject?.freeKg ?? 0
+  const next = rememberedMaterialRoute(view, site => {
+    const mass = rememberedPieceMass(site)
+    if (mass > free) return false
+    if (site.form === 'tool') return needed.some(kind => site.tool === kind)
+    if (site.form !== 'loose' && (site.form !== 'attached' || site.kind !== 'branch')) return false
+    return needed.some(kind => acceptsStock(kind, site.kind, mass))
+  })
+  if (!next) return
+  const { route } = next
+  return {
+    decision: { type: 'move', reason: 'recall', direction: route.direction, waypoint: route.waypoint }, excursionSeconds: route.seconds,
+    thought: next.site.form === 'tool' ? 'Je retourne vérifier si l’outil aperçu est encore là.' :
+      'Je retourne vérifier si la matière aperçue peut servir à façonner mon outil.',
+  }
 }
 
 export function chooseCraft(view: AgentPerception): Choice | undefined {

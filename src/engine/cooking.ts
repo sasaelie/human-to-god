@@ -153,7 +153,7 @@ export function perceiveMeals(world: World, human: Human, vicinity: MaterialVici
       if (seen) visiblePortions.push({ id: seen.id, stage: seen.stage, x: seen.x, y: seen.y })
     }
   }
-  if (!bodyId && !portions.length && !visiblePortions.length) return
+  if (!bodyId && !portions.length && !visiblePortions.length && !memory?.raw && !memory?.cooked) return
   return { bodyId, portions, ...(visiblePortions.length && { visiblePortions }),
     fire: portions.some(p => p.held && p.stage === 'raw') ? visibleCookingFire(world, human, sight) : undefined,
     raw: memory?.raw && { ...memory.raw }, cooked: memory?.cooked && { ...memory.cooked },

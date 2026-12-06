@@ -49,9 +49,10 @@ export function observeOrdinaryExploration(view: AgentPerception, prior?: Ordina
   const last = view.lastAction
   if (target && distance(view, target) > epsilon) {
     const obstructed = last?.kind === 'move' && (last.state === 'blocked' || last.state === 'refused')
-    if (obstructed || view.time - target.progressAt >= progressWindow) {
+    const stalled = view.time - target.progressAt >= progressWindow
+    if (obstructed || (stalled && last?.kind === 'move')) {
       failed.push({ x: target.x, y: target.y, at: view.time })
-    } else {
+    } else if (!stalled) {
       snapshot.destination = { ...target }
     }
   }
@@ -70,6 +71,8 @@ export function recordOrdinaryExploration(human: Human, view: AgentPerception, a
   }
   human.exploration = exploration
   if (!survey || action.type !== 'move' || action.reason !== 'explore') {
+    // A brief examination at hand can interrupt a survey without erasing where the person was headed.
+    if (action.type === 'interact' || action.type === 'manipulate') return
     delete exploration.destination
     return
   }

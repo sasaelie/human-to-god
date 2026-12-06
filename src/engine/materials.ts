@@ -20,7 +20,7 @@ export const MATERIAL_PART_LIMIT = 6
 export const MATERIAL_HAND_LIMIT = 2
 export const MAX_PART_MASS = 50
 export const boneYields = { rabbit: 3, deer: 12, wolf: 8, ibex: 10, beaver: 5, fox: 6, human: 10 } as const satisfies Record<Remains['species'], number>
-const boneMassKg = { rabbit: 0.012, deer: 0.28, wolf: 0.11, ibex: 0.20, beaver: 0.06, fox: 0.05, human: 0.20 } as const
+export const boneMassKg = { rabbit: 0.012, deer: 0.28, wolf: 0.11, ibex: 0.20, beaver: 0.06, fox: 0.05, human: 0.20 } as const
 export const hideMassKg = { rabbit: 0.18, deer: 1.4, wolf: 0.83, ibex: 1.0, beaver: 0.45, fox: 0.36 } as const
 export const materialNames = {
   stone: 'pierre', branch: 'branche', fiber: 'fibre végétale', bone: 'os',
@@ -446,6 +446,7 @@ export interface MaterialVicinity {
   held: MaterialObject[]
   equipped: MaterialObject[]
   ground: { object: MaterialObject; distance: number }[]
+  groundWithinSight?: { object: MaterialObject; distance: number }[]
   looseHides: MaterialObject[]
   looseMeat: MaterialObject[]
 }
@@ -453,6 +454,8 @@ export interface MaterialVicinity {
 /** One read of the current positions for the crafting and manipulation senses of this decision. */
 export function materialsInReach(world: World, human: Human, sight = 0): MaterialVicinity {
   const result: MaterialVicinity = { held: [], equipped: [], ground: [], looseHides: [], looseMeat: [] }
+  if (sight > 0) result.groundWithinSight = []
+  const groundWithinSight = result.groundWithinSight
   const sightSquared = sight * sight
   for (const object of world.objects ?? []) {
     if (object.location.kind === 'carried') {
@@ -460,7 +463,8 @@ export function materialsInReach(world: World, human: Human, sight = 0): Materia
     } else {
       const distance = (human.x - object.location.x) ** 2 + (human.y - object.location.y) ** 2
       if (distance <= reachSquared) result.ground.push({ object, distance })
-      if (sight > 0 && distance <= sightSquared) {
+      if (groundWithinSight && distance <= sightSquared) {
+        groundWithinSight.push({ object, distance })
         if (wearableSpecies(object)) result.looseHides.push(object)
         if (object.parts[0]?.kind === 'meat') result.looseMeat.push(object)
       }

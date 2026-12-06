@@ -9,9 +9,10 @@ import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { workingImplement, useImplement } from '../implementUse'
-import { chooseSite } from './projects'
-import { routeTo, type KnownRoute } from './routes'
+import { chooseSite, type ProjectPerception } from './projects'
+import { observesCell, routeTo, type KnownRoute } from './routes'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
+import { rememberedMaterialRoute, rememberedPieceMass } from './rememberedMaterials'
 
 export { HUT_CAPACITY, HUT_COVER_KG, HUT_FRAME_KG, HUT_RADIUS, canEnterHut, hasHutSpaceForNewborn, hutComplete,
   hutOccupants, refreshHuts, validHuts, type Hut } from '../hutStructure'
@@ -26,6 +27,7 @@ type StockField = 'frameKg' | 'coverKg'
 type SiteView = Position & { frameKg: number; coverKg: number; occupants: number; inside: boolean; direct: boolean }
 export interface HutPerception { sites: SiteView[]; wetWeather: boolean }
 export type HutAction = { type: 'buildHut'; site: Position; objectId: string }
+export interface HutTrip { site: Position; need: 'frame' | 'cover' }
 type Choice = BuildingChoice
 
 export function observeHuts(world: World, human: Human): HutPerception | undefined {
@@ -45,6 +47,37 @@ function walk(view: AgentPerception, site: Position, reach: number, thought: str
   if (!way?.complete || way.distance <= 0.001) return
   return { thought, excursionSeconds: way.seconds,
     decision: { type: 'move', reason: 'approach', direction: way.direction, waypoint: way.waypoint } }
+}
+
+function gatherNearby(view: AgentPerception, pieces: ProjectPerception['pieces']): Choice | undefined {
+  const local = pieces.find(piece => piece.action)
+  if (local?.action) return { decision: { type: 'manipulate', action: local.action }, thought: 'Je prélève les matériaux de la cabane commune.' }
+  for (const piece of pieces) {
+    const trip = walk(view, piece.position, materialReach * 0.8, 'Je vais chercher les matériaux qui manquent à la cabane.')
+    if (trip) return trip
+  }
+}
+
+function seekRememberedMaterial(view: AgentPerception, site: Position, needs: (kind: MaterialKind) => boolean): Choice | undefined {
+  const free = view.illuminationProject?.freeKg ?? 0
+  const next = rememberedMaterialRoute(view, piece =>
+    needs(piece.kind) && (piece.form === 'loose' || piece.form === 'attached') && rememberedPieceMass(piece) <= free)
+  if (!next) return
+  const { route } = next
+  return {
+    hutTrip: { site: { x: site.x, y: site.y }, need: budget(next.site.kind) === frame ? 'frame' : 'cover' },
+    excursionSeconds: route.seconds, thought: 'Je retourne vérifier si les matériaux que j’ai vus sont encore là pour la cabane.',
+    decision: { type: 'move', reason: 'recall', direction: route.direction, waypoint: route.waypoint },
+  }
+}
+
+function continueHutTrip(view: AgentPerception, survey: ProjectPerception, trip: HutTrip): Choice | undefined {
+  const needs = (kind: MaterialKind) => budget(kind) === (trip.need === 'frame' ? frame : cover)
+  const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
+  const choice = pieces.some(piece => piece.held) ?
+    walk(view, trip.site, workReach * 0.8, 'Je rapporte les matériaux au chantier où j’ai laissé la cabane.') :
+    gatherNearby(view, pieces) ?? seekRememberedMaterial(view, trip.site, needs)
+  if (choice) return { ...choice, hutTrip: trip }
 }
 
 export function chooseHut(view: AgentPerception): Choice | undefined {
@@ -67,7 +100,15 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
     return
   }
   if (view.energy < 32 || view.hunger > 64 || (view.thirst ?? 0) > 60) return
-  let site = bestHutRoute(sites.filter(s => !hutComplete(s)), view, workReach * 0.8)?.site
+  const unfinished = sites.filter(s => !hutComplete(s))
+  const trip = view.illuminationMind?.hutTrip
+  const previous = trip && unfinished.find(s => s.x === trip.site.x && s.y === trip.site.y)
+  if (trip && !previous && !observesCell(view, trip.site)) {
+    const next = continueHutTrip(view, survey, trip)
+    if (next) return next
+  }
+  const existingSite = bestHutRoute(previous ? [previous] : unfinished, view, workReach * 0.8)?.site
+  let site = existingSite
   const looseWood = survey.buildingStock?.frameKg ?? 0
   let cutting: Choice | undefined
   if (!site) {
@@ -79,25 +120,23 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
     if (looseWood + epsilon < HUT_FRAME_KG / 2 && !cutting) return
     site = { ...candidate, frameKg: 0, coverKg: 0, inside: false, occupants: 0, direct: true }
   } else cutting = chooseWoodSupply(view, 'cabane', HUT_FRAME_KG - site.frameKg, looseWood)
-  const needs = (kind: MaterialKind) => {
+  const needs = (kind: MaterialKind): boolean => {
     const field = budget(kind)
-    return field && site[field] + epsilon < requirement[field]
+    return !!field && site[field] + epsilon < requirement[field]
   }
   const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
   const carried = pieces.find(piece => piece.held)
+  const resume = (choice?: Choice): Choice | undefined => choice && (trip && previous === site ? { ...choice, hutTrip: trip } : choice)
   if (carried) {
-    if (range(view, site) > workReach || !site.direct) return walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.')
-    return { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
-      thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
+    if (range(view, site) > workReach || !site.direct) return resume(walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.'))
+    return resume({ decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
+      thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' })
   }
-  if (cutting?.preparingCutter || cutting && looseWood <= epsilon) return cutting
-  const local = pieces.find(piece => piece.action)
-  if (local?.action) return { decision: { type: 'manipulate', action: local.action }, thought: 'Je prélève les matériaux de la cabane commune.' }
-  for (const piece of pieces) {
-    const trip = walk(view, piece.position, materialReach * 0.8, 'Je vais chercher les matériaux qui manquent à la cabane.')
-    if (trip) return trip
+  if (cutting?.preparingCutter || cutting && looseWood <= epsilon) {
+    const knownWood = existingSite && seekRememberedMaterial(view, existingSite, kind => budget(kind) === frame && needs(kind))
+    return knownWood || cutting
   }
-  return cutting
+  return resume(gatherNearby(view, pieces)) ?? (existingSite && seekRememberedMaterial(view, existingSite, needs)) ?? cutting
 }
 
 function bestHutRoute(sites: readonly SiteView[], view: AgentPerception, reach: number): { site: SiteView; way: KnownRoute } | undefined {

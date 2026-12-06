@@ -1,4 +1,7 @@
-import { observeResourceSites } from '../brain/resourceSightings'
+import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
+import { readLocationSightings } from '../brain/legacyLocationMemory'
+import { perceiveVisibleResources } from '../brain/visibleResources'
+import { visibleMaterialSite } from '../brain/visibleResources'
 import { assessSensoryExperience, beginTrail, noteBranchDeposit, perceiveSenses, placeRememberedWood, reviseHearthAfterBite } from '../brain/sensoryLearning'
 import { measuredKnowledgeFields } from '../../types/simulation'
 import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
@@ -38,7 +41,8 @@ import { applyInjury } from '../bodyHealth'
 import { canSeeAcrossRelief } from '../sight'
 import { approachContact, traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
-import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
+import { applyMaterialAction, craftMaterialSources, mainMaterial, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
+import { materialKinds } from '../../types/materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { visibleHide, visibleHides } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
@@ -56,7 +60,7 @@ const directions: readonly Position[] = [
   { x: 1, y: 0 }, { x: diagonal, y: diagonal }, { x: 0, y: 1 }, { x: -diagonal, y: diagonal },
   { x: -1, y: 0 }, { x: -diagonal, y: -diagonal }, { x: 0, y: -1 }, { x: diagonal, y: -diagonal },
 ]
-const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekMeal', 'seekCookingFire', 'followPrint', 'seekClearAir', 'seekRefuge', 'seekWoodSite'])
+const moveReasons = new Set(['explore', 'approach', 'avoid', 'recall', 'regroup', 'startled', 'thermalRecall', 'thermalAvoid', 'anticipateExposure', 'seekHide', 'seekMeal', 'seekCookingFire', 'followPrint', 'seekClearAir', 'seekRefuge', 'seekWoodSite', 'examineMaterial'])
 const techniqueField = { basket: 'craftKnowledge', barkGuard: 'guardKnowledge', hide: 'hideKnowledge' } as const
 
 type LocalEntity = Human | Animal | Resource
@@ -128,9 +132,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const observations: Observation[] = []
   const visiblePeers: Human[] = []
   const localShrubs: Resource[] = []
+  const shrubCandidates: Resource[] = []
   const visit = (entity: LocalEntity, order: number) => {
-    if ('regrowthRemaining' in entity && Math.abs(human.x - entity.x) <= 2 && Math.abs(human.y - entity.y) <= 2) {
-      localShrubs.push(entity)
+    if ('regrowthRemaining' in entity) {
+      const dx = human.x - entity.x, dy = human.y - entity.y
+      if (Math.abs(dx) <= RESOURCES.eatRadius && Math.abs(dy) <= RESOURCES.eatRadius) localShrubs.push(entity)
+      if (dx * dx + dy * dy <= SIGHT_RADIUS * SIGHT_RADIUS) shrubCandidates.push(entity)
     }
     const match = observe(world, human, entity, order, index)
     if (!match) return
@@ -175,8 +182,11 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
+    visibleResources: perceiveVisibleResources(world, human, surroundings, shrubCandidates, materialOptions, index),
     shelter: perceiveShelter(world, human, context.canopyCover ?? 0, materialOptions, surroundings.held, surroundings.ground),
     materialKnowledge: human.materialKnowledge?.map(practice => ({ ...practice })),
+    ...(human.illuminatedAtAge === undefined && surroundings.held.length &&
+      { heldMaterials: surroundings.held.map(piece => ({ id: piece.id, kind: mainMaterial(piece) })) }),
     neuralContext: { ...context },
     onBurningGround: world.fires?.some(fire => fire.fuel > 0 && fire.intensity > 0 &&
       fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x)),
@@ -211,16 +221,21 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     nearby,
     walkableDirections,
   }
+  const priorLocations = readLocationSightings(human)
+  const visibleResources = visibleResourceLocations(view, priorLocations)
+  const navigation = view.illuminated ? perceiveNavigation(world, human, nearby) :
+    perceiveNavigation(world, human, nearby, ordinaryNavigationRadius, false)
+  const observation = { ...view, navigation, visibleResources }
+  const locationSightings = observeLocationSites(observation, priorLocations)
+  const observed = { ...observation, locationSightings, resourceSightings: projectResourceSightings(locationSightings) }
   if (!view.illuminated) {
-    const navigation = perceiveNavigation(world, human, nearby, ordinaryNavigationRadius, false)
-    const local = { ...view, navigation }
-    return { ...local, exploration: observeOrdinaryExploration(local, human.exploration),
-      resourceSightings: observeResourceSites(local, human.resourceSightings) }
+    return { ...observed, exploration: observeOrdinaryExploration(observed, human.exploration) }
   }
-  const navigation = perceiveNavigation(world, human, nearby)
-  const local: AgentPerception = { ...view, navigation, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
+  const landmarks = projectLandmarks(locationSightings)
+  const illuminationMind = human.illuminationMind ?? (landmarks ? {} : undefined)
+  const local: AgentPerception = { ...observed, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
-    illuminationMind: human.illuminationMind && structuredClone(human.illuminationMind) }
+    illuminationMind: illuminationMind && { ...structuredClone(illuminationMind), landmarks } }
   return { ...local, courtship: meetingOpportunity(world, human, visiblePeers, peer => routeTo(local, peer, PHYSIOLOGY.reproductionRadius * 0.9)),
     illuminationProject: observeProject(world, human, local, surroundings),
     workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
@@ -521,7 +536,8 @@ export function applyDecision(
     const waypoint = decision.waypoint
     if (waypoint) {
       const illuminated = human.illuminatedAtAge !== undefined
-      if (!illuminated && decision.reason !== 'explore' && decision.reason !== 'approach' && decision.reason !== 'recall' ||
+      if (!illuminated && decision.reason !== 'explore' && decision.reason !== 'approach' && decision.reason !== 'recall' &&
+          decision.reason !== 'examineMaterial' ||
           !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
       const dx = waypoint.x - human.x, dy = waypoint.y - human.y
       const range = Math.hypot(dx, dy)
@@ -534,6 +550,22 @@ export function applyDecision(
       }
     } else if (!walkable(world, human, step)) {
       outcome.state = 'blocked'
+      return
+    }
+    if (decision.reason === 'examineMaterial') {
+      const motive = decision.materialSite
+      if (!waypoint || !motive || typeof motive.id !== 'string' || !motive.id || !materialKinds.includes(motive.kind)) return
+      if (motive.recalled) {
+        if (!human.locationSightings?.some(place => place.family === 'material' && place.id === motive.id && place.kind === motive.kind)) return
+      } else {
+        const material = visibleMaterialSite(world, human, motive.id, motive.kind)
+        if (!material || material.inReach) return
+      }
+      human.moveWaypoint = { ...waypoint }
+      human.activity = 'acting'
+      human.moveDirection = step
+      outcome.materialSite = { id: motive.id, kind: motive.kind }
+      outcome.state = 'walking'
       return
     }
     if (decision.reason === 'followPrint') {

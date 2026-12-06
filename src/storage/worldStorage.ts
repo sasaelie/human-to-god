@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { initializeHydrology } from '../engine/hydrology'
 import { ensureWaterKnowledge } from '../engine/brain/waterKnowledge'
+import { restoreLocationSightings } from '../engine/brain/legacyLocationMemory'
 import { HYDRATION, TICK_SECONDS } from '../engine/constants'
 import { cellAt } from '../engine/disasterTerrain'
 import { freezeFamilyRecord, isFrozenFamilyRecord } from '../engine/family'
@@ -202,6 +203,7 @@ function restore(state: unknown, terrain: unknown, keys: IDBValidKey[], chunks: 
   if (!isValidWorld(world, undefined, archive)) throw new UnreadableSaveError()
   if (state.version === 1) restoreV1BirthIntervals(world)
   restoreRecordedRevelations(world)
+  for (const human of world.humans) restoreLocationSightings(human)
   for (const entry of world.familyArchive ?? []) freezeFamilyRecord(entry)
   archive.reuseFrozenEntries()
   const restored: StoredWorld = { world, clock: state.clock, savedAt: state.savedAt, simulatedThrough }

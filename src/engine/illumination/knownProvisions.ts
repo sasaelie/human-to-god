@@ -1,3 +1,4 @@
+import { foragingClues } from '../brain/foragingMemory'
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
@@ -117,7 +118,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     return false
   }
   function approach(target: Destination, reach: number, extra: number, reason: string,
-    options: { hunt?: boolean; recall?: Opportunity['evidence']; subjectId?: string; cutting?: boolean; contact?: Readonly<Position> } = {}) {
+    options: { hunt?: boolean; recall?: Opportunity['evidence']; subjectId?: string; cutting?: boolean; uncertainFood?: boolean; contact?: Readonly<Position> } = {}) {
     const direct = options.contact && routeTo(view, options.contact)
     // The local contact comes from the same observation as drinking or harvesting. A detour can
     // still provide a safer bank when the direct approach ends near danger.
@@ -132,7 +133,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     const acquisition = DECISION_SECONDS + (options.hunt ? pursuitAllowance : options.cutting ? DECISION_SECONDS : 0)
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
-    const canBudget = path.complete && (!options.recall || !observesCell(view, target))
+    const canBudget = path.complete && !options.uncertainFood && (!options.recall || !observesCell(view, target))
     offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
   }
   for (const subject of view.nearby) {
@@ -180,7 +181,14 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     approach(point, 1, (2 - confidence) * 3, 'Je retourne vérifier ' + placeName[need] +
       (source === 'reported' ? ' qu’on m’a indiqué.' : ' que je connais.'), { recall: source })
   }
-  if (previous?.need === need && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) {
+  // A mobile animal or perishable portion is a lead, never a reserve for a later expedition.
+  if (need === 'food') for (const { site, subject, confidence } of foragingClues(view)) {
+    if (subject === 'prey' && view.energy < WILDLIFE.huntAttemptEnergy) continue
+    approach({ x: site.x, y: site.y }, 1, (2 - confidence) * (subject === 'prey' ? pursuitAllowance : DECISION_SECONDS),
+      subject === 'prey' ? 'Je vais vérifier le dernier endroit où j’ai vu du gibier.' : 'Je vais vérifier la viande que j’ai vue.',
+      { recall: 'remembered', uncertainFood: true })
+  }
+  if (previous?.need === need && previous.evidence !== 'remembered' && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) {
     recall(previous.destination, 1, previous.evidence === 'reported' ? 'reported' : 'remembered')
   }
   for (const place of view.spatialMemory) {

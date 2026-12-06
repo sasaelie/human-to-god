@@ -1,3 +1,4 @@
+import { recallLearnedFood } from './foragingMemory'
 import { checkedProvision, revisitResource } from './resourceSightings'
 import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
@@ -22,6 +23,7 @@ import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedE
 import { isWaterKind } from './waterKnowledge'
 import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
+import { chooseMaterialInvestigation, usableOrdinaryMaterialTrial } from './materialInvestigation'
 import { provisionDelay } from './provisionTravel'
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
@@ -542,7 +544,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     const failed = previous?.kind === 'manipulate' && previous.effect?.success === false &&
       view.time - previous.at <= DECISION_SECONDS + 1e-8 ? previous.action : undefined
     const trials = distinctTrials(view.materialOptions.filter(option => {
-      if (view.illuminated && option.revealedChange === false) return false
+      if (view.illuminated ? option.revealedChange === false : !usableOrdinaryMaterialTrial(view, option)) return false
       return !failed || option.gesture !== failed.gesture || option.targetId !== failed.targetId ||
         ('otherId' in option ? option.otherId : undefined) !== ('otherId' in failed ? failed.otherId : undefined)
     }))
@@ -562,6 +564,15 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
         trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / (trials.length * (1 + givingUpWarmth)),
       })
     }
+  }
+  const investigation = chooseMaterialInvestigation(view)
+  if (investigation) {
+    // An optional detour follows other viable gestures already available to the individual.
+    const alternative = options.reduce((best, option) => Math.max(best, option.score), 0)
+    if (investigation.decision.type === 'move' && alternative > 0.085 + 0.035 * view.dna.caution) {
+      investigation.score = Math.min(investigation.score, alternative)
+    }
+    options.push(investigation)
   }
   if (!view.basket) return options
   const carried = view.basket.berry
@@ -649,7 +660,7 @@ export class LocalLearningBrain implements AgentBrain {
     if (!view.illuminated) {
       const visible = ordinaryVisibleProvision(view, random)
       if (visible) return visible
-      const lead = revisitResource(view)
+      const lead = revisitResource(view) ?? recallLearnedFood(view)
       if (lead) return lead
       const search = provisionSearch(view, report)
       if (search) return search

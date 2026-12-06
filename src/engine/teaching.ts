@@ -1,4 +1,5 @@
 import type { Human, Knowledge, PracticalKind } from '../types/simulation'
+import { readLocationSightings } from './brain/legacyLocationMemory'
 import { readKnowledge, writeKnowledge, type LearningKind } from './brain/waterKnowledge'
 
 const practicalFields = {
@@ -51,24 +52,19 @@ export function illuminateKnowledge(human: Human): void {
   }
   human.knowledge.human = { ...human.knowledge.human, confidence: 1 }
   human.belief = { confidence: 1, source: 'revelation' }
-  if (human.exploration || human.resourceSightings?.length) {
+  const locations = readLocationSightings(human)
+  if (locations) human.locationSightings = locations
+  if (human.exploration) {
     const mind = human.illuminationMind ??= {}
-    if (human.exploration) {
-      if (human.exploration.terrain.length) mind.terrain ??= human.exploration.terrain
-      if (human.exploration.visits.length) {
-        mind.visited ??= human.exploration.visits.slice(-16).map(({ x, y }) => ({ x, y }))
-      }
-    }
-    const landmarks = mind.landmarks ??= []
-    for (const site of human.resourceSightings ?? []) {
-      if (site.checkedEmptyAt !== undefined || (site.kind !== 'fresh_water' && site.kind !== 'berry_safe')) continue
-      const kind = site.kind === 'fresh_water' ? 'water' : 'food'
-      if (landmarks.filter(place => place.kind === kind).length < 6) {
-        landmarks.push({ kind, at: site.seenAt, x: site.x, y: site.y })
-      }
+    const destination = human.exploration.destination
+    if (destination) mind.survey ??= { x: destination.x, y: destination.y }
+    if (human.exploration.terrain.length) mind.terrain ??= human.exploration.terrain
+    if (human.exploration.visits.length) {
+      mind.visited ??= human.exploration.visits.slice(-16).map(({ x, y }) => ({ x, y }))
     }
     delete human.exploration
-    delete human.resourceSightings
   }
+  delete human.resourceSightings
+  if (human.illuminationMind) delete human.illuminationMind.landmarks
   human.illuminatedAtAge = human.age
 }
