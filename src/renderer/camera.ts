@@ -19,7 +19,7 @@ export interface MapView {
 }
 
 const minZoom = 0.6
-const maxZoom = 5
+const maxZoom = 16
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 /** Screen coordinates are CSS pixels. Device-pixel scaling belongs to the renderer host. */
@@ -59,6 +59,11 @@ export class Camera {
   toWorld(point: Position): Position {
     const view = this.view
     return { x: (point.x - view.offsetX) / view.scale, y: (point.y - view.offsetY) / view.scale }
+  }
+
+  toScreen(point: Position): Position {
+    const view = this.view
+    return { x: point.x * view.scale + view.offsetX, y: point.y * view.scale + view.offsetY }
   }
 
   resize(width: number, height: number): void {

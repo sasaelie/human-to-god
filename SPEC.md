@@ -194,6 +194,12 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Observer un habitant sur la carte (0.16.0)
+
+Avec **Inspecter**, un premier toucher sur un humain affiche à gauche de la carte ses jauges de santé, de faim, de soif et d’énergie. Elles suivent la simulation pendant les déplacements de caméra et les changements de vitesse. **Fiche** ou un deuxième toucher sur le même humain ouvre sa fiche complète. Fermer cette fiche conserve la sélection. Toucher un autre humain change la sélection. La croix ou un toucher sur le fond de carte en mode Inspecter y met fin. Le panneau se retire au décès.
+
+La caméra agrandit la carte jusqu’à **1 600 %** avec deux doigts, la molette, le clavier ou les boutons de zoom. Les boutons gardent comme point d’ancrage l’humain sélectionné lorsqu’il est visible.
+
 ### Intégrité du monde, décisions et reprise (0.15.0)
 
 - Une pièce qui brûle ne peut plus servir à façonner un brassard. La carbonisation d’une pièce déjà équipée retire la protection quand sa matière disparaît. Si l’eau éteint un foyer, le bois restant devient du bois mouillé à la position du foyer. Une vague peut ensuite l’emporter.

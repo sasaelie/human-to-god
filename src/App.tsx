@@ -11,6 +11,7 @@ import { cellAt } from './engine/disasterTerrain'
 import { CompassRose } from './components/CompassRose'
 import { GodDock, initialChoices } from './components/GodDock'
 import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
+import { SelectedHumanPanel, type SelectedHuman } from './components/SelectedHumanPanel'
 import { LandmarkInspector, surveyLandmark, type LandmarkView } from './components/LandmarkInspector'
 import type { LandmarkHit } from './renderer/landmarkIllustration'
 import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
@@ -50,6 +51,18 @@ function entityCounts(world: World) {
     animals: world.animals.length,
     resources: world.resources.length,
   }
+}
+
+function readSelectedHuman(world: World, id: string, previous: SelectedHuman | null = null): SelectedHuman | null {
+  const human = world.humans.find(candidate => candidate.id === id && candidate.health > 0)
+  if (!human) return null
+  const health = Math.round(human.health)
+  const hunger = Math.round(human.hunger)
+  const thirst = human.thirst === undefined ? undefined : Math.round(human.thirst)
+  const energy = Math.round(human.energy)
+  if (previous?.id === id && previous.name === human.name && previous.health === health &&
+      previous.hunger === hunger && previous.thirst === thirst && previous.energy === energy) return previous
+  return { id, name: human.name, health, hunger, thirst, energy }
 }
 
 type Observation = ({ kind: 'person' } & HumanInspection) |
@@ -99,6 +112,7 @@ function Game({ simulation, restored, game }: GameProps) {
   const [notice, setNotice] = useState<{ text: string; teaching?: boolean } | null>(null)
   const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
+  const [selectedHuman, setSelectedHuman] = useState<SelectedHuman | null>(null)
   const target = useRef<ObservationTarget | null>(null)
   const canvas = useRef<GameCanvasHandle>(null)
 
@@ -126,6 +140,7 @@ function Game({ simulation, restored, game }: GameProps) {
     setClimate(previous => previous.season === next.season && previous.weather === next.weather &&
       previous.temperature === next.temperature && previous.windKph === next.windKph &&
       previous.relativeHumidity === next.relativeHumidity ? previous : next)
+    setSelectedHuman(previous => previous && readSelectedHuman(world, previous.id, previous))
     const watching = target.current
     if (!watching) return
     if (watching.kind === 'landmark') {
@@ -346,7 +361,9 @@ function Game({ simulation, restored, game }: GameProps) {
   }
 
   function inspectIndividual(id: string, initialTab?: 'Paroles') {
-    target.current = { kind: world.humans.some(h => h.id === id && h.health > 0) ? 'person' : 'nature', id, initialTab }
+    const person = readSelectedHuman(world, id)
+    setSelectedHuman(person)
+    target.current = { kind: person ? 'person' : 'nature', id, initialTab }
     refreshSnapshot()
   }
 
@@ -378,6 +395,7 @@ function Game({ simulation, restored, game }: GameProps) {
       return
     }
     if (power === 'inspect' && hit.landmark) {
+      setSelectedHuman(null)
       target.current = { kind: 'landmark', site: hit.landmark }
       setNotice(null)
       refreshSnapshot()
@@ -389,6 +407,7 @@ function Game({ simulation, restored, game }: GameProps) {
       return
     }
     if (power === 'inspect' && !layers.entities && !hit.treeId) {
+      setSelectedHuman(null)
       setNotice({ text: 'Touchez un arbre visible ou activez le calque Habitants et ressources.' })
       return
     }
@@ -410,6 +429,16 @@ function Game({ simulation, restored, game }: GameProps) {
       power === 'spawn_predator' ? game.onPower({ ...placement, power, species: choices.predator }) :
       power === 'spawn_food' ? game.onPower({ ...placement, power, berryKind: choices.berry }) : game.onPower({ ...placement, power })
     if (power === 'spawn_angel' && result.ok) setAngelOrigin(null)
+    if (power === 'inspect') {
+      if (result.humanId && result.ok) {
+        if (selectedHuman?.id === result.humanId) inspectIndividual(result.humanId)
+        else setSelectedHuman(readSelectedHuman(world, result.humanId))
+        setNotice(null)
+        return
+      }
+      setSelectedHuman(null)
+      if (!result.ok && selectedHuman) { setNotice(null); return }
+    }
     if (power === 'inspect' && result.ok && result.apparitionId) {
       target.current = { kind: 'apparition', id: result.apparitionId }
       setNotice(null)
@@ -421,9 +450,9 @@ function Game({ simulation, restored, game }: GameProps) {
       else if (result.poolId) inspectMaterial({ kind: 'pool', id: result.poolId })
       return
     }
-    const inspectedId = result.humanId ?? result.animalId ?? result.plantId ?? result.remainsId
+    const inspectedId = result.animalId ?? result.plantId ?? result.remainsId
     if (power === 'inspect' && result.ok && inspectedId) {
-      target.current = { kind: result.humanId ? 'person' : 'nature', id: inspectedId }
+      target.current = { kind: 'nature', id: inspectedId }
       setNotice(null)
     } else {
       setNotice({ text: result.message })
@@ -437,6 +466,7 @@ function Game({ simulation, restored, game }: GameProps) {
     const result = game.onPower({ power: 'illuminate', humanId })
     setNotice({ text: result.message, teaching: result.ok })
     if (result.ok) {
+      setSelectedHuman(readSelectedHuman(world, humanId))
       closeObservation()
       setIslandPanel(null)
       setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
@@ -477,7 +507,6 @@ function Game({ simulation, restored, game }: GameProps) {
     if (summary) setDismissedSummary(summary)
   }
 
-  const selectedId = observation?.kind === 'person' ? observation.human.id : undefined
   let returnMessage = ''
   if (summary) {
     const { seconds, populationBefore, populationAfter } = summary
@@ -524,7 +553,7 @@ function Game({ simulation, restored, game }: GameProps) {
           layers={layers}
           onViewChange={updateScale}
           onTap={mapTap}
-          selectedId={selectedId}
+          selectedId={selectedHuman?.id}
           inspecting={power === 'inspect'}
           movingObjects={power === 'move_object'}
           movingSourceId={movingId}
@@ -540,7 +569,10 @@ function Game({ simulation, restored, game }: GameProps) {
           <i />
           <i />
         </div>
-        <section className="map-title">
+        {selectedHuman ? (
+          <SelectedHumanPanel human={selectedHuman} onInspect={() => inspectIndividual(selectedHuman.id)}
+            onClear={() => { setSelectedHuman(null); canvas.current?.focusMap() }} />
+        ) : <section className="map-title">
           <div className="eyebrow">
             <span />
             Atlas du monde
@@ -550,7 +582,7 @@ function Game({ simulation, restored, game }: GameProps) {
             <span>{world.islands.length} îles</span>
             <i />6 biomes
           </div>
-        </section>
+        </section>}
         <CompassRose />
         <MapLegend onGuide={() => setGuideSection('carte')} />
         <MapControls

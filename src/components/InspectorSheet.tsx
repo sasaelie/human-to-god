@@ -7,8 +7,8 @@ import {
 } from 'react'
 import {
   Activity, Cherry, Droplet, Droplets, Eye, Feather, Fingerprint,
-  Footprints, Heart, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
-  Shield, ShoppingBasket, Snowflake, Sparkles, Sprout, Sun, Thermometer, UsersRound, Waves, Wheat, X, Zap, type LucideIcon,
+  Footprints, MapPin, MessageCircle, Moon, PawPrint, Rabbit,
+  Shield, ShoppingBasket, Snowflake, Sparkles, Sprout, Sun, Thermometer, UsersRound, Waves, X, type LucideIcon,
 } from 'lucide-react'
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
@@ -20,9 +20,10 @@ import type { MaterialAction } from '../types/materials'
 import type { NeuralKind } from '../types/neural'
 import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
-import { HYDRATION, PHYSIOLOGY } from '../engine/constants'
+import { PHYSIOLOGY } from '../engine/constants'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { formatIslandDate, formatIslandDuration } from './worldDate'
+import { HumanVitals } from './HumanVitals'
 import { FamilyPanel } from './FamilyPanel'
 import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
@@ -136,27 +137,6 @@ export function TraitProfile({ dna }: { dna: DNA }) {
           <dd>
             <span className="obs-track" aria-hidden="true"><i style={{ width: `${dna[key] * 100}%` }} /></span>
             <span className="obs-number">{decimal.format(dna[key])}</span>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
-function Vitals({ human }: { human: Human }) {
-  const gauges = [
-    { name: 'Santé', value: human.health, icon: Heart, colour: '#9dcc9b' },
-    { name: 'Faim', value: human.hunger, icon: Wheat, colour: '#e3b96d' },
-    { name: 'Soif', value: human.thirst ?? HYDRATION.initialThirst, icon: Droplet, colour: '#8bdfcd' },
-    { name: 'Énergie', value: human.energy, icon: Zap, colour: '#7dc8dc' },
-  ]
-  return (
-    <dl className="obs-vitals" aria-label="Physiologie">
-      {gauges.map(({ name, value, icon: Icon, colour }) => (
-        <div key={name}>
-          <dt><Icon aria-hidden="true" size={14} color={colour} />{name}</dt>
-          <dd><span className="obs-number">{Math.round(value)}<small>/100</small></span>
-            <span className="obs-track" aria-hidden="true"><i style={{ width: `${value}%`, background: colour }} /></span>
           </dd>
         </div>
       ))}
@@ -507,7 +487,7 @@ function InspectorContent({
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <Vitals human={human} />
+      <HumanVitals human={human} />
       <dl className="obs-exposure" aria-label="Exposition à la météo">
         <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
         <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>

@@ -240,6 +240,16 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       resize()
     }
 
+    function zoomByButton(factor: number): void {
+      const { layers, selectedId } = current.current
+      const human = layers.entities && selectedId && world.humans.find(person => person.id === selectedId && person.health > 0)
+      const at = human ? camera.toScreen(human) : undefined
+      const { width, height } = camera.view
+      const anchor = at && at.x >= 0 && at.x < width && at.y >= 0 && at.y < height ? at : undefined
+      camera.zoomBy(factor, anchor)
+      schedule()
+    }
+
     controls.current = {
       refreshEntities() {
         if (current.current.layers.entities || drawnWaterVersion !== (world.hydrologyVersion ?? 0) ||
@@ -257,14 +267,14 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         if (event.kind === 'teaching') {
           canvas.setAttribute('data-revelation', '')
           const view = camera.view
-          const from = { x: event.from.x * view.scale + view.offsetX, y: event.from.y * view.scale + view.offsetY }
+          const from = camera.toScreen(event.from)
           camera.transform(from, { x: view.width * 0.53, y: view.height / 2 })
         }
         effects.add(event, performance.now())
         schedule()
       },
-      zoomIn() { camera.zoomBy(1.25); schedule() },
-      zoomOut() { camera.zoomBy(1 / 1.25); schedule() },
+      zoomIn() { zoomByButton(1.25) },
+      zoomOut() { zoomByButton(1 / 1.25) },
       resetView() { camera.reset(); schedule() },
     }
     invalidate.current = schedule

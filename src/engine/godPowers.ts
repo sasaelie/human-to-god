@@ -227,7 +227,7 @@ export function applyGodPower(world: World, command: GodCommand, random: () => n
         const tree = inspectTree(world, command.targetId)
         if (tree) return { ok: true, plantId: tree.id, message: `Vous observez ${tree.label}.` }
       }
-      return { ok: false, message: 'Touchez un individu ou une dépouille pour ouvrir sa fiche.' }
+      return { ok: false, message: 'Touchez un habitant, un objet ou une dépouille à observer.' }
     }
     if (!target && !command.terrainOnly && command.targetId?.startsWith('tree-')) {
       const tree = inspectTree(world, command.targetId)

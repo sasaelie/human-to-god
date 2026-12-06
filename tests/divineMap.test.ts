@@ -1,11 +1,40 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { generateWorld } from '../src/engine/mapGenerator'
-import { chargeAt, type ChargePress } from '../src/renderer/camera'
+import { Camera, chargeAt, type ChargePress } from '../src/renderer/camera'
 import { pickApparition } from '../src/renderer/apparitionIllustration'
 import { MapEffects } from '../src/renderer/mapEffects'
 import { drawRevelationHalo } from '../src/renderer/entityIllustration'
 import { humanSprite, humanSpriteKey, humanUnit } from '../src/renderer/humanIllustration'
+
+test('le zoom rapproché conserve le point visé par le pincement et revient à la vue d’ensemble', () => {
+  const camera = new Camera({ left: 10, top: 27, right: 145, bottom: 209 })
+  camera.resize(390, 650)
+  const overview = camera.view
+  const anchor = { x: 208, y: 272 }
+  const point = camera.toWorld(anchor)
+  const assertNear = (screen: { x: number; y: number }) => {
+    const world = camera.toWorld(screen)
+    assert.ok(Math.hypot(world.x - point.x, world.y - point.y) < 1e-8)
+    const projected = camera.toScreen(point)
+    assert.ok(Math.hypot(projected.x - screen.x, projected.y - screen.y) < 1e-8)
+  }
+  camera.zoomBy(9, anchor)
+  assert.equal(camera.view.zoomPercent, 900)
+  assert.equal(camera.view.canZoomIn, true)
+  assertNear(anchor)
+  const nextAnchor = { x: 194, y: 307 }
+  camera.transform(anchor, nextAnchor, 2)
+  assert.equal(camera.view.zoomPercent, 1600)
+  assert.equal(camera.view.scale, 16 * overview.scale)
+  assert.equal(camera.view.canZoomIn, false)
+  assertNear(nextAnchor)
+  camera.zoomBy(.01, nextAnchor)
+  assert.equal(camera.view.zoomPercent, 60)
+  assert.equal(camera.view.canZoomOut, false)
+  camera.reset()
+  assert.deepEqual(camera.view, overview)
+})
 
 test('la silhouette suit l’âge du corps, la peau réellement portée et le répit de l’Illumination', () => {
   const person = generateWorld(42).humans[0]

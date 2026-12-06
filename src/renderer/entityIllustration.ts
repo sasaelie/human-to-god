@@ -11,6 +11,7 @@ import { paintLooseHide, paintRemainingBones, paintRemains } from './remainsIllu
 import { pickHearth, type LandmarkHit } from './landmarkIllustration'
 import type { MaterialObject } from '../types/materials'
 import { materialBox, materialSprite, materialSpriteKey, materialUnit, paintBrinePool, paintMaterial } from './materialIllustration'
+import type { MapBounds } from './camera'
 
 type Ink = CanvasRenderingContext2D
 
@@ -449,11 +450,14 @@ export class EntityIllustrations {
     return count
   }
 
-  draw(ctx: Ink, world: World, scale: number): void {
+  draw(ctx: Ink, world: World, scale: number, bounds: MapBounds): void {
     const animalSize = animalUnit(scale)
     const plantSize = plantUnit(scale)
     const remainsSize = remainsUnit(scale)
-    const largestUnit = Math.max(animalSize, plantSize, .14, .68 / scale, world.remains?.length ? remainsSize : 0)
+    const humanSize = Math.max(.14, .68 / scale)
+    const largestUnit = Math.max(animalSize, plantSize, humanSize, world.remains?.length ? remainsSize : 0)
+    const withinFrame = (point: Position, pad: number) => point.x + pad >= bounds.left && point.x - pad <= bounds.right &&
+      point.y + pad >= bounds.top && point.y - pad <= bounds.bottom
     const transform = ctx.getTransform()
     const physicalSize = largestUnit * Math.max(transform.a, transform.d)
     const density = Math.max(2, 2 ** Math.ceil(Math.log2(physicalSize)))
@@ -466,6 +470,7 @@ export class EntityIllustrations {
     ctx.lineCap = 'round'
     const objectSize = materialUnit(scale)
     for (const pool of world.brinePools ?? []) {
+      if (!withinFrame(pool, 18 * objectSize)) continue
       this.stamp(ctx, pool, objectSize, materialBox, pool.waterKg > 0 ? 'pool-wet' : 'pool-dry', paintBrinePool)
     }
     if (world.remains?.length) {
@@ -501,10 +506,11 @@ export class EntityIllustrations {
       this.stamp(ctx, shape, objectSize, materialBox, materialSpriteKey(shape), paintMaterial)
     }
     for (const plant of world.resources) {
-      this.drawPlant(ctx, plant, plantSize, world.elapsedSeconds)
+      if (withinFrame(plant, 11 * plantSize)) this.drawPlant(ctx, plant, plantSize, world.elapsedSeconds)
     }
     drawSettlements(ctx, world, scale)
     for (const individual of world.animals) {
+      if (!withinFrame(individual, 26 * animalSize)) continue
       const facesLeft = individual.motion && Math.cos(individual.motion.heading) < 0
       const growth = growthOfAnimal(individual)
       const juvenileHorns = (individual.species === 'deer' || individual.species === 'ibex') && growth < 1
@@ -512,8 +518,10 @@ export class EntityIllustrations {
       this.stamp(ctx, individual, animalUnit(scale, growth), animalBox, key, drawAnimal)
     }
     const pilots = new Set((world.canoes ?? []).map(boat => boat.pilotId))
+    // Include a standing figure, its halo stroke and anything carried at its sides.
+    const humanPadding = 30 * humanSize + 2 / scale
     for (const human of world.humans) {
-      if (human.health <= 0) continue
+      if (human.health <= 0 || !withinFrame(human, humanPadding)) continue
       const seated = pilots.has(human.id)
       const figure = humanSprite(human, seated)
       const unit = humanUnit(human, scale)

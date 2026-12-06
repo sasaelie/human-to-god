@@ -214,7 +214,7 @@ export class CanvasRenderer {
     if (layers.entities) drawTracks(ctx, this.world, bounds, scale)
     if (layers.relief) drawCaves(ctx, this.world, scale)
     if (this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)
-    if (layers.entities) this.entities.draw(ctx, this.world, scale)
+    if (layers.entities) this.entities.draw(ctx, this.world, scale, bounds)
     if (this.world.fires?.length) drawFire(ctx, this.world, scale, reducedMotion, bounds)
     if (layers.relief) drawCaveSmoke(ctx, this.world, bounds, scale, reducedMotion)
     if (this.world.fallingAsteroids?.length) drawFallingAsteroids(ctx, this.world, scale, reducedMotion, bounds)

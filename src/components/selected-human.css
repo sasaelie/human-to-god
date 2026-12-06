@@ -1,0 +1,47 @@
+.map-person {
+  position: absolute;
+  top: clamp(12px, 2.4vh, 30px);
+  left: max(clamp(15px, 2.4vw, 44px), env(safe-area-inset-left));
+  width: 150px;
+  max-width: 46%;
+  z-index: 1;
+  pointer-events: none;
+  color: #f4f0e0;
+  background: rgba(15, 32, 41, .77);
+  border: 1px solid #d5dcc639;
+  border-radius: 12px;
+  box-shadow: 0 3px 14px #081c2836;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.map-person header { padding-left: 12px; display: flex; align-items: center; justify-content: space-between; }
+.map-person h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 1.24rem/1.1 var(--display); }
+.map-person button { display: flex; align-items: center; justify-content: center; pointer-events: auto; }
+.map-person__clear { width: 40px; min-height: 40px; flex-shrink: 0; color: #cad7d3; }
+.map-person__vitals { display: grid; gap: 7px; padding: 0 12px 9px; margin: 0; }
+.map-person__vitals > div { position: relative; display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 4px; }
+.map-person__vitals dt { display: inline-flex; gap: 6px; align-items: center; font-size: .73rem; }
+.map-person__vitals dd { margin: 0; }
+.map-person__vitals .obs-number { font-size: .74rem; }
+.map-person__vitals small { position: absolute; clip-path: inset(50%); }
+.map-person__vitals .obs-track { position: absolute; inset: auto 0 0; height: 2px; }
+.map-person__inspect { width: 100%; gap: 5px; min-height: 38px; border-top: 1px solid #b6c8c42c; color: #b7e0e5; font: 600 .77rem var(--sans, sans-serif); }
+.map-person button:focus-visible { outline-offset: -3px; border-radius: 8px; }
+@media (pointer: coarse) {
+  .map-person__clear { width: 44px; min-height: 44px; }
+  .map-person__inspect { min-height: 44px; }
+}
+@media (max-width: 739px) {
+  .map-person { left: max(12px, env(safe-area-inset-left)); width: 139px; }
+  .map-stage:has(.map-person) .map-notice { left: 158px; right: 12px; max-width: calc(100% - 170px); }
+}
+@media (orientation: landscape) and (max-height: 540px), (max-height: 640px) and (orientation: portrait) {
+  .map-person { top: 8px; }
+  .map-person__vitals { gap: 2px; padding-bottom: 5px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .map-person { width: 188px; }
+  .map-person__vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+  .map-person__vitals dt { gap: 3px; font-size: .68rem; }
+  .map-person__vitals dt svg { width: 11px; }
+}

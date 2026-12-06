@@ -8,6 +8,8 @@ const layerOptions = [
   { key: 'entities', title: 'Habitants et ressources', icon: PawPrint },
   { key: 'labels', title: 'Noms des îles', icon: Map },
 ] as const
+const scaleUnits = [100, 50, 20, 10, 5, 2, 1, .5, .2, .1]
+const scaleNumbers = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 interface MapControlsProps {
   view?: MapView
@@ -41,7 +43,7 @@ export function MapControls({ view, layers, onLayer, onReset, onZoomIn, onZoomOu
     }
   }, [open])
   const scale = view?.scale ?? 4
-  const units = [1, 2, 5, 10, 20, 50, 100].filter((value) => value * scale <= 90).at(-1) ?? 1
+  const units = scaleUnits.find(value => value * scale <= 90) ?? .1
   return (
     <>
       <div className="map-actions" role="group" aria-label="Navigation cartographique">
@@ -107,7 +109,7 @@ export function MapControls({ view, layers, onLayer, onReset, onZoomIn, onZoomOu
         </div>
       </div>
       <div className="scale-key" aria-hidden="true">
-        <span>{units} tuiles</span>
+        <span>{scaleNumbers.format(units)} {units > 1 ? 'tuiles' : 'tuile'}</span>
         <i style={{ width: units * scale }} />
       </div>
     </>

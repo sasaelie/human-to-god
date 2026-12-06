@@ -30,7 +30,7 @@ export interface GuideSection {
 }
 
 const powerTips = {
-  inspect: 'Touchez un habitant, un animal, un objet ou un lieu pour ouvrir sa fiche. Touchez la voûte d’une grotte pour voir ses occupants et les provisions déposées.',
+  inspect: 'Touchez un humain pour garder ses jauges à gauche de la carte. Ouvrez Fiche ou retouchez la personne pour consulter son journal. La croix ou un toucher sur un terrain vide termine la sélection. Touchez un animal, un objet ou un lieu pour ouvrir sa fiche. Touchez la voûte d’une grotte pour voir ses occupants et les provisions déposées.',
   move_object: 'Dans Terrain, choisissez Déplacer un objet. Touchez un objet au sol ou une dépouille animale fraîche pour en prélever une portion de viande. Touchez ensuite le lieu du dépôt. Deux pierres à feu et une branche sèche réunies au sol peuvent allumer un foyer.',
   spawn_human: 'Faites apparaître un adulte aux traits tirés au hasard. Il commence sans savoirs ni souvenirs.',
   spawn_prey: 'Choisissez un lapin, un cerf, un bouquetin ou un castor avec Espèce à placer. Touchez ensuite le sol de l’une des îles.',
@@ -137,11 +137,11 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Naviguer',
         items: [
           { label: 'Au doigt ou à la souris', icon: Hand, text: 'Glissez pour déplacer la carte. Pincez avec deux doigts ou tournez la molette pour zoomer autour du point visé.' },
-          { label: 'Zoom + et −', icon: Plus, text: 'Utilisez + et − pour changer d’échelle. Le pourcentage indique le zoom actuel.' },
+          { label: 'Zoom + et −', icon: Plus, text: 'Utilisez + et − pour changer d’échelle. Le zoom atteint 1 600 %. Si l’humain sélectionné est visible, les boutons gardent le zoom sur lui. Écartez deux doigts pour agrandir une autre zone.' },
           { label: 'Orientation et distances', icon: Compass, text: 'Le N de la rose des vents indique le nord. Sur grand écran, la barre graduée mesure les distances en tuiles.' },
           { label: 'Recentrer', icon: Focus, text: 'Touchez le viseur pour retrouver les trois îles. Au clavier, utilisez la touche Début.' },
           { label: 'Au clavier', icon: Keyboard, text: 'Appuyez sur Tab jusqu’à la carte. Les flèches la déplacent et Maj + flèche affine la visée. Entrée agit au centre. Maintenez puis relâchez Espace pour doser la charge de la foudre, d’un astéroïde ou d’un tsunami. Échap annule l’appui ou le premier point d’un ange. Les touches + et − règlent le zoom.' },
-          { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche aussi les cabanes, les pirogues et les objets au sol. Relief affiche les chênes, les aulnes et les pins sylvestres. Touchez une silhouette avec Inspecter pour ouvrir sa fiche.' },
+          { label: 'Calques', icon: Layers3, text: 'Habitants et ressources affiche aussi les cabanes, les pirogues et les objets au sol. Relief affiche les chênes, les aulnes et les pins sylvestres. Avec Inspecter, touchez une silhouette pour la sélectionner.' },
         ],
       },
     ],
