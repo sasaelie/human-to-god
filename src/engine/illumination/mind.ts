@@ -38,6 +38,7 @@ export interface Intention {
   pursuit?: Pursuit
   survey?: Position
   thought: string
+  ordinarySurvey?: import('../ordinaryExploration').SurveyIntent
   survival?: SurvivalIntent
   project?: ShelterProject
   interrupted?: boolean

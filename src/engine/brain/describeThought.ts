@@ -93,11 +93,18 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       if (decision.reason === 'thermalAvoid') return `J’ai ${discomfort}. Ici, cette sensation s’est aggravée. Je vais essayer ailleurs.`
       if (decision.reason === 'startled') return 'Cet endroit me fait encore peur. Je vais prendre mes distances.'
       if (decision.reason === 'regroup') return 'Je me rapproche d’une personne en qui j’ai confiance en m’éloignant du danger.'
+      if (decision.reason === 'recall' && decision.recalledResource) {
+        const water = decision.recalledResource === 'fresh_water' || decision.recalledResource === 'salt_water'
+        return water ? 'J’ai soif. Je retourne vérifier le point d’eau que j’ai aperçu.' :
+          'J’ai faim. Je retourne voir si les baies que j’ai aperçues sont encore là.'
+      }
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
-      if (decision.reason === 'explore') return 'Je vais voir ce qu’il y a par là.'
+      if (decision.reason === 'explore') return plannedThought?.slice(0, 240) ?? 'Je vais voir ce qu’il y a par là.'
       const target = view.nearby.find(entity => entity.id === decision.targetId)
       if (decision.reason === 'avoid') return target ? `Je prends mes distances avec ${subjects[target.kind]}.`
         : 'Je m’éloigne de cet endroit qui m’inquiète.'
+      if (!view.illuminated && decision.reason === 'approach' && (view.thirst ?? 0) >= 46 &&
+          (target?.kind === 'fresh_water' || target?.kind === 'salt_water')) return 'J’ai soif. Je m’approche de ce point d’eau.'
       return target ? `Je me dirige vers ${subjects[target.kind]}.` : plannedThought?.slice(0, 240) ?? 'Je vais dans cette direction.'
     }
     case 'interact': {
@@ -107,6 +114,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       const attempt = equipment ? `Je vais essayer d’attraper cet animal avec ce que je tiens (${equipment}).` : attempts[target.kind]
       const learned = target.kind === 'salt_water' || target.kind === 'fresh_water'
         ? view.waterKnowledge?.[target.kind] : view.knowledge[target.kind]
+      if (!view.illuminated && (view.thirst ?? 0) >= 60 && (target.kind === 'fresh_water' || target.kind === 'salt_water') &&
+          !learned?.confidence) return 'J’ai soif. Je vais essayer de boire ici.'
       if (learned && learned.value > 0) {
         if (view.hunger >= 60 && learned.hungerRelief) return `J’ai faim. ${attempt}`
         if ((view.thirst ?? 0) >= 60 && learned.thirstRelief) return `J’ai soif. ${attempt}`

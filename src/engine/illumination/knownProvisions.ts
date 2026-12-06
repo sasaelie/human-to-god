@@ -29,6 +29,7 @@ export interface Opportunity {
   seconds: number
   cost: number
   riskCost: number
+  complete: boolean
   reason: string
   ready: boolean
   evidence: 'seen' | 'remembered' | 'reported'
@@ -97,11 +98,11 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
   const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
   function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
     riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true, evidence: Opportunity['evidence'] = 'seen',
-    mode: Opportunity['mode'] = 'land') {
+    mode: Opportunity['mode'] = 'land', complete = true) {
     // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
     const committed = previous?.need === need && stillSame(previous.destination, target)
     const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
-    const option = { target, decision, seconds, cost, riskCost, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
+    const option = { target, decision, seconds, cost, riskCost, complete, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
     if (!best || cost < best.cost) best = option
     if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
@@ -116,8 +117,12 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     return false
   }
   function approach(target: Destination, reach: number, extra: number, reason: string,
-    options: { hunt?: boolean; recall?: Opportunity['evidence']; subjectId?: string; cutting?: boolean } = {}) {
-    let path = routeTo(view, target, reach)
+    options: { hunt?: boolean; recall?: Opportunity['evidence']; subjectId?: string; cutting?: boolean; contact?: Readonly<Position> } = {}) {
+    const direct = options.contact && routeTo(view, options.contact)
+    // The local contact comes from the same observation as drinking or harvesting. A detour can
+    // still provide a safer bank when the direct approach ends near danger.
+    let path = direct?.complete && !direct.dangerSeconds && !arrivalRisk(view, direct.destination)
+      ? direct : routeTo(view, target, reach)
     if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
     if (!path || path.distance <= 0.001 || (options.hunt && target.id && !canPursue(target.id, path.seconds))) return
     const uncertainty = path.complete ? 0 : safetyReserve / 2
@@ -128,7 +133,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
     const canBudget = path.complete && (!options.recall || !observesCell(view, target))
-    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall)
+    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
   }
   for (const subject of view.nearby) {
     const hunt = subject.kind === 'prey'
@@ -142,9 +147,9 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
       offer(target, { type: 'interact', targetId: subject.id }, DECISION_SECONDS + huntCost, 0,
         need === 'water' ? 'Je peux boire ici avant de repartir.' : hunt ? 'Cette proie est à ma portée. J’essaie de la capturer.' : 'Je peux manger cette baie maintenant.')
     } else {
-      approach(target, hunt ? WILDLIFE.contactRange : need === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius, 0,
+      approach(target, hunt ? WILDLIFE.contactRange : (need === 'water' ? HYDRATION.drinkRadius : RESOURCES.eatRadius) - 0.05, 0,
         need === 'water' ? 'Je rejoins la berge où j’ai repéré de l’eau douce.' : hunt ? 'J’essaie de rejoindre la proie que je vois.' : 'Je rejoins les baies comestibles que j’ai repérées.',
-        { hunt, subjectId: subject.id })
+        { hunt, subjectId: subject.id, contact: subject.contact })
     }
   }
   if (need === 'food') {

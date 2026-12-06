@@ -12,6 +12,8 @@ export interface SurvivalChoice {
   intent: SurvivalIntent
   urgent: boolean
   arrivalSeconds?: number
+  riskSeconds?: number
+  complete?: boolean
   transport?: Opportunity['mode']
   decision: AgentDecision
   reason: string
@@ -98,8 +100,12 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
   const { checked, hunt, water: { best: water }, food: { best: food, huntReserve } } = provisionOptions(view, previous)
   const hydration = assess(view, 'water', water, food, excursionSeconds, previous)
   const nutrition = assess(view, 'food', food, water, excursionSeconds, previous)
-  const chosen = morePressing(hydration, nutrition)
+  let chosen = morePressing(hydration, nutrition)
   if (!chosen.due) return
+  const search = !chosen.option && explorationRoute(view, previous?.need === chosen.need && previous.searching ? previous.destination : undefined)
+  // When the more pressing need has no tractable next action, finish the other useful task.
+  const alternate = chosen === hydration ? nutrition : hydration
+  if (!chosen.option && !search && alternate.due && alternate.option?.complete) chosen = alternate
   const intent: SurvivalIntent = {
     need: chosen.need, since: previous?.need === chosen.need ? previous.since : view.time, lastLevel: chosen.level,
     ...(checked.length && { rejected: checked }),
@@ -130,7 +136,8 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
         id: quarry.id, distance: quarry.inReach ? 0 : routeTo(view, quarry, WILDLIFE.contactRange)?.distance ?? distance(view, quarry), progressAt: view.time,
       }
     }
-    return { intent, urgent, decision, arrivalSeconds: chosen.option.seconds, transport: chosen.option.mode, reason: changedHunt + reason }
+    return { intent, urgent, decision, arrivalSeconds: chosen.option.seconds, riskSeconds: chosen.option.riskCost,
+      complete: chosen.option.complete, transport: chosen.option.mode, reason: changedHunt + reason }
   }
   intent.searching = true
   if (chosen.need === 'food') {
@@ -151,10 +158,9 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
         reason: 'Je n’ai repéré aucun repas. Je peux améliorer ici un outil pour ma prochaine chasse.' }
     }
   }
-  const route = explorationRoute(view, previous?.need === chosen.need && previous.searching ? previous.destination : undefined)
-  if (route && route.distance > 0.001) {
-    intent.destination = { ...route.destination }
-    return { intent, urgent, decision: { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'explore' }, reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
+  if (search && search.distance > 0.001) {
+    intent.destination = { ...search.destination }
+    return { intent, urgent, decision: { type: 'move', direction: search.direction, waypoint: search.waypoint, reason: 'explore' }, reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
   }
   return { intent, urgent, decision: view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle' },
     reason: 'Je cherche ' + needName[chosen.need] + '. Je ne repère plus de nouvelle piste accessible pour le moment.' }

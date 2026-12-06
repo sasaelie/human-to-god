@@ -16,7 +16,7 @@ const unit = (value: number) => Math.max(0, Math.min(1, value))
 
 /** The ranking is based on visible range and relative motion. It never uses the wolf's hidden target or hunger. */
 export function threatPressure(view: AgentPerception, predator: PerceivedEntity, observer: Readonly<Position> = view): number {
-  if (predator.kind !== 'predator' || predator.species === 'fox') return 0
+  if (predator.kind !== 'predator' || view.illuminated && predator.species === 'fox') return 0
   const dx = observer.x - predator.x, dy = observer.y - predator.y
   const range = Math.hypot(dx, dy)
   const heading = predator.motionHeading

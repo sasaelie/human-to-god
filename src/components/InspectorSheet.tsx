@@ -267,6 +267,27 @@ function Places({ memories }: { memories: SpatialMemory[] }) {
   )
 }
 
+function ObservedResources({ human, at }: { human: Human; at: number }) {
+  const ordinary = human.resourceSightings?.map(place => ({
+    ...place, name: place.kind === 'berry_safe' ? 'Baies ambrées' : place.kind === 'berry_toxic' ? 'Baies pourpres' : 'Point d’eau',
+    at: place.checkedEmptyAt ?? place.seenAt,
+    status: place.checkedEmptyAt !== undefined ? 'Lieu revu vide' : place.directPathBlocked ? 'Passage direct bloqué' : 'Vu sur place',
+  }))
+  const sites = ordinary ?? human.illuminationMind?.landmarks?.map(place => ({
+    ...place, name: place.kind === 'water' ? 'Eau douce' : 'Nourriture', status: 'Vu sur place',
+  }))
+  if (!sites?.length) return null
+  return <section><h3>Ressources aperçues</h3><ul className="obs-places">
+    {sites.sort((a, b) => b.at - a.at).map(place => (
+      <li key={`${place.kind}-${place.x}-${place.y}`}>
+        <MapPin aria-hidden="true" size={18} />
+        <div><strong>{place.name}</strong><span className="obs-number">x {coordinate.format(place.x)} · y {coordinate.format(place.y)}</span></div>
+        <small>{place.status}<br />il y a {formatIslandDuration(Math.max(0, at - place.at))}</small>
+      </li>
+    ))}
+  </ul></section>
+}
+
 function isGesture(kind: NeuralKind): kind is MaterialAction['gesture'] {
   return Object.hasOwn(gestureLabels, kind)
 }
@@ -364,6 +385,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           </p>
         })}
       </section>}
+      <ObservedResources human={human} at={at} />
       <section><h3>Lieux mémorisés</h3><Places memories={human.spatialMemory} /></section>
     </div>
   )

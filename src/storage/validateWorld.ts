@@ -25,6 +25,8 @@ import { acceptsStock, implementLife, isImplementKind, shapingAbrasionLimit } fr
 import { validCaveSmoke } from '../engine/caveSmoke'
 import { validTracks } from '../engine/tracks'
 import { validWolfScents } from '../engine/scent'
+import { maxFailedSurveys, maxSurveySectors, ordinaryTerrainPatches, surveySectorSize } from '../engine/ordinaryExploration'
+import { MAX_RESOURCE_SIGHTINGS } from '../engine/brain/resourceSightings'
 import { validSensoryMemory } from '../types/sensoryMemory'
 import { validCaveResidents } from '../engine/caves'
 import { validShelterMemory } from '../types/shelterMemory'
@@ -197,6 +199,31 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
     optional(s.rejected, checkedSites))
 }
 
+function validOrdinaryExploration(value: unknown, width: number, height: number, elapsed: number,
+  inside: (point: Fields) => boolean): boolean {
+  const at = (time: unknown) => between(time, 0, elapsed + 1e-8)
+  const columns = Math.ceil(width / surveySectorSize)
+  const sectors = new Set<number>()
+  return record(value) && Array.isArray(value.terrain) && value.terrain.length <= ordinaryTerrainPatches &&
+    validExplorationMemory(value.terrain, width, height) && list(value.visits, visit => {
+      if (!record(visit) || !finite(visit.x) || !finite(visit.y) || !inside(visit) || !at(visit.at)) return false
+      const sector = Math.floor(visit.y / surveySectorSize) * columns + Math.floor(visit.x / surveySectorSize)
+      if (sectors.has(sector)) return false
+      sectors.add(sector)
+      return true
+    }, maxSurveySectors) && optional(value.destination, place => record(place) && inside(place) &&
+      at(place.progressAt) && nonNegative(place.remaining)) && optional(value.failed, sites => list(sites, place =>
+      record(place) && inside(place) && at(place.at), maxFailedSurveys))
+}
+
+function validResourceSightings(value: unknown, elapsed: number, inside: (point: Fields) => boolean): boolean {
+  return list(value, sighting => record(sighting) && inside(sighting) &&
+    (sighting.kind === 'fresh_water' || sighting.kind === 'salt_water' || sighting.kind === 'berry_safe' || sighting.kind === 'berry_toxic') &&
+    optional(sighting.directPathBlocked, blocked => blocked === true) &&
+    between(sighting.seenAt, 0, elapsed + 1e-8) && optional(sighting.checkedEmptyAt, at =>
+      finite(sighting.seenAt) && between(at, sighting.seenAt, elapsed + 1e-8)), MAX_RESOURCE_SIGHTINGS)
+}
+
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
@@ -228,6 +255,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.lastAction, outcome => validActionOutcome(outcome, elapsedSeconds, inside))) return false
+  if (!optional(person.exploration, exploration => validOrdinaryExploration(exploration, width, height, elapsedSeconds, inside)) ||
+      !optional(person.resourceSightings, sightings => validResourceSightings(sightings, elapsedSeconds, inside))) return false
   if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   const thermalIndex = (value: unknown) => between(value, -100, 100)

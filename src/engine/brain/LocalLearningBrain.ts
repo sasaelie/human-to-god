@@ -1,23 +1,28 @@
+import { checkedProvision, revisitResource } from './resourceSightings'
 import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
-import { explorationRoute, routeTo } from '../illumination/routes'
+import { explorationRoute, ordinaryRouteTo, routeTo } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
-import { DECISION_SECONDS, PHYSIOLOGY, WILDLIFE } from '../constants'
+import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
+import { chooseOrdinarySurvey } from '../ordinaryExploration'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
-import { SIGHT_RADIUS } from '../systems/perceptionIndex'
+import { walkTime } from '../systems/humanMovement'
+import { humanMetabolicRates } from '../humanMetabolism'
 import { sensoryOptions } from './sensoryLearning'
-import { mealOptions } from '../cooking'
+import { cookingExposure, mealOptions } from '../cooking'
+import { materialReach } from '../materials'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
 import { dangerPressure, minimumDangerPressure } from './perceivedDanger'
 import { collectiveChoice } from './collectiveChoice'
-import type { Knowledge, Position } from '../../types/simulation'
+import type { Knowledge, Position, SpatialMemory } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity, VisibleHide } from './AgentBrain'
 import { isWaterKind } from './waterKnowledge'
 import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
+import { provisionDelay } from './provisionTravel'
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
@@ -104,13 +109,13 @@ function chooseDefense(view: AgentPerception, random: () => number): AgentDecisi
 }
 
 /** Follow known relief for a critical need, or seek a new trial when there is no tested supply. */
-function immediateRelief(view: AgentPerception): AgentDecision | undefined {
+function immediateRelief(view: AgentPerception, random: () => number): AgentDecision | undefined {
   const critical = PHYSIOLOGY.criticalNeed
   const hunger = view.hunger >= critical ? view.hunger / 100 : 0
   const thirst = (view.thirst ?? 0) >= critical ? (view.thirst ?? 0) / 100 : 0
   if (!(hunger || thirst) || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
   let best = 0, choice: AgentDecision | undefined
-  let bestTrial = 0, trial: AgentDecision | undefined
+  let bestTrial = 0, trial: AgentDecision | undefined, ties: AgentDecision[] | undefined
   const consider = (known: Readonly<Knowledge> | undefined, decision: AgentDecision, proximity = 1, need = 0) => {
     const experience = known ?? unknown
     // Both berry colours are treated alike before tasting. Known harm can rule out a trial.
@@ -118,13 +123,15 @@ function immediateRelief(view: AgentPerception): AgentDecision | undefined {
     const relief = legacy ? 0.25 * need * experience.value : hunger * (experience.hungerRelief ?? 0) + thirst * (experience.thirstRelief ?? 0)
     const benefit = experience.confidence * relief * proximity
     if (experience.value > 0 && benefit > best) { best = benefit; choice = decision }
+    if (experience.value < 0 || experience.confidence >= 0.5) return
     const curiosity = need * (1 - experience.confidence) * proximity
-    if (experience.value >= 0 && experience.confidence < 0.5 && curiosity > bestTrial) { bestTrial = curiosity; trial = decision }
-  }
-  const approach = (target: Readonly<Position>, targetId: string) => {
-    const toward = { x: target.x - view.x, y: target.y - view.y }
-    const step = steer(view, toward, 'approach', targetId)
-    if (step.type === 'move' && step.direction.x * toward.x + step.direction.y * toward.y > 0) return step
+    if (curiosity > bestTrial) {
+      bestTrial = curiosity
+      trial = decision
+      ties = undefined
+    } else if (curiosity === bestTrial && trial) {
+      (ties ??= [trial]).push(decision)
+    }
   }
   for (const entity of view.nearby) {
     if (entity.directPathBlocked || entity.kind === 'predator' || entity.kind === 'human' ||
@@ -133,12 +140,16 @@ function immediateRelief(view: AgentPerception): AgentDecision | undefined {
     const known = water ? view.waterKnowledge?.[entity.kind] : view.knowledge[entity.kind]
     const badExperienceHere = view.spatialMemory.some(memory => memory.kind === 'ingestionRisk' && memory.consumedKind === entity.kind &&
       memory.strength >= 0.15 && distance(entity, memory) < 1)
-    const trialNeed = badExperienceHere ? 0 : water ? thirst : entity.kind === 'prey' ? 0.5 * hunger : hunger
+    if (badExperienceHere) continue
+    const trialNeed = water ? thirst : entity.kind === 'prey' ? 0.5 * hunger : hunger
     if (entity.inReach) {
       consider(known, { type: 'interact', targetId: entity.id }, 1, trialNeed)
     } else {
-      const step = approach(entity, entity.id)
-      if (step) consider(known, step, 0.6 / (1 + 0.1 * (entity.distance ?? distance(view, entity))), trialNeed)
+      const step = investigate(view, entity)
+      const delay = view.illuminated ? 0 : provisionDelay(view, water ? 'water' : 'food', timeToProvision(view, entity))
+      if (step.type === 'move' && Number.isFinite(delay)) {
+        consider(known, step, 0.6 / (1 + 0.1 * (entity.distance ?? distance(view, entity)) + 0.75 * delay), trialNeed)
+      }
     }
   }
   if (view.basket?.berry) consider(view.knowledge[view.basket.berry], { type: 'eatStored' }, 1, hunger)
@@ -153,28 +164,39 @@ function immediateRelief(view: AgentPerception): AgentDecision | undefined {
       direction: { x: portion.x - view.x, y: portion.y - view.y } }
     consider(view.meals?.[portion.stage], step, 0.6 / (1 + 0.1 * distance(view, portion)), hunger)
   }
-  return choice ?? trial
+  if (choice) return choice
+  return ties ? ties[Math.min(ties.length - 1, Math.floor(random() * ties.length))] : trial
 }
 
-function provisionSearch(view: AgentPerception): AgentDecision | undefined {
+function rememberedProvision(view: AgentPerception, place: Readonly<SpatialMemory>, need: number) {
+  if (!need || (place.kind !== 'water' && place.kind !== 'food') || checkedProvision(view, place, place.kind)) return
+  const range = distance(view, place)
+  if (range <= 2.5) return
+  const direction = { x: place.x - view.x, y: place.y - view.y }
+  const route = view.navigation ? ordinaryRouteTo(view, place, 0.5, true) : undefined
+  if (view.navigation && (!route || route.distance < 0.01)) return
+  const seconds = route?.seconds ?? range / Math.max(0.01, view.travelSpeed ?? PHYSIOLOGY.walkSpeed * view.dna.speed)
+  const delay = provisionDelay(view, place.kind, seconds)
+  if (!Number.isFinite(delay)) return
+  const decision: AgentDecision = route
+    ? { type: 'move', reason: 'recall', direction: route.direction, waypoint: route.waypoint }
+    : steer(view, direction, 'recall')
+  if (decision.type !== 'move') return
+  return { decision, score: need * place.strength / (1 + 0.045 * (route?.distance ?? range) + delay) }
+}
+
+function provisionSearch(view: AgentPerception, report?: ReportIntention): AgentDecision | undefined {
   const hunger = view.hunger >= PHYSIOLOGY.criticalNeed ? view.hunger / 100 : 0
   const thirst = (view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed ? (view.thirst ?? 0) / 100 : 0
-  if ((!hunger && !thirst) || view.energy < PHYSIOLOGY.fatigueThreshold || view.onBurningGround ||
-      Math.abs(view.thermalLoad ?? 0) >= THERMAL_STRAIN_DAMAGE || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  if ((!hunger && !thirst) || (!thirst && view.energy < PHYSIOLOGY.fatigueThreshold) || view.onBurningGround ||
+      (view.senses?.air?.pressure ?? 0) >= 0.16) return
   let score = 0, choice: AgentDecision | undefined
   for (const place of view.spatialMemory) {
     const need = place.kind === 'food' ? hunger : place.kind === 'water' ? thirst : 0
-    if (!need) continue
-    const range = distance(view, place)
-    // Nothing usable is visible here. A distant successful encounter can still guide the search.
-    if (range <= SIGHT_RADIUS) continue
-    const evidence = need * place.strength / (1 + 0.045 * range)
-    if (evidence <= score) continue
-    const dx = place.x - view.x, dy = place.y - view.y
-    const move = steer(view, { x: dx, y: dy }, 'recall')
-    if (move.type === 'move' && move.direction.x * dx + move.direction.y * dy > 0) {
-      score = evidence
-      choice = move
+    const recall = rememberedProvision(view, place, need)
+    if (recall && recall.score > score) {
+      score = recall.score
+      choice = recall.decision
     }
   }
   if (choice) return choice
@@ -183,16 +205,128 @@ function provisionSearch(view: AgentPerception): AgentDecision | undefined {
       .find(option => option.decision.type === 'move' && option.decision.reason === 'followPrint')
     if (trail) return trail.decision
   }
-  return explore(view)
+  return explore(view, report)
 }
 
 function investigate(view: AgentPerception, target: PerceivedEntity): AgentDecision {
   if (target.inReach) return { type: 'interact', targetId: target.id }
-  return steer(view, { x: target.x - view.x, y: target.y - view.y }, 'approach', target.id)
+  const point = target.contact ?? target
+  const dx = point.x - view.x, dy = point.y - view.y, length = Math.hypot(dx, dy)
+  if (target.contact) {
+    if (!length || headsIntoBlock(recentBlockedDirection(view), dx / length, dy / length)) return { type: 'idle' }
+    return { type: 'move', direction: { x: dx / length, y: dy / length }, reason: 'approach', targetId: target.id }
+  }
+  const step = steer(view, { x: dx, y: dy }, 'approach', target.id)
+  return step.type === 'move' && step.direction.x * dx + step.direction.y * dy > 0 ? step : { type: 'idle' }
+}
+
+function walkingTime(view: AgentPerception, length: number): number {
+  const speed = view.travelSpeed ?? PHYSIOLOGY.walkSpeed * view.dna.speed
+  return walkTime(length / Math.max(0.01, speed), view.navigation?.slowSeconds ?? 0)
+}
+
+function timeToProvision(view: AgentPerception, entity: PerceivedEntity): number {
+  return entity.inReach ? 0 : walkingTime(view, distance(view, entity.contact ?? entity))
+}
+
+function seekCookingFire(view: AgentPerception, fire: Position, cell: number): AgentDecision {
+  const movement = steer(view, { x: fire.x - view.x, y: fire.y - view.y }, 'seekCookingFire')
+  return movement.type === 'move' ? { ...movement, fireCell: cell } : movement
+}
+
+/** Anticipate reaching a visible supply while there is still time to act or to try it. */
+function ordinaryVisibleProvision(view: AgentPerception, random: () => number): AgentDecision | undefined {
+  const thirst = view.thirst ?? 0, hunger = view.hunger
+  if (Math.max(thirst, hunger) < 30 || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  const { curiosity, caution } = view.dna
+  const thermalLoad = (view.thermalLoad ?? 0) / 100
+  const { thirstRate, hungerRate } = humanMetabolicRates('acting', Math.max(0, thermalLoad), Math.max(0, -thermalLoad))
+  let score = 0, choice: AgentDecision | undefined, ties = 0
+  const consider = (water: boolean, known: Readonly<Knowledge>, decision: AgentDecision, point: Readonly<Position>,
+    walking: number, travelRisk = 0) => {
+    const currentNeed = water ? thirst : hunger
+    const evidence = known.value * known.confidence
+    if (currentNeed < 30 || evidence < 0 || (decision.type === 'idle' && decision.reason !== 'mealCooking')) return
+    const delay = provisionDelay(view, water ? 'water' : 'food', walking)
+    if (!Number.isFinite(delay)) return
+    const need = Math.min(100, currentNeed + walking * (water ? thirstRate : hungerRate))
+    // An exhausted traveller can pause to recover before walking to try unfamiliar food.
+    const fatigueCost = !water && walking > 0 ? Math.max(0, PHYSIOLOGY.fatigueThreshold - view.energy) * 0.9 : 0
+    const threshold = evidence > 0 ? 46 : 61 + 8 * (caution - curiosity) + fatigueCost
+    if (need < threshold || (evidence === 0 && known.confidence >= 0.5)) return
+    let danger = 0
+    for (const memory of view.spatialMemory) if (memory.kind === 'danger') {
+      danger = Math.max(danger, dangerPressure(memory.strength, caution, view.health, distance(point, memory)))
+    }
+    const observedRelief = (water ? known.thirstRelief : known.hungerRelief) ?? Math.max(0, known.value)
+    const attraction = evidence > 0 ? 1 + known.confidence * observedRelief : 0.65 + 0.25 * curiosity
+    const urgency = currentNeed >= PHYSIOLOGY.criticalNeed ? 1.4 : 1
+    const desire = urgency * (need - 25) * attraction / (1 + 0.12 * (walking + travelRisk) + 2 * danger + 0.75 * delay)
+    if (desire > score) {
+      score = desire
+      choice = decision
+      ties = 1
+    } else if (desire === score && choice) {
+      ties++
+      if (random() < 1 / ties) choice = decision
+    }
+  }
+  if (view.basket?.berry) consider(false, view.knowledge[view.basket.berry], { type: 'eatStored' }, view, 0)
+  const meals = view.meals
+  const menu = meals?.sawCooking && meals.cooked && hunger < PHYSIOLOGY.criticalNeed
+    ? mealOptions(meals, 1, 1, false, (fire, cell) => seekCookingFire(view, fire, cell)) : []
+  for (const meal of meals?.portions ?? []) {
+    const eating: AgentDecision = { type: 'eatMeat', targetId: meal.id }
+    if (meal.stage === 'raw' && meals?.cooked && menu.length) {
+      const appetite = menu.find(option => option.decision.type === 'eatMeat' && option.decision.targetId === meal.id)?.score ?? 0
+      const preparation = menu.find(option => option.score > appetite && (
+        option.decision.type === 'placeByFire' && option.decision.targetId === meal.id ||
+        option.decision.type === 'move' && option.decision.reason === 'seekCookingFire' && meal.held ||
+        option.decision.type === 'idle' && option.decision.reason === 'mealCooking' && meal.atFire))
+      const walking = preparation?.decision.type === 'move' && meals.fire
+        ? walkingTime(view, Math.max(0, distance(view, meals.fire) - materialReach)) : 0
+      const wait = walking + cookingExposure + DECISION_SECONDS
+      if (preparation && hunger + hungerRate * wait < PHYSIOLOGY.criticalNeed && Number.isFinite(provisionDelay(view, 'food', wait))) {
+        consider(false, meals.cooked, preparation.decision, meals.fire ?? view, walking)
+        continue
+      }
+    }
+    consider(false, meals?.[meal.stage] ?? unknown, eating, view, 0)
+  }
+  for (const entity of view.nearby) {
+    const water = isWaterKind(entity.kind)
+    if (!water && entity.kind !== 'berry_safe' && entity.kind !== 'berry_toxic') continue
+    if ((water ? thirst : hunger) < 30 || view.spatialMemory.some(memory => memory.kind === 'ingestionRisk' &&
+        memory.consumedKind === entity.kind && memory.strength >= 0.15 && distance(entity, memory) < 1)) continue
+    const known = (water ? view.waterKnowledge?.[entity.kind] : view.knowledge[entity.kind]) ?? unknown
+    if (known.value < 0 && known.confidence > 0) continue
+    const direct = entity.directPathBlocked ? undefined : investigate(view, entity)
+    if (direct && direct.type !== 'idle') {
+      const point = entity.contact ?? entity
+      consider(water, known, direct, point, timeToProvision(view, entity))
+    } else {
+      const route = ordinaryRouteTo(view, entity, water ? HYDRATION.drinkRadius : RESOURCES.eatRadius)
+      if (!route?.complete || route.distance < 0.001) continue
+      consider(water, known, { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'approach',
+        targetId: entity.id }, route.destination, route.seconds, route.dangerSeconds)
+    }
+  }
+  return choice
 }
 
 function explore(view: AgentPerception, report?: ReportIntention): AgentDecision {
-  if (!view.illuminated || !view.navigation) return steer(view, wanderHeading(view), 'explore')
+  if (!view.navigation) return steer(view, wanderHeading(view), 'explore')
+  if (!view.illuminated) {
+    const route = chooseOrdinarySurvey(view, wanderHeading(view))
+    if (!route) {
+      report?.({ thought: 'Je m’arrête. Je n’aperçois plus de passage à observer pour le moment.' })
+      return { type: 'idle' }
+    }
+    report?.({ thought: route.revisit ? 'Je retourne observer un endroit que j’ai déjà traversé.' :
+      'Je rejoins un passage pour voir ce qu’il y a plus loin.',
+      ordinarySurvey: { target: route.destination, distance: route.distance } })
+    return { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint }
+  }
   const route = explorationRoute(view, view.illuminationMind?.survey)
   if (!route) {
     report?.({ thought: 'Je connais déjà les passages accessibles depuis ici. Je m’arrête et j’observe.' })
@@ -286,10 +420,10 @@ function weatherProtection(view: AgentPerception): AgentDecision | undefined {
   return coat && coat.score >= (shelter?.score ?? 0) ? coat.decision : shelter?.decision
 }
 
-function urgentWarmth(view: AgentPerception): AgentDecision | undefined {
-  if (!injuredByCold(view) || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
-  let best = chooseHide(view, clamp01(view.energy / 100), warmthInterest(view))
-    .find(option => 'purpose' in option.decision && (option.decision.purpose === 'warmth' || option.decision.purpose === 'warmthTrial'))
+function urgentThermalRelief(view: AgentPerception): AgentDecision | undefined {
+  if (Math.abs(view.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  let best = injuredByCold(view) ? chooseHide(view, clamp01(view.energy / 100), warmthInterest(view))
+    .find(option => 'purpose' in option.decision && (option.decision.purpose === 'warmth' || option.decision.purpose === 'warmthTrial')) : undefined
   for (const option of thermalOptions(view, true)) {
     if (option.score > (best?.score ?? 0)) best = option
   }
@@ -345,10 +479,8 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   if (shelter) options.push(shelter)
   const energy = clamp01(view.energy / 100)
   const canExperimentForLater = !injuredByCold(view) || view.health >= 55
-  if (view.meals) options.push(...mealOptions(view.meals, appetite, energy, !!view.illuminated, (fire, cell) => {
-    const movement = steer(view, { x: fire.x - view.x, y: fire.y - view.y }, 'seekCookingFire')
-    return movement.type === 'move' ? { ...movement, fireCell: cell } : movement
-  }))
+  if (view.meals) options.push(...mealOptions(view.meals, appetite, energy, !!view.illuminated,
+    (fire, cell) => seekCookingFire(view, fire, cell)))
   const warmth = warmthInterest(view)
   const signs = view.apparitions
   if (signs?.fright) {
@@ -505,17 +637,21 @@ export class LocalLearningBrain implements AgentBrain {
     }
     const defense = chooseDefense(view, random)
     if (defense) return defense
-    const urgent = immediateRelief(view)
+    const urgent = immediateRelief(view, random)
     const refuge = view.senses?.refuge
     const escape: AgentDecision | undefined = refuge ? (refuge.step
       ? { type: 'move', direction: refuge.step, reason: 'seekRefuge' } : { type: 'idle', reason: 'guardHearth' }) : flee(view, !urgent)
     const socialOrEscape = collectiveChoice(view, escape, random)
     if (socialOrEscape) return socialOrEscape
     if (urgent) return urgent
-    const warmUp = urgentWarmth(view)
-    if (warmUp) return warmUp
+    const protectBody = urgentThermalRelief(view)
+    if (protectBody) return protectBody
     if (!view.illuminated) {
-      const search = provisionSearch(view)
+      const visible = ordinaryVisibleProvision(view, random)
+      if (visible) return visible
+      const lead = revisitResource(view)
+      if (lead) return lead
+      const search = provisionSearch(view, report)
       if (search) return search
     }
 
@@ -609,17 +745,14 @@ export class LocalLearningBrain implements AgentBrain {
       return explore(view, report)
     }
 
-    let recalled: Readonly<Position> | undefined
+    let recalled: AgentDecision | undefined
     // The illuminated survival policy has already assessed the route and the evidence for every remembered resource.
     for (const place of view.illuminated && view.navigation ? [] : view.spatialMemory) {
-      if (place.kind !== 'food' && place.kind !== 'water') continue
-      const range = distance(view, place)
-      if (range < 2.5) continue
-      const need = place.kind === 'water' ? thirst : appetite
-      const score = 0.72 * place.strength * need / (1 + range * 0.045)
-      if (score > bestScore) {
-        bestScore = score
-        recalled = place
+      const need = place.kind === 'water' ? thirst : place.kind === 'food' ? appetite : 0
+      const recall = rememberedProvision(view, place, need)
+      if (recall && 0.72 * recall.score > bestScore) {
+        bestScore = 0.72 * recall.score
+        recalled = recall.decision
       }
     }
     let tool: AgentDecision | undefined
@@ -637,7 +770,7 @@ export class LocalLearningBrain implements AgentBrain {
     const restScore = Math.max(restEvidence * fatigue ** 1.4, recoveryEvidence * (1 - view.health / 100)) * (view.isSleeping ? 1.3 : 1)
     if (restScore > bestScore) return { type: 'sleep' }
     if (tool) return tool
-    if (recalled) return steer(view, { x: recalled.x - view.x, y: recalled.y - view.y }, 'recall')
+    if (recalled) return recalled
     if (target) return investigate(view, target)
     return explore(view, report)
   }

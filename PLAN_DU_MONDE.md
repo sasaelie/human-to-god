@@ -62,3 +62,28 @@ Le principe des interactions composables vient du retour technique de Takuhiro D
 Pour l’archipel, donner à chacun une petite mémoire des secteurs perçus, des passages essayés et des indices nouveaux. Quand un humain voit un buisson inconnu au bord d’une clairière, il peut comparer le coût d’une approche au bénéfice d’en apprendre davantage, selon sa curiosité, sa soif et les dangers perçus. S’il goûte une baie, la variation réelle de faim ou de santé lui apprend son effet. Si le buisson est vide, il peut retenir quand il l’a vérifié et se diriger ailleurs. Un nouvel indice ou un délai compatible avec la repousse peut justifier une nouvelle visite. Pour l’Illuminé, le même historique pourrait départager deux passages déjà jugés praticables.
 
 **Comment vérifier la proposition.** Déplacer une source hors de vue entre deux cartes par ailleurs identiques. Avec les mêmes souvenirs et le même hasard, l’habitant devrait prendre les mêmes décisions jusqu’au premier indice perceptible. Une fois la source repérée, vérifier qu’il peut effectivement l’atteindre, boire et réduire sa soif. Sur plusieurs cartes fixes, comparer la surface nouvellement observée, les allers-retours sans découverte et l’énergie dépensée. Inclure une carte où la ressource reste inaccessible.
+
+## 6. Audit de l’exploration et corrections en 0.17.0
+
+| Chaîne inspectée en 0.16.0 | Cause trouvée dans le code | Correction et témoin |
+|---|---|---|
+| Besoin → attention | La priorité directe des besoins critiques commençait à 90/100. Avant ce seuil, l’intérêt pour un buisson, une rencontre ou le repos pouvait prendre le dessus alors que l’eau était visible. | L’humain compare les occasions de boire ou de manger, son besoin actuel et le temps de trajet. Sur prairie avec une source à huit cases, introduire des baies inconnues sur le côté opposé et mesurer le temps jusqu’à la première gorgée. |
+| Vue → souvenir | L’ordinaire mémorisait l’effet d’une boisson prise, mais pouvait perdre la localisation d’une source simplement aperçue. | La mémoire distingue un lieu aperçu, un passage direct bloqué, un endroit revu vide et un effet vécu. Éloigner le personnage après une observation sans ingestion et vérifier ce qu’il sait avant puis après son retour. |
+| Destination → déplacement | Le cap local pouvait changer avec le temps sans tenir compte de la surface déjà reconnue. Une direction vers une case d’eau pouvait aussi échouer faute de point d’arrêt praticable. | Le personnage conserve ses passages, approche une berge à portée réelle de boisson et peut explorer une autre branche. Comparer un chenal comportant un passage à un chenal qui coupe toute la carte. |
+| Illumination → arbitrage | Le maintien de la garde au foyer pouvait bloquer une gorgée accessible. La recherche d’une nourriture introuvable pouvait également empêcher une action réalisable. | Contrôler séparément la menace à portée de morsure et la présence d’un loup éloigné. Vérifier la baisse de la soif, le maintien d’un objectif utile pendant un détour et le comportement face à une frontière déjà observée. |
+
+L’implémentation reprend la représentation personnelle du monde décrite par Damian Isla et la frontière entre terrain connu et inconnu de Brian Yamauchi. Pour représenter la curiosité à faible coût, le score tient compte de la possibilité d’observer du terrain nouveau et du dernier passage personnel. L’étude d’Oudeyer, Kaplan et Hafner utilise une mesure expérimentale du progrès d’apprentissage ; le jeu utilise ici le gain possible d’information géographique. Les trois sources sont liées dans la section précédente.
+
+Les tests du moteur comparent la position et la décision sur deux mondes identiques à portée des sens où seule une source lointaine a été déplacée. La physique détermine ensuite si le personnage atteint la ressource et combien il boit. La prospection reste limitée par l’information disponible, le relief, les besoins concurrents et le temps de survie. [Cas de prospection](tests/ordinaryExploration.test.ts) · [Soif et nourriture](tests/ordinaryWater.test.ts) · [Indices aperçus](tests/resourceSightings.test.ts) · [Illumination](tests/illuminationWaterSurvival.test.ts) · [Sauvegardes](tests/explorationStorage.test.ts)
+
+**Résultats comparés avec le moteur de production.** Les durées ci-dessous sont en secondes simulées. Les mesures comparent les deux versions à graine et conditions initiales identiques pour chaque ligne.
+
+| Situation | 0.16.0 | 0.17.0 |
+|---|---|---|
+| Soif 60/100, source à huit cases, huit buissons inconnus dans la direction opposée | Première gorgée à 32,10 s | Première gorgée à 4,05 s |
+| Soif 60/100, énergie 31/100, repos déjà appris, source à huit cases | 37,05 s | 5,05 s |
+| Source aperçue avant le besoin, ensuite hors de vue, trois graines | Aucune gorgée durant les 65 s observées | Première gorgée entre 39,10 et 41,10 s |
+| Enclos sec de 8 × 5 cases, observation durant deux minutes | 107 rentrées dans une case déjà visitée | 1 rentrée dans une case déjà visitée |
+| Carte procédurale 42091, même fondateur ordinaire et même état aléatoire 73 | Première gorgée à 17,10 s | 213 cases parcourues distinctes, aucune observation d’eau douce à une décision, décès par le froid à 100,75 s |
+
+Sur cette dernière carte, l’Illuminé atteint toujours l’eau à 7,05 s. Sur un autre terrain, la présence d’un passage dans le chenal permet à l’ordinaire de boire à 10,10 s. Si le chenal coupe entièrement le terrain, aucun rappel vers la rive inaccessible et aucune gorgée n’ont été observés en deux minutes. Ces essais vérifient les mécanismes et illustrent aussi l’effet du choix initial de direction sur la survie d’un individu.

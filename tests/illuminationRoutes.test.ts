@@ -15,7 +15,7 @@ function view(map: string[], x: number, y: number, nearby: PerceivedEntity[] = [
     spatialMemory:[], nearby, walkableDirections:[], navigation }
 }
 
-test('un Illuminé cesse de tourner sur un îlot entièrement observé et réagit aux baies qui y apparaissent', () => {
+test('l’Illuminé et l’ordinaire cessent de tourner sur un îlot entièrement observé, et une baie reste une nouvelle occasion', () => {
   const island = ['~~~~~', '~...~', '~...~', '~...~', '~~~~~']
   const observer = {
     ...view(island, 2.5, 2.5), hunger: 0, thirst: 0, energy: 100,
@@ -27,7 +27,7 @@ test('un Illuminé cesse de tourner sur un îlot entièrement observé et réagi
     assert.equal(brain.decide(observer, () => draws.shift() ?? 0.99).type, 'idle')
   }
   const ordinary = brain.decide({ ...observer, illuminated: false }, () => 0.99)
-  assert.ok(ordinary.type === 'move' && ordinary.reason === 'explore')
+  assert.equal(ordinary.type, 'idle')
   const berry: PerceivedEntity = { id: 'repousse', kind: 'berry_safe', x: 2.7, y: 2.5, inReach: true }
   const hungry = brain.decide({ ...observer, hunger: 90, nearby: [berry] }, () => 0.99)
   assert.deepEqual(hungry, { type: 'interact', targetId: berry.id })

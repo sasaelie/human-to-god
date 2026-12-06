@@ -9,7 +9,8 @@ import { chooseCampCooking } from './campCooking'
 import { chooseCanoe } from './canoes'
 import { choosePredatorHunt } from './implements'
 import { chooseSurvival } from './survival'
-import { dangerousPredators, escapeRoute, routeOffFire, routeTo } from './routes'
+import { arrivalRisk, dangerousPredators, escapeRoute, routeOffFire, routeTo } from './routes'
+import { safetyReserve } from './knownProvisions'
 import type { Intention, ReportIntention } from './mind'
 
 /** Select one executable action. The engine alone settles that action against the world. */
@@ -46,7 +47,20 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   // Helping a threatened neighbour can interrupt a hunt; otherwise the equipped hunter assesses the wolf.
   const hunt = protection?.peerId ? undefined : choosePredatorHunt(view)
   if (hunt) return select(hunt.decision, { interrupted: true, thought: hunt.thought })
-  if (protection) return select(protection.decision, { interrupted: true, thought: protection.reason })
+  if (protection) {
+    const danger = arrivalRisk(view, view)
+    if (danger < 0.6 && !threats.some(wolf => wolf.inReach)) {
+      const drink = chooseSurvival(view)
+      if (drink?.intent.need === 'water' && drink.urgent && drink.intent.evidence === 'seen' && drink.complete) {
+        const action = drink.decision
+        // Drinking here leaves the body in its refuge. Moving is useful only along a safer visible leg.
+        const saferPassage = protection.decision.type === 'idle' && drink.transport === 'land' && action.type === 'move' &&
+          action.waypoint && arrivalRisk(view, action.waypoint) <= danger && (drink.riskSeconds ?? Infinity) <= safetyReserve * danger
+        if (action.type === 'interact' || saferPassage) return select(action, { thought: drink.reason, survival: drink.intent })
+      }
+    }
+    return select(protection.decision, { interrupted: true, thought: protection.reason })
+  }
   const project = chooseEndeavour(view)
   const survival = chooseSurvival(view, view.illuminationMind?.survival, project?.excursionSeconds)
   const load = view.thermalLoad ?? 0

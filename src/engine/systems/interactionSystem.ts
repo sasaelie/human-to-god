@@ -1,3 +1,4 @@
+import { observeResourceSites } from '../brain/resourceSightings'
 import { assessSensoryExperience, beginTrail, noteBranchDeposit, perceiveSenses, placeRememberedWood, reviseHearthAfterBite } from '../brain/sensoryLearning'
 import { measuredKnowledgeFields } from '../../types/simulation'
 import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
@@ -12,7 +13,7 @@ import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
 import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
-import { nearbyDrinkSites, type DrinkSite } from '../hydrology'
+import { drinkSiteAt, nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { observeWorkshop, resolveImplement } from '../illumination/implements'
 import { observeWoodcutting, resolveWoodcutting } from '../woodcutting'
 import { observeHuts, applyHutWork, canEnterHut } from '../illumination/huts'
@@ -22,8 +23,9 @@ import { observeSocialLife } from '../illumination/socialLife'
 import { speakToPeer } from '../language'
 import { observeProject } from '../illumination/projects'
 import { kinship } from '../illumination/protection'
-import { perceiveNavigation, routeTo } from '../illumination/routes'
-import { effectiveStrength } from '../humanLife'
+import { ordinaryNavigationRadius, perceiveNavigation, routeTo } from '../illumination/routes'
+import { observeOrdinaryExploration } from '../ordinaryExploration'
+import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { canEnterCave } from '../caves'
 import { HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
@@ -34,7 +36,7 @@ import { beginWornExposure, measuredWornRelief } from '../brain/wornExposure'
 import { beginCourtship, meetingOpportunity } from '../humanCourtship'
 import { applyInjury } from '../bodyHealth'
 import { canSeeAcrossRelief } from '../sight'
-import { traversableFraction } from '../terrainMovement'
+import { approachContact, traversableFraction } from '../terrainMovement'
 import { useTool } from '../toolSystem'
 import { applyMaterialAction, craftMaterialSources, materialOpportunities, materialsInReach, wearableSpecies } from '../materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
@@ -84,8 +86,10 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   } else {
     inReach = direct && distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
   }
+  const contact = direct && !inReach && 'regrowthRemaining' in target ? approachContact(human, target, RESOURCES.eatRadius) : undefined
+  const blocked = !direct || contact && (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact))
   const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance,
-    ...(!direct && { directPathBlocked: true as const }),
+    ...(blocked ? { directPathBlocked: true as const } : contact && { contact }),
     ...('species' in target ? { species: target.species } : {}),
     ...(human.illuminatedAtAge !== undefined && target.kind === 'human' && { label: target.name, kin: kinship(human, target) }),
     ...(human.illuminatedAtAge !== undefined && target.kind === 'predator' && { motionHeading: observedHeading(target, world.elapsedSeconds) }) }
@@ -145,9 +149,11 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   for (const site of nearbyDrinkSites(world, human, SIGHT_RADIUS, undefined, human.illuminatedAtAge !== undefined)) {
     const distance = Math.hypot(site.x - human.x, site.y - human.y)
     if (distance > SIGHT_RADIUS) continue
+    const closedApproach = site.contact && (!canEnterCave(world, human, site.contact) || !canEnterHut(world, human, site.contact))
     observations.push({
       distance, order: Number.MAX_SAFE_INTEGER,
-      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= HYDRATION.drinkRadius, distance },
+      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= HYDRATION.drinkRadius, distance,
+        ...(closedApproach && { contact: undefined, directPathBlocked: true }) },
     })
   }
   const waterKnowledge = getWaterKnowledge(human)
@@ -178,7 +184,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
     waterKnowledge: { fresh_water: perceivedNourishment(human, 'fresh_water', waterKnowledge.fresh_water), salt_water: { ...waterKnowledge.salt_water } },
-    hunger: human.hunger, energy: human.energy, health: human.health,
+    hunger: human.hunger, energy: human.energy, health: human.health, travelSpeed: PHYSIOLOGY.walkSpeed * effectiveSpeed(human),
     cooperation: collectivePerception(human),
     ...(apparitions && { apparitions }),
     dna: { ...human.dna },
@@ -205,7 +211,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     nearby,
     walkableDirections,
   }
-  if (!view.illuminated) return view
+  if (!view.illuminated) {
+    const navigation = perceiveNavigation(world, human, nearby, ordinaryNavigationRadius, false)
+    const local = { ...view, navigation }
+    return { ...local, exploration: observeOrdinaryExploration(local, human.exploration),
+      resourceSightings: observeResourceSites(local, human.resourceSightings) }
+  }
   const navigation = perceiveNavigation(world, human, nearby)
   const local: AgentPerception = { ...view, navigation, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
@@ -377,8 +388,13 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
 function findVisibleTarget(world: World, human: Human, targetId: string, purpose?: 'approach' | 'contact'): LocalEntity | DrinkSite | undefined {
   if (typeof targetId !== 'string') return
   if (targetId.startsWith('water:')) {
+    const cells = /^water:(fresh_water|salt_water):(\d+):(\d+)$/u.exec(targetId)
+    if (!cells) return
+    const [, kind, x, y] = cells
+    if (kind !== 'fresh_water' && kind !== 'salt_water') return
     const radius = purpose === 'contact' ? HYDRATION.drinkRadius : SIGHT_RADIUS
-    return nearbyDrinkSites(world, human, radius, undefined, human.illuminatedAtAge !== undefined).find(site => drinkSiteId(site) === targetId && !(purpose && site.directPathBlocked))
+    const site = drinkSiteAt(world, human, kind, Number(x), Number(y), radius)
+    return site && !(purpose && site.directPathBlocked) ? site : undefined
   }
   const target = world.resources.find(entity => entity.id === targetId) ??
     world.animals.find(entity => entity.id === targetId) ?? world.humans.find(entity => entity.id === targetId)
@@ -480,13 +496,39 @@ export function applyDecision(
       outcome.state = 'walking'
       return
     }
+    if (decision.reason === 'approach' && !decision.waypoint && decision.targetId) {
+      const source = findVisibleTarget(world, human, decision.targetId, 'approach')
+      if (!source) return
+      if (!('id' in source) || 'regrowthRemaining' in source) {
+        const contact = 'regrowthRemaining' in source && Math.hypot(source.x - human.x, source.y - human.y) > RESOURCES.eatRadius
+          ? approachContact(human, source, RESOURCES.eatRadius) : !('id' in source) ? source.contact : undefined
+        if (!contact) return
+        const dx = contact.x - human.x, dy = contact.y - human.y
+        const range = Math.hypot(dx, dy)
+        if (!(range > 0) || step.x * dx + step.y * dy <= 0) return
+        if (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact)) {
+          outcome.state = 'blocked'
+          return
+        }
+        human.activity = 'acting'
+        human.moveDirection = { x: dx / range, y: dy / range }
+        human.moveWaypoint = { ...contact }
+        outcome.direction = human.moveDirection
+        outcome.state = 'walking'
+        return
+      }
+    }
     const waypoint = decision.waypoint
     if (waypoint) {
-      if (human.illuminatedAtAge === undefined || !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
+      const illuminated = human.illuminatedAtAge !== undefined
+      if (!illuminated && decision.reason !== 'explore' && decision.reason !== 'approach' && decision.reason !== 'recall' ||
+          !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
       const dx = waypoint.x - human.x, dy = waypoint.y - human.y
       const range = Math.hypot(dx, dy)
-      if (!(range > 0 && range <= SIGHT_RADIUS + 1) || (step.x * dx + step.y * dy) / range < 0.999) return
-      if (traversableFraction(world, human, waypoint) !== 1 || !canEnterCave(world, human, waypoint) || !canEnterHut(world, human, waypoint)) {
+      if (!(range > 0 && range <= (illuminated ? SIGHT_RADIUS : ordinaryNavigationRadius) + 1) ||
+          (step.x * dx + step.y * dy) / range < 0.999) return
+      if ((!illuminated && !canSeeAcrossRelief(world, human, waypoint)) ||
+          traversableFraction(world, human, waypoint) !== 1 || !canEnterCave(world, human, waypoint) || !canEnterHut(world, human, waypoint)) {
         outcome.state = 'blocked'
         return
       }

@@ -1,4 +1,5 @@
 import { survivalReward } from './brain/survivalReward'
+import { HYDRATION, RESOURCES, WILDLIFE } from './constants'
 import { GUIDE_SITE_RADIUS, type ApparitionMemory } from '../types/apparitionMemory'
 import type { DivineApparition, Human, Position, World } from '../types/simulation'
 import type { AgentBrain, EntityExperience, WaterExperience } from './brain/AgentBrain'
@@ -97,7 +98,9 @@ export function assessGuidance(world: World, human: Human, experience: EntityExp
   const memory = human.apparitionMemory, guide = memory?.guide
   if (!memory || !guide || guide.response !== 'followed' || world.elapsedSeconds - guide.at > GUIDE_MEMORY_SECONDS ||
       (experience.action !== 'taste' && experience.action !== 'hunt' && experience.action !== 'drink') ||
-      distance(human, guide) > GUIDE_SITE_RADIUS || distance(experience.position, guide) > GUIDE_SITE_RADIUS) return
+      distance(experience.position, guide) > GUIDE_SITE_RADIUS) return
+  const reach = experience.action === 'drink' ? HYDRATION.drinkRadius : experience.action === 'hunt' ? WILDLIFE.contactRange : RESOURCES.eatRadius
+  if (distance(human, experience.position) > reach) return
   const result = survivalReward(experience)
   guide.response = result > 0 ? 'helped' : result < 0 ? 'hurt' : 'neutral'
   if (result !== 0) {

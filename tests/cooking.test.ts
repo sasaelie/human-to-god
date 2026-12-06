@@ -79,12 +79,19 @@ test('après avoir vu la transformation et goûté les deux portions, la faim pe
   const next = depositMaterial(world, 'meat', human)!
   assert.ok(applyMaterialAction(world, human, { gesture: 'take', targetId: next.id })?.success)
   human.hunger = 85
+  const thirst = human.thirst
+  human.thirst = 100
+  assert.deepEqual(brain.decide(perceive(world, human), roll), { type: 'eatMeat', targetId: next.id })
+  human.thirst = thirst
   const decision = brain.decide(perceive(world, human), roll)
   assert.deepEqual(decision, { type: 'placeByFire', targetId: next.id, cell: 10 })
   applyDecision(world, human, decision, brain, roll)
   assert.equal(next.location.kind, 'ground')
   const waiting = brain.decide(perceive(world, human), roll)
   assert.deepEqual(waiting, { type: 'idle', reason: 'mealCooking' })
+  human.hunger = 96
+  assert.deepEqual(brain.decide(perceive(world, human), roll), { type: 'eatMeat', targetId: next.id })
+  human.hunger = 85
   updateCooking(world, 6)
   assert.deepEqual(brain.decide(perceive(world, human), roll), { type: 'eatMeat', targetId: next.id })
 })

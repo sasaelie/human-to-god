@@ -194,6 +194,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Prospection, points d’eau et curiosité (0.17.0)
+
+L’humain ordinaire conserve une carte personnelle bornée du sol observé et des secteurs visités. Il peut prolonger un trajet vers la limite de ce terrain, essayer un autre passage après un blocage et revisiter un secteur ancien. Un lieu entièrement reconnu peut le conduire à s’arrêter. Les sens, les besoins physiologiques et les actions disponibles continuent d’être évalués pendant la marche.
+
+Un point d’eau ou un buisson mûr aperçu laisse un indice distinct de l’expérience de boire ou de manger. Le cerveau compare ses besoins et les options visibles, peut revenir vérifier un indice en mémoire et réviser son souvenir sur place. Il tient compte d’un obstacle déjà vu et de la possibilité d’un détour. La boisson ou la cueillette exige un contact autorisé par le moteur au moment du geste. L’Illuminé peut également quitter une garde sans danger immédiat pour boire, et garde sa destination de prospection pendant un détour praticable. Lors d’une Illumination, la personne conserve ses observations antérieures.
+
+Le joueur peut suivre les raisons du déplacement dans **Fiche → Savoirs** et les indices dans **Fiche → Mémoire → Ressources aperçues**. Les souvenirs de terrain et de ressources entrent dans la sauvegarde. Dans une partie antérieure à cette version, la prospection ordinaire commence avec les observations faites à la reprise. [Audit et méthode de vérification](PLAN_DU_MONDE.md#6-audit-de-lexploration-et-corrections-en-0170)
+
 ### Observer un habitant sur la carte (0.16.0)
 
 Avec **Inspecter**, un premier toucher sur un humain affiche à gauche de la carte ses jauges de santé, de faim, de soif et d’énergie. Elles suivent la simulation pendant les déplacements de caméra et les changements de vitesse. **Fiche** ou un deuxième toucher sur le même humain ouvre sa fiche complète. Fermer cette fiche conserve la sélection. Toucher un autre humain change la sélection. La croix ou un toucher sur le fond de carte en mode Inspecter y met fin. Le panneau se retire au décès.

@@ -2,6 +2,14 @@ import type { Position, Tile, World } from '../types/simulation'
 
 const walkable = (tile: Tile) => tile.biome !== 'deep_water'
 
+/** Stop inside interaction range, leaving room for floating-point rounding at arrival. */
+export function approachContact(from: Position, target: Position, reach: number): Position {
+  const dx = target.x - from.x, dy = target.y - from.y
+  const range = Math.hypot(dx, dy)
+  const part = range > reach ? 1 - (reach - 0.05) / range : 0
+  return { x: from.x + dx * part, y: from.y + dy * part }
+}
+
 /** Traverse the segment in tile order. A blocked corner also blocks its diagonal. */
 export function traversableFraction(
   world: World, from: Position, to: Position, canEnter: (tile: Tile, cell: number) => boolean = walkable,

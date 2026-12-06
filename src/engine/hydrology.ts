@@ -2,7 +2,7 @@ import { worldCaves } from './caves'
 import { HYDRATION } from './constants'
 import { isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
-import { traversableFraction } from './terrainMovement'
+import { approachContact, traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
 
 const offsets = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const
@@ -184,7 +184,12 @@ export function addSpring(world: World, point: Position): boolean {
   return true
 }
 
-export interface DrinkSite extends Position { kind: WaterKind; directPathBlocked?: true }
+export interface DrinkSite extends Position {
+  kind: WaterKind
+  directPathBlocked?: true
+  /** Accessible point on the visible approach from this observer, within reach of the water. */
+  contact?: Position
+}
 const span = 8
 const binAt = (cols: number, x: number, y: number) => Math.floor(y / span) * cols + Math.floor(x / span)
 interface WaterIndex {
@@ -270,6 +275,36 @@ function distantBanks(candidates: Map<number, RankedSite>, position: Position): 
   return ranked.filter(entry => picked.has(entry)).map(entry => entry.site)
 }
 
+function observeDrinkSite(world: World, position: Position, site: DrinkSite, canApproach: (tile: Tile) => boolean): DrinkSite | undefined {
+  if (!canSeeAcrossRelief(world, position, site)) return
+  const dx = site.x - position.x, dy = site.y - position.y
+  const tile = world.tiles[Math.floor(site.y) * world.width + Math.floor(site.x)]
+  // The straight approach may end at the bank, even when the centre of the water is impassable.
+  const edge = walkable(tile) ? 1 : Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
+  const bank = { x: position.x + dx * edge, y: position.y + dy * edge }
+  if (traversableFraction(world, position, bank, canApproach) !== 1) return { ...site, directPathBlocked: true }
+  const range = Math.hypot(dx, dy)
+  if (range <= HYDRATION.drinkRadius) return site
+  return { ...site, contact: approachContact(position, site, HYDRATION.drinkRadius) }
+}
+
+/** Re-read exactly the chosen cell, independently of other, possibly nearer water. */
+export function drinkSiteAt(world: World, position: Position, kind: WaterKind, x: number, y: number, radius: number): DrinkSite | undefined {
+  if (x < 0 || y < 0 || x >= world.width || y >= world.height || !Number.isInteger(x) || !Number.isInteger(y)) return
+  const cell = y * world.width + x, flooded = isFlooded(world, cell)
+  const source = { x: x + 0.5, y: y + 0.5, kind }
+  if (Math.hypot(source.x - position.x, source.y - position.y) > radius) return
+  // The same nearest-bank candidates as perception, with a special case for active seawater inland.
+  if (flooded) {
+    if (kind !== 'salt_water') return
+  } else {
+    const tile = world.tiles[cell]
+    if (kind === 'fresh_water' ? !tile.freshwater : !ocean(tile) || tile.freshwater) return
+    if (tile.biome === 'deep_water' && !besideLand(world, x, y)) return
+  }
+  return observeDrinkSite(world, position, source, walkable)
+}
+
 /** The usual perception reports the nearest accessible water of each kind. An illuminated observer
  * also compares distinct visible banks. All nearby contacts remain addressable by their cell ID. */
 export function nearbyDrinkSites(world: World, position: Position, radius: number,
@@ -304,15 +339,9 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
       key = 2 * area
       if ((alternatives.get(key)?.squared ?? Infinity) < squared && (alternatives.get(key + 1)?.squared ?? Infinity) < squared) return
     }
-    if (!canSeeAcrossRelief(world, position, site)) return
-    let destination: Position = site
-    if (!walkable(tile)) {
-      // Drink from the near edge of a lake or deep sea tile without trying to stand in it.
-      const fraction = Math.max(0, 1 - 0.500001 / Math.max(Math.abs(dx), Math.abs(dy)))
-      destination = { x: position.x + dx * fraction, y: position.y + dy * fraction }
-    }
-    const direct = traversableFraction(world, position, destination, canApproach) === 1
-    const visible: DrinkSite = direct ? site : { ...site, directPathBlocked: true }
+    const visible = observeDrinkSite(world, position, site, canApproach)
+    if (!visible) return
+    const direct = !visible.directPathBlocked
     if (alternatives) {
       if (squared <= drinkRangeSquared) contacts.push({ ...visible })
       else {

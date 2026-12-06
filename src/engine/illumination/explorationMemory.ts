@@ -30,7 +30,7 @@ function index(memory: ExplorationMemory): Map<number | string, TerrainPatch> {
 
 /** Consecutive decisions use only terrain actually seen. Dynamic occupants and flames are checked on each route. */
 const observations = new WeakMap<IlluminationNavigation, ExplorationMemory>()
-export function rememberTerrain(view: AgentPerception, previous?: ExplorationMemory): ExplorationMemory | undefined {
+export function rememberTerrain(view: AgentPerception, previous?: ExplorationMemory, limit = maxPatches): ExplorationMemory | undefined {
   const nav = view.navigation
   if (!nav || view.canoe?.aboard) return previous
   const existing = observations.get(nav)
@@ -61,7 +61,7 @@ export function rememberTerrain(view: AgentPerception, previous?: ExplorationMem
     return previous
   }
   const older = previous?.filter(p => !touched.has(terrainKey(p.x, p.y))) ?? []
-  const memory = [...older, ...touched.values()].slice(-maxPatches)
+  const memory = [...older, ...touched.values()].slice(-limit)
   observations.set(nav, memory)
   return memory
 }
@@ -87,12 +87,15 @@ export function validExplorationMemory(value: unknown, width: number, height: nu
         p.x < -1 || p.y < -1 || p.x > Math.floor(width / side) || p.y > Math.floor(height / side) || !words(p.seen) || !words(p.land)) return false
     const id = terrainKey(p.x, p.y)
     if (used.has(id) || !(p.seen[0] || p.seen[1]) || (p.land[0] & ~p.seen[0]) || (p.land[1] & ~p.seen[1])) return false
-    for (let bit = 0; bit < 64; bit++) {
-      const flag = 1 << (bit & 31), word = bit >>> 5
-      if (!(p.seen[word] & flag)) continue
-      const x = p.x * side + bit % side, y = p.y * side + Math.floor(bit / side)
-      if (x < -1 || x > width || y < -1 || y > height ||
-          ((x < 0 || x >= width || y < 0 || y >= height) && (p.land[word] & flag))) return false
+    const left = p.x * side, top = p.y * side
+    if (left < 0 || top < 0 || left + side > width || top + side > height) {
+      for (let bit = 0; bit < 64; bit++) {
+        const flag = 1 << (bit & 31), word = bit >>> 5
+        if (!(p.seen[word] & flag)) continue
+        const x = left + bit % side, y = top + Math.floor(bit / side)
+        if (x < -1 || x > width || y < -1 || y > height ||
+            ((x < 0 || x >= width || y < 0 || y >= height) && (p.land[word] & flag))) return false
+      }
     }
     used.add(id)
   }

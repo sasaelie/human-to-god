@@ -77,7 +77,8 @@ test('une source visible à deux cases derrière un chenal ne désaltère pas et
   assert.equal(human.waterKnowledge?.fresh_water.confidence ?? 0, 0)
   world.tiles = world.tiles.map((tile, cell) => cell === world.width * 2 ? { ...tile, freshwater: 'spring' } : tile)
   const nearBank = nearbyDrinkSites(world, human, 12).find(site => site.kind === 'fresh_water')
-  assert.deepEqual(nearBank, { kind: 'fresh_water', x: 0.5, y: 2.5 })
+  assert.ok(nearBank && nearBank.x === 0.5 && nearBank.y === 2.5 && nearBank.contact && !nearBank.directPathBlocked)
+  assert.ok(Math.hypot(nearBank.contact.x - nearBank.x, nearBank.contact.y - nearBank.y) < 2)
   human.x = 0.5
   const reachable = fresh()
   assert.ok(reachable?.inReach)

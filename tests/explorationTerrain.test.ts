@@ -5,8 +5,8 @@ import { HYDRATION } from '../src/engine/constants'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { perceive } from '../src/engine/systems/interactionSystem'
-import { explorationRoute, routeOffFire, routeTo } from '../src/engine/illumination/routes'
-import { rememberTerrain, validExplorationMemory } from '../src/engine/illumination/explorationMemory'
+import { chooseKnownFrontier, explorationRoute, routeOffFire, routeTo } from '../src/engine/illumination/routes'
+import { rememberTerrain, terrainCell, validExplorationMemory } from '../src/engine/illumination/explorationMemory'
 
 function corridor(width: number, height: number, x: number, y: number): World {
   const pos = { x: x + 0.5, y: y + 0.5 }
@@ -38,6 +38,43 @@ test('au bord du monde, un couloir déjà entièrement observé ne déclenche pl
   assert.equal(human.x, 0.5)
   assert.equal(human.y, 1.5)
   assert.ok(validExplorationMemory(human.illuminationMind?.terrain, world.width, world.height))
+})
+
+test('la recherche mémorisée conserve les égalités et continue vers d’autres objectifs dans la même perception', () => {
+  const world = corridor(24, 24, 8, 8)
+  land(world, 8, 8)
+  const view = { ...perceive(world, world.humans[0]), nearby: [] }
+  const chart = new Uint8Array(24 * 24).fill(terrainCell.closed)
+  for (let y = 4; y <= 20; y++) {
+    for (let x = 4; x <= 20; x++) chart[y * 24 + x] = terrainCell.open
+  }
+  for (const [x, y] of [[12, 8], [8, 12], [21, 20]]) chart[y * 24 + x] = terrainCell.unseen
+  chart[14 * 24 + 15] = terrainCell.closed
+  const memory = rememberTerrain({ ...view,
+    navigation: { left: 0, top: 0, size: 24, cells: chart, speed: 1, slowSeconds: 0 } })
+  assert.ok(memory)
+  const perception = () => ({ ...view, illuminationMind: { terrain: memory },
+    navigation: { left: 7, top: 7, size: 3, cells: new Uint8Array(9).fill(terrainCell.open), speed: 1, slowSeconds: 0 } })
+  const east = { x: 11.5, y: 8.5 }, south = { x: 8.5, y: 11.5 }, distant = { x: 20.5, y: 20.5 }
+  const closed = { x: 15.5, y: 14.5 }
+  const firstView = perception()
+  const first = explorationRoute(firstView)
+  const resumed = explorationRoute(firstView, south)
+  const bank = routeTo(firstView, closed, 1)
+  const far = routeTo(firstView, distant)
+  const ranked = chooseKnownFrontier(firstView, memory, undefined, (_point, _novelty, cost) => -cost, () => false)
+  assert.deepEqual(first?.destination, east)
+  assert.deepEqual(first?.waypoint, { x: 9.5, y: 8.5 })
+  assert.deepEqual(resumed?.destination, south)
+  assert.deepEqual(bank?.destination, { x: 14.5, y: 14.5 })
+  assert.deepEqual(far?.destination, distant)
+  assert.deepEqual(ranked, far)
+  const reverse = perception()
+  assert.deepEqual(chooseKnownFrontier(reverse, memory, undefined, (_point, _novelty, cost) => -cost, () => false), ranked)
+  assert.deepEqual(routeTo(reverse, distant), far)
+  assert.deepEqual(routeTo(reverse, closed, 1), bank)
+  assert.deepEqual(explorationRoute(reverse, south), resumed)
+  assert.deepEqual(explorationRoute(reverse), first)
 })
 
 test('après reprise dans une longue impasse, la mémoire guide le retour à la bifurcation puis vers des baies hors de vue', () => {

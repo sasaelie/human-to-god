@@ -1,3 +1,4 @@
+import type { ResourceSighting } from './resourceSightings'
 import type { IlluminationMind, ReportIntention } from '../illumination/mind'
 import type { IlluminationNavigation } from '../illumination/routes'
 import type { ProjectPerception } from '../illumination/projects'
@@ -26,6 +27,8 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly inReach: boolean
   /** A visible barrier prevents a direct approach. No route around it has been inferred. */
   readonly directPathBlocked?: true
+  /** Visible access to a provision, within reach for a later interaction. */
+  readonly contact?: Readonly<Position>
   /** Measured at this observation; hand-built perceptions may supply only coordinates. */
   readonly distance?: number
 }
@@ -55,6 +58,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
   readonly lastAction?: Readonly<ActionOutcome>
+  readonly exploration?: import('../ordinaryExploration').OrdinaryExploration
   readonly illuminated?: boolean
   readonly navigation?: IlluminationNavigation
   readonly illuminationMind?: Readonly<IlluminationMind>
@@ -100,6 +104,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly isSleeping?: boolean
   readonly heading?: Readonly<Position>
   readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
+  readonly resourceSightings?: readonly Readonly<ResourceSighting>[]
   readonly spatialMemory: readonly Readonly<SpatialMemory>[]
   readonly nearby: readonly PerceivedEntity[]
   readonly walkableDirections: readonly Readonly<Position>[]
@@ -133,7 +138,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; waypoint?: Position; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
+  | { type: 'move'; direction: Position; waypoint?: Position; recalledResource?: ResourceSighting['kind']; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 

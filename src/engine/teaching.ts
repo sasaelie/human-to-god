@@ -51,5 +51,24 @@ export function illuminateKnowledge(human: Human): void {
   }
   human.knowledge.human = { ...human.knowledge.human, confidence: 1 }
   human.belief = { confidence: 1, source: 'revelation' }
+  if (human.exploration || human.resourceSightings?.length) {
+    const mind = human.illuminationMind ??= {}
+    if (human.exploration) {
+      if (human.exploration.terrain.length) mind.terrain ??= human.exploration.terrain
+      if (human.exploration.visits.length) {
+        mind.visited ??= human.exploration.visits.slice(-16).map(({ x, y }) => ({ x, y }))
+      }
+    }
+    const landmarks = mind.landmarks ??= []
+    for (const site of human.resourceSightings ?? []) {
+      if (site.checkedEmptyAt !== undefined || (site.kind !== 'fresh_water' && site.kind !== 'berry_safe')) continue
+      const kind = site.kind === 'fresh_water' ? 'water' : 'food'
+      if (landmarks.filter(place => place.kind === kind).length < 6) {
+        landmarks.push({ kind, at: site.seenAt, x: site.x, y: site.y })
+      }
+    }
+    delete human.exploration
+    delete human.resourceSightings
+  }
   human.illuminatedAtAge = human.age
 }
