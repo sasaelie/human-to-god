@@ -79,10 +79,23 @@ function wanderHeading(motion: Motion, random: Random): number {
 }
 
 // Observations of this tick's successful steps. A stationary animal has no measured heading.
-const lastStep = new WeakMap<Animal, { at: number; heading: number }>()
+interface AnimalStep { at: number; heading: number; distance: number; chasing: boolean }
+const lastStep = new WeakMap<Animal, AnimalStep>()
+const lastGrazing = new WeakMap<Animal, number>()
+
+/** Transient observations of the last resolved tick. No intent or animation enters the save. */
+export function observedStep(animal: Animal, tickStart: number): Readonly<AnimalStep> | undefined {
+  const step = lastStep.get(animal)
+  return step && Math.abs(step.at - tickStart) < 1e-6 ? step : undefined
+}
+
+export function grazedAt(animal: Animal, tickStart: number): boolean {
+  return Math.abs((lastGrazing.get(animal) ?? -Infinity) - tickStart) < 1e-6
+}
+
 export function observedHeading(animal: Animal, at: number): number | undefined {
   const step = lastStep.get(animal)
-  return step?.at === at ? step.heading : undefined
+  return animal.kind === 'predator' && step?.at === at ? step.heading : undefined
 }
 
 function move(
@@ -103,7 +116,13 @@ function move(
     animal.y = next.y
     settleCaveOccupant(world, animal)
     motion.heading = direction
-    if (animal.kind === 'predator') lastStep.set(animal, { at: world.elapsedSeconds, heading: direction })
+    const step = lastStep.get(animal)
+    if (step) {
+      step.at = world.elapsedSeconds
+      step.heading = direction
+      step.distance = stride
+      step.chasing = false
+    } else lastStep.set(animal, { at: world.elapsedSeconds, heading: direction, distance: stride, chasing: false })
     return true
   }
   return false
@@ -409,7 +428,9 @@ export function updateWildlife(
     const dx = target.x - predator.x
     const dy = target.y - predator.y
     if (!withinReach(world, predator, target, island)) {
-      move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
+      const moved = move(world, predator, island, motion, Math.atan2(dy, dx), Math.min(Math.hypot(dx, dy), adultSeconds * WILDLIFE.chaseSpeed))
+      const step = moved && lastStep.get(predator)
+      if (step) step.chasing = true
       predator.hunger = Math.min(100, predatorHunger(predator) + PREDATOR_FEEDING.extraChaseHungerPerSecond * adultSeconds)
     }
     if (motion.biteCooldown > 0) continue
@@ -458,6 +479,7 @@ export function updateWildlife(
       const hungry = animalHunger(animal) >= PREDATOR_FEEDING.huntThreshold
       if (!hungry && animalThirst(animal) < 72 && seekColdShelter(world, weather, animal, island, motion, dt)) continue
       const eaten = graze(world, animal, dt)
+      if (eaten > 0) lastGrazing.set(animal, world.elapsedSeconds)
       const newHeading = motion.wanderRemaining <= 0
       let heading = wanderHeading(motion, random)
       if (hungry && eaten < 0.005 * dt) {

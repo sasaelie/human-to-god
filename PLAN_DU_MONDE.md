@@ -139,3 +139,11 @@ En 0.18, plusieurs gestes de chantier renvoyaient un simple booléen que le mote
 **Comparaison contrôlée.** Dans le camp approvisionné du test d’arbitrage, un individu de curiosité génétique 50 % dispose d’une pièce à travailler et d’une frontière accessible. L’atelier est engagé depuis 20 secondes et le dernier geste y date d’une seconde. Pour 25 délais depuis la dernière reconnaissance, de 0 à 24 secondes incluses, la sortie est choisie 14 fois en 0.19 et 16 fois en 0.20. Il s’agit de décisions dans ce camp, sans extrapolation au taux de survie.
 
 **Limites.** Les coefficients et durées sont des choix d’équilibrage. Le moteur expérimente avec les gestes et propriétés disponibles. Les connaissances transmises ne créent ni matières, ni lois physiques, ni expériences personnelles.
+
+## 10. Lire les gestes des habitants et de la faune en 0.21.0
+
+**Cause.** La direction du déplacement et l’intention du cerveau ne suffisent pas à déterminer si un individu a réellement bougé, mangé ou transformé une matière. La pose humaine lit le dernier résultat et l’activité du corps. Les pas de la faune, les poursuites et les prélèvements de végétation sont relevés à l’exécution dans des tables temporaires associées aux animaux. Le rendu ne modifie aucun individu et n’utilise aucun tirage de la simulation.
+
+**Vérifications.** Un personnage bloqué s’arrête. Une prise refusée ou un fruit déjà consommé ne déclenchent pas de geste de réussite. La zone de sélection suit un dormeur couché. Un herbivore passe du broutage à la fuite puis à l’arrêt. Un loup qui a perdu sa cible ne garde pas la même posture sur le seul signal d’un congénère. Les vérifications dans Chromium couvrent le zoom tactile, le halo, les mains, la pause et la lecture accélérée.
+
+**Limites.** La marche et la course sont des cycles graphiques. Plusieurs travaux partagent un geste et les silhouettes s’orientent vers la gauche ou la droite. Les observations visuelles de la faune ne sont pas sauvegardées et se renouvellent dès la reprise de la simulation.

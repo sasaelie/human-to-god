@@ -549,6 +549,7 @@ function Game({ simulation, restored, game }: GameProps) {
       <main className="map-stage">
         <GameCanvas
           ref={canvas}
+          speed={speed}
           world={world}
           layers={layers}
           onViewChange={updateScale}

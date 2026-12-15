@@ -59,6 +59,7 @@ function ocean(ctx: Ink, bounds: MapBounds, world: World): void {
 
 export class CanvasRenderer {
   private readonly entities = new EntityIllustrations()
+  get actorMotion() { return this.entities.motion }
   readonly groundWeather: GroundWeatherIllustration
   private readonly coast: Path2D
   private readonly depths: { path: Path2D; color: string }[]
@@ -146,7 +147,7 @@ export class CanvasRenderer {
   }
 
   /** Cache a screen-sized patch at the actual output resolution, including a small pan margin. */
-  draw(ctx: Ink, layers: MapLayers, scale: number, reducedMotion = false): void {
+  draw(ctx: Ink, layers: MapLayers, scale: number, reducedMotion = false, speed = 1): void {
     const { width, height } = ctx.canvas
     const { a: scaleX, d: scaleY, e, f } = ctx.getTransform()
     if (!width || !height || scaleX <= 0 || scaleY <= 0) return
@@ -214,7 +215,7 @@ export class CanvasRenderer {
     if (layers.entities) drawTracks(ctx, this.world, bounds, scale)
     if (layers.relief) drawCaves(ctx, this.world, scale)
     if (this.world.tsunamis?.length) drawTsunamis(ctx, this.world, bounds)
-    if (layers.entities) this.entities.draw(ctx, this.world, scale, bounds)
+    if (layers.entities) this.entities.draw(ctx, this.world, scale, bounds, reducedMotion, speed)
     if (this.world.fires?.length) drawFire(ctx, this.world, scale, reducedMotion, bounds)
     if (layers.relief) drawCaveSmoke(ctx, this.world, bounds, scale, reducedMotion)
     if (this.world.fallingAsteroids?.length) drawFallingAsteroids(ctx, this.world, scale, reducedMotion, bounds)

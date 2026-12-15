@@ -312,6 +312,14 @@ Lorsque l’application est masquée, que l’écran se verrouille ou que le jou
 
 ## Interface Atlas
 
+### Silhouettes et mouvements (0.21.0)
+
+Les humains et les six espèces du jeu utilisent des silhouettes vectorielles articulées. L’âge biologique modifie la stature et le visage humains. Les cheveux et les traits demeurent stables d’une sauvegarde à l’autre. La peau visible dépend de la peau portée. Les objets transportés suivent les mains. Le sommeil change la silhouette, la surface tactile et la forme du halo doré. Un pilote reste assis dans la pirogue.
+
+Un pas requiert une distance parcourue. Le geste de consommation requiert un aliment ou une boisson effectivement consommés. Le ramassage et le travail s’appuient sur le résultat de l’action. Les herbivores peuvent brouter à l’arrêt ou en avançant après un prélèvement effectif. Un loup ou un renard en poursuite baisse la tête quand il avance vers une cible perçue. L’âge des jeunes animaux commande leur taille et l’apparition des bois et des cornes.
+
+Les cycles sont visibles de près à ×1 et ×3. La vue générale, la réduction des animations de l’appareil, ×10 et ×50 conservent les poses significatives sans répéter les cycles de marche. La pause arrête le mouvement. Les dessins sont partagés selon la pose, l’apparence et la phase. La réserve d’images des silhouettes est limitée à 12 Mio de pixels RGBA et le rendu des forts agrandissements utilise les tracés directement.
+
 L’écran de jeu occupe `100dvh` sur `100vw`. Le Canvas utilise `touch-action: none` et la page ne défile pas. L’interface privilégie le portrait mobile et l’usage à une main, avec un dock flottant en bas. Elle s’adapte aussi au paysage et au bureau. Le glissement à un doigt ou à la souris déplace la caméra. Le pincement à deux doigts ou la molette règle le zoom.
 
 Le **Guide de jeu** s’ouvre depuis l’accueil, le bouton **?** ou la **Légende** de la carte. Ses quatre rubriques expliquent les pouvoirs, les symboles de la carte, l’observation des humains et la gestion de la partie. En jeu, **Choisir** sélectionne un pouvoir. Le joueur touche ensuite sa cible sur la carte pour l’utiliser.

@@ -32,6 +32,7 @@ export interface GameCanvasHandle {
 }
 
 interface GameCanvasProps {
+  speed: number
   world: World
   layers: MapLayers
   selectedId?: string
@@ -69,7 +70,7 @@ function mapLayout(world: World) {
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { world, layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
+  { world, speed, layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const meter = useRef<HTMLDivElement>(null)
@@ -77,12 +78,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
   const anchors = useRef(new Map<IslandId, HTMLSpanElement>())
   const controls = useRef<Omit<GameCanvasHandle, 'focusMap'> | null>(null)
   const invalidate = useRef<(() => void) | null>(null)
-  const current = useRef({ layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap })
+  const current = useRef({ speed, layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap })
   const layout = useMemo(() => mapLayout(world), [world])
 
   useLayoutEffect(() => {
-    current.current = { layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }
-  }, [layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap])
+    current.current = { speed, layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap }
+  }, [speed, layers, selectedId, showSignals, inspecting, movingObjects, movingSourceId, chargePower, chargeMode, angelOrigin, onZoomChange, onViewChange, onTap])
 
   useLayoutEffect(() => { invalidate.current?.() }, [layers, selectedId, showSignals, angelOrigin])
   useLayoutEffect(() => { cancelInput.current?.() }, [chargePower, chargeMode])
@@ -150,7 +151,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
       ctx.setTransform(ratioX * view.scale, 0, 0, ratioY * view.scale, ratioX * view.offsetX, ratioY * view.offsetY)
       ctx.save()
       const { layers, selectedId, showSignals } = current.current
-      renderer.draw(ctx, layers, view.scale, motionPreference.matches)
+      renderer.draw(ctx, layers, view.scale, motionPreference.matches, current.current.speed)
       if (layers.entities && world.apparitions?.length) drawApparitions(ctx, world, view.scale)
       drawnWaterVersion = world.hydrologyVersion ?? 0
       drawnBurnVersion = world.burnRevision ?? 0
@@ -293,13 +294,13 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
         current.current.onTap?.(point, radius, { objectId, remainsId }, charge)
         return
       }
-      let hit: MapHit = layers.entities ? pickIllustration(world, point, scale) : {}
+      let hit: MapHit = layers.entities ? pickIllustration(world, point, scale, false, renderer?.actorMotion) : {}
       const foreground = hit.entityId || hit.remainsId || hit.objectId || hit.poolId
       if ((layers.relief || world.burnScars?.length) && (inspecting || !foreground)) {
         renderer ??= new CanvasRenderer(world)
         const tree = renderer.pickTree(point, layers.relief, inspecting ? Math.min(3, radius / 3) : 0)
         if (tree) {
-          if (foreground) hit = pickIllustration(world, point, scale, true)
+          if (foreground) hit = pickIllustration(world, point, scale, true, renderer?.actorMotion)
           hit.treePoint = tree
           hit.treeId = tree.id
         }
@@ -313,7 +314,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function
           const site = pickSettlement(world, point, scale)
           if (site) {
             // A tap on a rider's body opens the person; the gunwales and roof open the structure.
-            const actual = hit.entityId ? pickIllustration(world, point, scale, true) : undefined
+            const actual = hit.entityId ? pickIllustration(world, point, scale, true, renderer?.actorMotion) : undefined
             if (!actual?.animalId && !actual?.humanId) hit.landmark = site
           }
         }
