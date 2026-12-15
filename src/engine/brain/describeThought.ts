@@ -1,3 +1,4 @@
+import type { WorkEffect, WorkOutcome, WorkRefusal } from '../workResult'
 import type { AgentDecision, AgentPerception, HideMotive, PerceivedEntity } from './AgentBrain'
 import type { Human } from '../../types/simulation'
 import type { MaterialAction } from '../../types/materials'
@@ -155,9 +156,46 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
   }
 }
 
+const refusalMessages: Record<WorkRefusal, string> = {
+  unavailable: 'Je ne peux plus faire ce geste ici.',
+  outOfReach: 'C’est trop loin pour ce geste.',
+  notHeld: 'Je n’ai pas ce qu’il me faut en main.',
+  incompatible: 'Cette pièce ne convient pas à cette étape.',
+  unsafe: 'Je ne peux pas travailler ici en sécurité.',
+  occupied: 'La place est déjà occupée.',
+  exhausted: 'Il me manque de l’énergie.',
+  complete: 'Cette étape est déjà terminée.',
+  blocked: 'Le passage est bloqué.',
+  capacity: 'Je n’ai plus assez de place.',
+}
+
+const workMessages: Record<WorkEffect, string> = {
+  frameAdded: 'La charpente a avancé.', coverAdded: 'La couverture a avancé.', hutReady: 'La cabane est terminée.',
+  treeCut: 'L’entaille a progressé.', treeFelled: 'L’arbre est tombé.', billetSplit: 'J’ai débité du bois.',
+  equipped: 'J’ai façonné et équipé l’outil.', hearthWood: 'Le bois est posé au foyer.', hearthStone: 'La pierre est posée au foyer.',
+  portionCut: 'J’ai prélevé une portion.', placedByFire: 'J’ai déposé la viande près du feu.',
+  woodVentilated: 'J’ai posé le bois à l’endroit mieux ventilé.',
+  hullWood: 'J’ai ajouté du bois à la coque.', hullFiber: 'J’ai ajouté des fibres à la coque.',
+  hullShaped: 'La coque a pris forme.', hullReady: 'La pirogue est prête.', embarked: 'Je suis à bord.',
+  paddling: 'Je pagaie.', paddled: 'J’ai avancé sur l’eau.', paddleInterrupted: 'J’ai avancé, puis le passage s’est fermé.',
+  landed: 'J’ai rejoint la rive.', waiting: 'Je reste sur place.',
+  basketMade: 'Le panier est prêt.', guardMade: 'J’ai mis le brassard.', hideWorn: 'Je porte la peau.',
+  unsuccessful: 'J’ai dépensé de l’énergie sans réussir le geste.',
+  stored: 'La baie est dans le panier.', discarded: 'J’ai vidé mon panier.',
+}
+
+function describeWork(result: WorkOutcome): string {
+  if (result.state === 'refused') return refusalMessages[result.reason]
+  const message = workMessages[result.effect]
+  if (result.massKg !== undefined) return message + ' (' + Math.round(result.massKg * 1000) + ' g)'
+  if (result.progress !== undefined && result.progress < 1) return message + ' (' + Math.floor(result.progress * 100) + ' %)'
+  return message
+}
+
 /** Describe only effects already measured by the resolver. */
 export function describeActionOutcome(outcome: Readonly<ActionOutcome> | undefined): string | undefined {
   if (!outcome) return
+  if (outcome.kind === 'work') return describeWork(outcome)
   if (outcome.kind === 'move') {
     if (outcome.state === 'blocked') return outcome.distance > 0 ? 'J’ai avancé, puis le passage s’est bloqué.' : 'Le passage est bloqué.'
     if (outcome.state === 'refused') return 'Je n’ai pas pu prendre ce chemin.'

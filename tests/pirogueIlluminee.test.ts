@@ -4,9 +4,11 @@ import { createFounder } from '../src/engine/mapGenerator'
 import { depositMaterial } from '../src/engine/materials'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { workedPiece } from '../src/engine/brain/visibleResources'
+import { recordLocationSightings } from '../src/engine/brain/resourceSightings'
 import { moveHuman } from '../src/engine/systems/humanMovement'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { CANOE_FIBER, CANOE_WOOD, chooseCanoe, canoeReady, resolveCanoe, updateCanoes, validCanoes } from '../src/engine/illumination/canoes'
+import { CANOE_FIBER, CANOE_WOOD, chooseCanoe, canoeReady, resolveCanoe, updateCanoes, validCanoes, type Canoe, type CanoeAction } from '../src/engine/illumination/canoes'
 import type { World } from '../src/types/simulation'
 import { isValidWorld } from '../src/storage/validateWorld'
 
@@ -75,15 +77,121 @@ test('une coque incomplète reste à quai et une consigne périmée ne débite r
   const wood = depositMaterial(world, 'branch', human, 0.45)!
   wood.location = { kind: 'carried', humanId: human.id }
   const action = { type: 'canoe', verb: 'supply', objectId: wood.id, bank: { x: 6.5, y: 6.5 } } as const
-  resolveCanoe(world, human, action)
-  resolveCanoe(world, human, action)
+  assert.deepEqual(resolveCanoe(world, human, action), { state: 'performed', effect: 'hullWood', massKg: 0.45, energySpent: 1 })
+  assert.deepEqual(resolveCanoe(world, human, action), { state: 'refused', reason: 'unavailable' })
   const boat = world.canoes![0]
   assert.equal(boat.wood, 0.45)
-  resolveCanoe(world, human, { type: 'canoe', verb: 'shape', boatId: boat.id })
-  resolveCanoe(world, human, { type: 'canoe', verb: 'embark', boatId: boat.id })
+  assert.deepEqual(resolveCanoe(world, human, { type: 'canoe', verb: 'shape', boatId: boat.id }),
+    { state: 'refused', reason: 'unavailable' })
+  assert.deepEqual(resolveCanoe(world, human, { type: 'canoe', verb: 'embark', boatId: boat.id }),
+    { state: 'refused', reason: 'unavailable' })
   assert.equal(boat.pilotId, undefined)
   assert.equal(boat.formed, 0)
   assert.equal(validCanoes([{ ...boat, formed: 1 }], world), false)
+})
+
+test('la coque annonce seulement le bois débité, sa progression et sa mise à l’eau effective', () => {
+  const world = strait(), human = world.humans[0], bank = { x: human.x, y: human.y }
+  const wood = depositMaterial(world, 'branch', bank, CANOE_WOOD + 0.2)!
+  const fibre = depositMaterial(world, 'fiber', bank, CANOE_FIBER)!
+  const supply = (objectId: string): CanoeAction => ({ type: 'canoe', verb: 'supply', bank, objectId })
+  assert.deepEqual(resolveCanoe(world, human, supply(wood.id)), { state: 'refused', reason: 'notHeld' })
+  assert.equal(world.canoes, undefined)
+  assert.equal(human.energy, 100)
+  for (const object of [wood, fibre]) object.location = { kind: 'carried', humanId: human.id }
+  const view = perceive(world, human)
+  applyDecision(world, human, supply(wood.id), new LocalLearningBrain(), () => 0)
+  assert.deepEqual(human.lastAction, { kind: 'work', at: world.elapsedSeconds, action: 'canoe', targetId: wood.id,
+    state: 'performed', effect: 'hullWood', massKg: CANOE_WOOD, energySpent: 1 })
+  recordLocationSightings(human, view, workedPiece(world, human, view))
+  const residue = human.locationSightings?.find(site => site.id === wood.parts[0].id)
+  assert.equal(residue?.stock, 'carried')
+  assert.equal(residue?.stockKg, wood.parts[0].mass)
+  assert.ok(Math.abs(wood.parts[0].mass - 0.2) < 1e-8)
+  assert.deepEqual(resolveCanoe(world, human, supply(wood.id)), { state: 'refused', reason: 'complete' })
+  assert.deepEqual(resolveCanoe(world, human, supply(fibre.id)), { state: 'performed', effect: 'hullFiber', massKg: CANOE_FIBER, energySpent: 1 })
+  assert.ok(!world.objects!.includes(fibre))
+  const boat = world.canoes![0]
+  for (const progress of [0.25, 0.5, 0.75, 1]) {
+    assert.deepEqual(resolveCanoe(world, human, { type: 'canoe', verb: 'shape', boatId: boat.id }), {
+      state: 'performed', effect: progress === 1 ? 'hullReady' : 'hullShaped', progress, energySpent: 1.5,
+    })
+    assert.equal(boat.formed, progress)
+  }
+  assert.equal(human.energy, 92)
+  assert.deepEqual(resolveCanoe(world, human, { type: 'canoe', verb: 'embark', boatId: boat.id }),
+    { state: 'performed', effect: 'embarked' })
+  assert.equal(boat.pilotId, human.id)
+  assert.deepEqual(resolveCanoe(world, human, { type: 'canoe', verb: 'land', boatId: boat.id, cell: 6 * world.width + 6 }),
+    { state: 'performed', effect: 'landed' })
+  assert.equal(boat.pilotId, undefined)
+})
+
+test('la pagaie attend le mouvement réel, garde le débit partiel à l’obstacle et s’arrête à l’attente', () => {
+  const world = strait(), human = world.humans[0], brain = new LocalLearningBrain()
+  const bank = { x: human.x, y: human.y }
+  const boat: Canoe = { ...bank, id: 'canoe-' + human.id, builderId: human.id, home: bank, formed: 1, wood: CANOE_WOOD, fiber: CANOE_FIBER, heading: 0 }
+  world.canoes = [boat]
+  const cell = 6 * world.width + 8
+  const doWork = (action: CanoeAction) => applyDecision(world, human, action, brain, () => 0.5)
+  const outcome = () => human.lastAction
+  const paddle = { type: 'canoe', verb: 'paddle', boatId: boat.id, cell } as const
+  doWork({ type: 'canoe', verb: 'embark', boatId: boat.id })
+  const start = { x: human.x, y: human.y }
+  const work = { kind: 'work', action: 'canoe', at: world.elapsedSeconds, targetId: boat.id }
+  const energyBefore = human.energy
+  applyDecision(world, human, { type: 'weave' }, brain, () => 0)
+  assert.deepEqual(outcome(), { kind: 'work', at: world.elapsedSeconds, action: 'weave', state: 'refused', reason: 'unsafe' })
+  assert.ok(isValidWorld(world))
+  const closePassage = () => {
+    world.tsunamis = [{ x: 8.5, y: 6.5, step: 0, charge: 1, startedAt: 0, front: [cell], visited: [cell] }]
+  }
+  doWork(paddle)
+  assert.deepEqual(outcome(), { ...work, state: 'pending', effect: 'paddling' })
+  assert.ok(isValidWorld(world))
+  closePassage()
+  updateCanoes(world, 0.5)
+  assert.deepEqual(outcome(), { ...work, state: 'refused', reason: 'blocked' })
+  assert.deepEqual({ x: human.x, y: human.y }, start)
+  assert.equal(human.energy, energyBefore)
+
+  world.tsunamis = []
+  doWork(paddle)
+  updateCanoes(world, 0.34)
+  const moving = outcome()
+  assert.ok(moving?.kind === 'work' && moving.state === 'performed')
+  assert.equal(moving.effect, 'paddling')
+  assert.equal(moving.distance, human.x - start.x)
+  assert.equal(moving.energySpent, energyBefore - human.energy)
+  assert.equal(Math.floor(human.x), 8)
+  assert.ok(human.x < 8.5)
+  closePassage()
+  updateCanoes(world, 0.5)
+  assert.deepEqual(outcome(), { ...moving, effect: 'paddleInterrupted' })
+  assert.equal(boat.leg, undefined)
+  assert.equal(boat.trail?.at(-1), cell)
+  assert.ok(validCanoes(world.canoes, world))
+
+  world.tsunamis = []
+  doWork({ ...paddle, cell: cell + 1 })
+  updateCanoes(world, 0.55)
+  assert.ok(boat.leg !== undefined && Math.floor(human.x) === 9)
+  const whileWaiting = { x: human.x, y: human.y, energy: human.energy }
+  doWork({ type: 'canoe', verb: 'wait', boatId: boat.id })
+  assert.deepEqual(outcome(), { ...work, state: 'performed', effect: 'waiting' })
+  updateCanoes(world, 0.5)
+  assert.deepEqual({ x: human.x, y: human.y, energy: human.energy }, whileWaiting)
+  assert.ok(validCanoes(world.canoes, world))
+
+  doWork(paddle)
+  updateCanoes(world, 1)
+  const arrived = outcome()
+  assert.ok(arrived?.kind === 'work' && arrived.state === 'performed')
+  assert.equal(arrived.effect, 'paddled')
+  assert.equal(arrived.distance, whileWaiting.x - human.x)
+  assert.equal(arrived.energySpent, whileWaiting.energy - human.energy)
+  assert.equal(human.x, 8.5)
+  assert.ok(isValidWorld(world))
 })
 
 test('le cerveau de production entreprend un chantier en autonomie, pagaie et accoste', () => {

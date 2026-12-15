@@ -4,7 +4,7 @@ import { socialRadius } from '../brain/cognitiveMemory'
 import { humanSex, readyToMeet } from '../humanCourtship'
 import { humanMetabolicRates } from '../humanMetabolism'
 import { traversableFraction } from '../terrainMovement'
-import { explorationRoute } from './routes'
+import { explorationRoute, type KnownRoute } from './routes'
 import { travelTimeToProvision } from './knownProvisions'
 
 export interface SocialPerception {
@@ -50,7 +50,8 @@ export function observeSocialLife(world: World, human: Human, visiblePeers: read
   return observation
 }
 
-export function chooseSocialLife(view: AgentPerception): SocialChoice | undefined {
+export function chooseSocialLife(view: AgentPerception,
+  findTrail: () => KnownRoute | undefined = () => explorationRoute(view, view.illuminationMind?.survey)): SocialChoice | undefined {
   const local = view.socialLife
   if (!view.illuminated || !local || view.onBurningGround || (view.senses?.air?.pressure ?? 0) > 0.16 ||
       view.health < 45 || view.hunger >= 75 || (view.thirst ?? 0) >= 72 || view.energy < 25) return
@@ -76,7 +77,7 @@ export function chooseSocialLife(view: AgentPerception): SocialChoice | undefine
   }
   if (!local.wantsPartner || !view.navigation) return
   // Look for a partner once our own needs are covered. We cannot know who lives beyond sight.
-  const trail = explorationRoute(view, view.illuminationMind?.survey)
+  const trail = findTrail()
   if (!trail || trail.distance < 0.1) return
   const back = travelTimeToProvision(view, 'water')
   if (back !== undefined) {

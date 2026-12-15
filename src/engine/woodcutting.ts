@@ -1,3 +1,4 @@
+import { refused, type WorkResult } from './workResult'
 import type { Human, Position, TreeSize, TreeWoodcut, World } from '../types/simulation'
 import { climateOf, fuelWetnessAt } from './climate'
 import { SECONDS_PER_DAY } from './worldUnits'
@@ -71,13 +72,22 @@ export function observeWoodcutting(world: World, human: Human): WoodcuttingView 
 
 /** Resolve one physical stroke against the current tree. Earlier observations or another worker reserve nothing. */
 export function resolveWoodcutting(world: World, human: Human, action: WoodcutAction): boolean {
-  if (!world.humans.includes(human) || human.health <= 0 || human.activity === 'sleeping' || human.energy < effort ||
-      !workingImplement(world, human, 'stoneAxe') || !safeGround(world, human)) return false
+  return resolveTreeWork(world, human, action).state === 'performed'
+}
+
+export function resolveTreeWork(world: World, human: Human, action: WoodcutAction): WorkResult {
+  if (!world.humans.includes(human) || human.health <= 0 || human.activity === 'sleeping') return refused('unavailable')
+  if (human.energy < effort) return refused('exhausted')
+  if (!workingImplement(world, human, 'stoneAxe')) return refused('notHeld')
+  if (!safeGround(world, human)) return refused('unsafe')
   const tree = forestTreeById(world, action.treeId)
-  if (!tree || Math.hypot(human.x - tree.x, human.y - tree.y) > woodcutReach ||
-      traversableFraction(world, human, tree) !== 1 || !canSeeAcrossRelief(world, human, tree)) return false
+  if (!tree) return refused('unavailable')
+  if (Math.hypot(human.x - tree.x, human.y - tree.y) > woodcutReach) return refused('outOfReach')
+  if (traversableFraction(world, human, tree) !== 1 || !canSeeAcrossRelief(world, human, tree)) return refused('blocked')
   const site = siteAt(world, human, tree)
-  if (!site || (action.job === 'fell' ? site.stage !== 'standing' : action.job !== 'split' || site.stage !== 'fallen')) return false
+  if (!site) return refused('unavailable')
+  if (action.job === 'fell' ? site.stage !== 'standing' : action.job !== 'split' || site.stage !== 'fallen') return refused('incompatible')
+  let result: WorkResult
   let cut = woodcutState(world, tree.id)
   if (action.job === 'fell') {
     if (!cut) {
@@ -96,11 +106,14 @@ export function resolveWoodcutting(world: World, human: Human, action: WoodcutAc
       invalidateForest(world)
       logHuman(human, 'Fait tomber l’arbre. Le bois reste à débiter au pied de la souche.', world)
     }
+    result = { state: 'performed', effect: cut.fallenAt === undefined ? 'treeCut' : 'treeFelled',
+      progress: cut.progress, energySpent: effort }
   } else {
-    if (cut?.fallenAt === undefined) return false
+    if (cut?.fallenAt === undefined) return refused('incompatible')
     const billetKg = Math.min(cut.remainingKg, WOOD_BILLET_KG)
     const piece = depositMaterial(world, 'branch', tree, billetKg, tree.id)
-    if (!piece) return false
+    if (!piece) return refused('capacity')
+    result = { state: 'performed', effect: 'billetSplit', massKg: billetKg, energySpent: effort }
     piece.parts[0].woodForm = 'billet'
     // Freshly exposed timber is green. Older fallen wood can season, while wet ground and precipitation re-wet it.
     // Once detached, the ordinary material weathering model takes over.
@@ -115,5 +128,5 @@ export function resolveWoodcutting(world: World, human: Human, action: WoodcutAc
   human.energy -= effort
   human.activity = 'acting'
   useImplement(world, human, 'stoneAxe')
-  return true
+  return result
 }

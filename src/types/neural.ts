@@ -1,5 +1,5 @@
 import type { KnowledgeKind, Position, PracticalKind, WaterKind } from './simulation'
-import type { CraftedImplementKind, MaterialAction } from './materials'
+import type { CraftedImplementKind, MaterialAction, MaterialKind } from './materials'
 
 export type ThermalExperienceKind = 'coldExposure' | 'heatExposure'
 export type NeuralKind = 'rawMeat' | 'cookedMeat' | ThermalExperienceKind | KnowledgeKind | WaterKind | PracticalKind | MaterialAction['gesture'] | CraftedImplementKind
@@ -20,6 +20,9 @@ export interface NeuralEpisode {
   /** Observed location of the interaction, absent from older memories. */
   position?: Position
   kind: NeuralKind
+  /** Resolved composition of a manipulation. Older episodes only identify the gesture. */
+  material?: MaterialKind
+  otherMaterial?: MaterialKind
   reward: number
 }
 

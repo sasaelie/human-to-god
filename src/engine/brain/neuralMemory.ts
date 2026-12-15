@@ -2,8 +2,8 @@ import type { NeuralContext, NeuralEpisode, NeuralKind, NeuralMemory } from '../
 import type { Position } from '../../types/simulation'
 import { survivalReward } from './survivalReward'
 import type { Experience } from './AgentBrain'
-import { materialGestures } from '../../types/materialPractice'
-import { craftedImplementKinds } from '../../types/materials'
+import { materialGestures, materialPracticeKey, type MaterialPattern } from '../../types/materialPractice'
+import { craftedImplementKinds, materialKinds as materials } from '../../types/materials'
 
 export const SHORT_MEMORY_SECONDS = 24
 export const MEDIUM_MEMORY_SECONDS = 300
@@ -76,7 +76,10 @@ function updateWeights(memory: NeuralMemory, sample: NeuralEpisode, rate: number
 }
 
 function distanceSquared(input: readonly number[], context: NeuralContext): number {
-  const other = features(context)
+  return featureDistance(input, features(context))
+}
+
+function featureDistance(input: readonly number[], other: readonly number[]): number {
   let distance = 0
   for (let i = 0; i < inputs; i++) distance += (input[i] - other[i]) ** 2
   return distance
@@ -118,6 +121,68 @@ export function predictNeuralValue(memory: NeuralMemory | undefined, context: Ne
   return prepareNeuralPrediction(memory, context)(kind)
 }
 
+function materialPattern(kind: unknown, material: unknown, otherMaterial: unknown): MaterialPattern | undefined {
+  const gesture = materialGestures.find(value => value === kind)
+  const first = materials.find(value => value === material)
+  if (!gesture || !first) return
+  if (gesture === 'rub' || gesture === 'join') {
+    const second = materials.find(value => value === otherMaterial)
+    if (second) return { gesture, material: first, otherMaterial: second }
+  } else if (otherMaterial === undefined) return { gesture, material: first }
+}
+
+function sameSubject(first: NeuralEpisode, second: NeuralEpisode): boolean {
+  return first.kind === second.kind && first.material === second.material && first.otherMaterial === second.otherMaterial
+}
+
+/** A material forecast must start from a real trial with the exact gesture and pieces.
+ * The network can adjust for a change of bodily conditions, never supply the unobserved trial. */
+export function predictMaterialOutcomes(memory: NeuralMemory, context: NeuralContext,
+  alternatives?: readonly MaterialPattern[]): ReadonlyMap<string, number> | undefined {
+  if (!memory.recent.some(sample => sample.material) && !memory.retained.some(sample => sample.material)) return
+  const input = features(context), at = context.time
+  const candidates = alternatives && new Set(alternatives.map(materialPracticeKey))
+  let units: number[] | undefined
+  const estimates = new Map<number, number>()
+  const evidence = new Map<string, { weight: number; total: number }>()
+  const add = (sample: NeuralEpisode, horizon: number, strength: number) => {
+    const age = ageOf(sample, at)
+    if (!sample.material || !accessible(age, horizon)) return
+    const pattern = materialPattern(sample.kind, sample.material, sample.otherMaterial)
+    if (!pattern) return
+    const key = materialPracticeKey(pattern)
+    if (candidates && !candidates.has(key)) return
+    const observed = features(sample.context), distance = featureDistance(input, observed)
+    const influence = strength * (1 - age / horizon) / (1 + 3 * distance) ** 2
+    if (influence <= 0) return
+    let reward = sample.reward
+    if (distance > 0 && reward !== 0) {
+      const row = kinds.indexOf(sample.kind) * outputStride
+      let estimate = estimates.get(row)
+      if (estimate === undefined) {
+        estimate = output(memory, units ??= activate(memory, input), row)
+        estimates.set(row, estimate)
+      }
+      const compared = output(memory, activate(memory, observed), row)
+      reward = clamp(reward + clamp(estimate - compared, Math.min(0.2, Math.abs(reward))))
+    }
+    const previous = evidence.get(key)
+    if (previous) { previous.weight += influence; previous.total += influence * reward }
+    else evidence.set(key, { weight: influence, total: influence * reward })
+  }
+  for (const sample of memory.recent) add(sample, SHORT_MEMORY_SECONDS, 1)
+  for (const sample of memory.retained) {
+    if (!sample.material) continue
+    const age = ageOf(sample, at)
+    const duplicate = age >= 0 && age < SHORT_MEMORY_SECONDS && memory.recent.some(recent => recent.context.time === sample.context.time &&
+      recent.reward === sample.reward && sameSubject(recent, sample) &&
+      distanceSquared(features(recent.context), sample.context) === 0)
+    if (!duplicate) add(sample, MEDIUM_MEMORY_SECONDS, 0.35)
+  }
+  if (!evidence.size) return
+  return new Map([...evidence].map(([key, { weight, total }]) => [key, total / Math.max(weight, 1)]))
+}
+
 // A caller may pass a richer perception object. Keep only the six measured features and their date.
 function copyContext({ time, hunger, energy, thirst, wetness, temperature, canopyCover }: NeuralContext): NeuralContext {
   const context: NeuralContext = { time, hunger, energy, thirst }
@@ -127,8 +192,9 @@ function copyContext({ time, hunger, energy, thirst, wetness, temperature, canop
   return context
 }
 
-const copyEpisode = ({ kind, reward, context, position }: NeuralEpisode): NeuralEpisode => ({
+const copyEpisode = ({ kind, reward, context, position, material, otherMaterial }: NeuralEpisode): NeuralEpisode => ({
   kind, reward, context: copyContext(context), ...(position && { position: { x: position.x, y: position.y } }),
+  ...(material && { material }), ...(otherMaterial && { otherMaterial }),
 })
 
 export function cloneNeuralMemory(memory: NeuralMemory): NeuralMemory {
@@ -146,8 +212,10 @@ function insertEpisode(list: NeuralEpisode[], sample: NeuralEpisode, limit: numb
 
 export function trainNeuralMemory(previous: NeuralMemory | undefined, context: NeuralContext, experience: Experience): NeuralMemory {
   const memory = previous ? cloneNeuralMemory(previous) : emptyMemory()
+  const pattern = experience.action === 'manipulate' && materialPattern(experience.kind, experience.material, experience.otherMaterial)
   const sample: NeuralEpisode = { context: copyContext(context), kind: experience.kind, reward: survivalReward(experience),
-    position: { x: experience.position.x, y: experience.position.y } }
+    position: { x: experience.position.x, y: experience.position.y },
+    ...(pattern && { material: pattern.material, ...(pattern.otherMaterial && { otherMaterial: pattern.otherMaterial }) }) }
   if (!isNeuralContext(context) || !Number.isFinite(sample.reward)) return memory
   while (memory.outputWeights.length < kinds.length * outputStride) memory.outputWeights.push(0)
   const now = Math.max(context.time, memory.recent.at(-1)?.context.time ?? 0, memory.retained.at(-1)?.context.time ?? 0)
@@ -161,7 +229,7 @@ export function trainNeuralMemory(previous: NeuralMemory | undefined, context: N
   if (ageOf(sample, now) <= MEDIUM_MEMORY_SECONDS) {
     // Keep distinct situations and outcomes instead of filling the replay set with identical meals.
     const input = features(context)
-    const equivalent = memory.retained.findIndex(item => item.kind === sample.kind &&
+    const equivalent = memory.retained.findIndex(item => sameSubject(item, sample) &&
       Math.abs(item.reward - sample.reward) < 0.12 && distanceSquared(input, item.context) < 0.3)
     if (equivalent < 0 || memory.retained[equivalent].context.time <= sample.context.time) {
       if (equivalent >= 0) memory.retained.splice(equivalent, 1)
@@ -206,6 +274,8 @@ function episodes(value: unknown, limit: number, at: number, inside?: (point: Po
   for (const item of value as unknown[]) {
     if (!record(item) || !kinds.some(kind => kind === item.kind) || !isNeuralContext(item.context, at) ||
       item.context.time < last || !between(item.reward, -1, 1)) return false
+    if ((item.material !== undefined || item.otherMaterial !== undefined) &&
+        !materialPattern(item.kind, item.material, item.otherMaterial)) return false
     const point = item.position
     if (point !== undefined && (!record(point) || !between(point.x, 0, Infinity) || !between(point.y, 0, Infinity) ||
       (inside && !inside({ x: point.x, y: point.y })))) return false

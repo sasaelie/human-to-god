@@ -2,6 +2,8 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { TreeSize, World } from '../src/types/simulation'
 import { createFounder } from '../src/engine/mapGenerator'
+import { applyDecision } from '../src/engine/systems/interactionSystem'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { depositMaterial } from '../src/engine/materials'
 import { canopyCoverAt } from '../src/engine/exposure'
 import { igniteFromLightning, updateFire } from '../src/engine/fireSystem'
@@ -33,6 +35,28 @@ function fell(world: World, treeId: string): void {
     assert.ok(resolveWoodcutting(world, world.humans[0], { type: 'workTree', treeId, job: 'fell' }))
   assert.ok(woodcutState(world, treeId)?.fallenAt !== undefined)
 }
+
+test('le compte rendu distingue une entaille du débit réel d’un billon après la chute', () => {
+  const { world, human, treeId } = woodland()
+  const brain = new LocalLearningBrain()
+  const work = (job: 'fell' | 'split') => {
+    applyDecision(world, human, { type: 'workTree', treeId, job }, brain, () => 0)
+    return human.lastAction
+  }
+  const first = work('fell')
+  assert.ok(first?.kind === 'work' && first.state === 'performed' && first.effect === 'treeCut')
+  assert.equal(first.progress, woodcutState(world, treeId)?.progress)
+  assert.equal(first.massKg, undefined)
+  const premature = work('split')
+  assert.ok(premature?.kind === 'work' && premature.state === 'refused' && premature.reason === 'incompatible')
+  fell(world, treeId)
+  const cut = woodcutState(world, treeId)!, before = cut.remainingKg
+  const split = work('split')
+  assert.ok(split?.kind === 'work' && split.state === 'performed' && split.effect === 'billetSplit')
+  assert.equal(split.massKg, world.objects!.at(-1)?.parts[0].mass)
+  assert.equal(cut.remainingKg, before - split.massKg!)
+  assert.ok(isValidWorld(world))
+})
 
 test('la chute interrompt ombre, récolte et pollen, et seuls le tronc et les branches encore attachées deviennent débitables', () => {
   const { world, human, treeId } = woodland()

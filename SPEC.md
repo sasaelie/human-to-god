@@ -194,6 +194,14 @@ La barre supérieure propose la pause et les vitesses ×1, ×3, ×10 et ×50. **
 
 Le calendrier démarre **2 500 000 ans avant le présent**. Chaque journée représente 120 secondes de simulation. Une année compte 365 jours, répartis en quatre saisons de même durée. La date, le jour de l’année et l’heure sont consultables pendant la partie. Les humains et les animaux vieillissent d’une année lorsque le monde avance de 365 jours. À la réouverture d’une ancienne partie, les dates historiques, la saison à la reprise et les âges individuels sont conservés. Le nouveau rythme s’applique à partir de cette reprise. Les fondateurs arrivent adultes et un enfant né dans l’archipel commence à l’âge zéro.
 
+### Décisions et effets observés (0.19.0)
+
+Le moteur résout chaque geste de chantier, de préparation des aliments, de fabrication et de gestion du panier avec l’état du monde au moment de l’action. Le dernier résultat distingue un geste empêché, un effort sans succès, un déplacement commencé et un effet mesuré. La pensée et la perception suivante s’appuient sur ce résultat. Lorsqu’une pièce identifiée est livrée, transformée ou déposée, son emplacement et le stock connu tiennent compte de ce qui reste réellement. La charge de la pirogue peut n’utiliser qu’une partie du bois. La distance parcourue se mesure pendant le mouvement. Une vague peut interrompre ce trajet.
+
+L’Illuminé peut partir reconnaître du terrain accessible même s’il dispose déjà de pistes pour boire et manger. La décision compare la nouveauté estimée depuis sa carte, sa curiosité, les risques connus, la durée de l’aller et ses réserves pour le retour avec les autres occupations possibles. Un besoin urgent peut interrompre le projet. Un refus récent sur une pièce écarte temporairement cette tentative du choix des projets volontaires.
+
+Un humain qui manipule une matière garde le geste et la matière éprouvés dans ses nouveaux souvenirs d’expérience. Pour frotter ou assembler, l’ordre des deux matières compte. L’estimation contextuelle exige un essai du même type. La lecture des anciennes parties préserve les connaissances pratiques et laisse inconnue la composition d’un ancien épisode non renseigné.
+
 ### Carte personnelle et ressources découvertes (0.18.0)
 
 Chaque humain conserve jusqu’à 32 observations géographiques. La même mémoire sert avant et après l’illumination. Elle situe les matières libres ou à prélever, les dépôts, les outils, les végétaux, les points d’eau, les êtres vivants, les dépouilles, les abris, les feux et les pirogues. Chaque observation garde sa date. Un stock épuisé, un objet vu porté et une place vérifiée vide correspondent à trois observations distinctes. Les objets déplacés hors de vue gardent leur dernière position connue. Un enfant commence avec une carte vierge.

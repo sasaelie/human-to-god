@@ -11,7 +11,12 @@ import { depositMaterial } from '../src/engine/materials'
 import { applyHutWork, canEnterHut, hasHutSpaceForNewborn, HUT_COVER_KG, HUT_FRAME_KG, hutComplete,
   hutOccupants, observeHuts, ordinaryHutOption, refreshHuts, validHuts, type Hut } from '../src/engine/illumination/huts'
 import { moveHuman } from '../src/engine/systems/humanMovement'
-import { perceive } from '../src/engine/systems/interactionSystem'
+import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
+import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { workedPiece } from '../src/engine/brain/visibleResources'
+import { recordLocationSightings } from '../src/engine/brain/resourceSightings'
+import { recordIntention } from '../src/engine/illumination/mind'
+import { isValidWorld } from '../src/storage/validateWorld'
 import { WorldStorage } from '../src/storage/worldStorage'
 import type { World } from '../src/types/simulation'
 
@@ -103,6 +108,40 @@ test('un humain ordinaire explore l’abri partagé puis peut vouloir y revenir 
   assert.equal(ordinaryHutOption(perceive(world, person))?.score, 0, 'un souvenir contre le froid ne prédit pas un soulagement de la chaleur')
 })
 
+test('seule une livraison réelle engage le chantier dans la pensée et la prochaine perception', () => {
+  const world = camp(), human = world.humans[0], brain = new LocalLearningBrain()
+  human.illuminatedAtAge = human.age
+  const pole = depositMaterial(world, 'branch', human, 0.4)!
+  const work = { type: 'buildHut' as const, site: center, objectId: pole.id }
+  const tryWork = () => {
+    const view = perceive(world, human)
+    applyDecision(world, human, work, brain, () => 0)
+    recordIntention(human, view, work, { pursuit: 'hut', thought: 'Je pose le bois.' }, '')
+    recordLocationSightings(human, view, workedPiece(world, human, view))
+    return perceive(world, human)
+  }
+  const refused = tryWork()
+  const knownWood = () => human.locationSightings?.find(site => site.id === pole.parts[0].id)
+  assert.equal(knownWood()?.stock, 'present')
+  assert.deepEqual(refused.lastAction, { kind: 'work', action: 'buildHut', state: 'refused',
+    reason: 'notHeld', at: 0, targetId: pole.id })
+  assert.equal(human.energy, 100)
+  assert.equal(human.illuminationMind?.occupation, undefined)
+  assert.match(human.illuminationMind?.thought ?? '', /en main/)
+  pole.location = { kind: 'carried', humanId: human.id }
+  const delivered = tryWork()
+  assert.equal(knownWood()?.stock, 'depleted')
+  assert.equal(knownWood()?.stockKg, 0)
+  assert.deepEqual(delivered.lastAction, { kind: 'work', action: 'buildHut', state: 'performed',
+    effect: 'frameAdded', massKg: 0.4, progress: 0.4 / HUT_FRAME_KG, energySpent: 1, at: 0, targetId: pole.id })
+  assert.match(human.illuminationMind?.thought ?? '', /400 g/)
+  assert.equal(delivered.illuminationMind?.occupation?.focus, 'hut')
+  assert.deepEqual(tryWork().lastAction, { ...refused.lastAction, reason: 'unavailable' })
+  assert.equal(world.huts?.[0].frameKg, 0.4)
+  assert.equal(human.energy, 99)
+  assert.notDeepEqual(human.lastAction, delivered.lastAction)
+})
+
 test('le chantier n’accepte chaque pièce qu’une fois et le maillet réduit le coût du travail', () => {
   const world = camp(), human = world.humans[0]
   human.illuminatedAtAge = human.age
@@ -137,14 +176,26 @@ test('la sauvegarde IndexedDB retrouve le chantier, la masse engagée et les ré
   const hut: Hut = { id: 'hut-' + (Math.floor(y) * world.width + Math.floor(x)), x, y,
     builderId: founder.id, frameKg: HUT_FRAME_KG, coverKg: HUT_COVER_KG / 2, residents: [] }
   world.huts = [hut]
+  const receipt = { kind: 'work', at: world.elapsedSeconds, action: 'buildHut', state: 'performed',
+    effect: 'coverAdded', progress: 0.5, energySpent: 1, massKg: HUT_COVER_KG / 2 } as const
+  for (const change of [{ massKg: -1 }, { at: world.elapsedSeconds + 1 }, { progress: 1.01 }, { effect: 'landed' },
+    { state: 'refused', reason: 'unsafe' }, { state: 'pending' }, { action: 'constructor' }]) {
+    Object.assign(founder, { lastAction: { ...receipt, ...change } })
+    assert.equal(isValidWorld(world), false)
+  }
+  founder.lastAction = receipt
   await writer.load()
   await writer.save({ world, clock: engine.clock })
-  assert.deepEqual((await reader.load())?.world.huts, world.huts)
+  const loaded = await reader.load()
+  assert.deepEqual(loaded?.world.huts, world.huts)
+  assert.deepEqual(loaded?.world.humans[0].lastAction, receipt)
+  founder.lastAction = { kind: 'work', action: 'buildHut', at: world.elapsedSeconds, state: 'refused', reason: 'notHeld' }
   hut.coverKg = HUT_COVER_KG
   refreshHuts(world, 0)
   assert.ok(hut.residents.includes(founder.id))
   await writer.save({ world, clock: engine.clock })
   const saved = await reader.load()
   assert.deepEqual(saved?.world.huts, world.huts)
+  assert.deepEqual(saved?.world.humans[0].lastAction, founder.lastAction)
   assert.equal(validHuts([{ ...hut, residents: [...hut.residents, founder.id] }], world.width, world.height), false)
 })

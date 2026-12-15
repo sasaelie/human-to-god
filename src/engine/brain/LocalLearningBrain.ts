@@ -23,6 +23,7 @@ import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedE
 import { isWaterKind } from './waterKnowledge'
 import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
+import { materialPracticeKey } from '../../types/materialPractice'
 import { chooseMaterialInvestigation, usableOrdinaryMaterialTrial } from './materialInvestigation'
 import { provisionDelay } from './provisionTravel'
 
@@ -551,16 +552,15 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     for (const action of trials) {
       const known = view.materialKnowledge?.find(practice => samePractice(practice, action))
       const confidence = known?.confidence ?? 0
-      // A general forecast can suggest an unfamiliar pairing; firsthand evidence progressively takes precedence.
-      const prediction = view.gestureEstimates?.[action.gesture]
-      const generalization = 0.35 * (1 - confidence) * (prediction ?? 0)
+      const prediction = view.materialEstimates?.get(materialPracticeKey(action))
+      const contextWeight = 0.35 * (1 - confidence) * (prediction ?? 0)
       const effect = (known?.change ?? 0) * confidence
       const curiosity = view.dna.curiosity
       const interest = curiosity * effect * (1 - 0.95 * confidence)
       const givingUpWarmth = action.gesture === 'drop' && action.targetId === view.wornHideId ? warmth : 0
       options.push({
         decision: { type: 'manipulate', action },
-        score: energy * ((known?.value ?? 0) * confidence + generalization + interest) - givingUpWarmth,
+        score: energy * ((known?.value ?? 0) * confidence + contextWeight + interest) - givingUpWarmth,
         trialWeight: energy * (0.35 + curiosity) * (1 - 0.8 * confidence) / (trials.length * (1 + givingUpWarmth)),
       })
     }

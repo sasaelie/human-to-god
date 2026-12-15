@@ -2,6 +2,7 @@ import { depositMaterial } from '../src/engine/materials'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
+import { actionProgressed } from '../src/engine/actionOutcome'
 import { RESOURCES, TICK_SECONDS, WILDLIFE } from '../src/engine/constants'
 import { createFounder } from '../src/engine/mapGenerator'
 import { applyDecision, learnFromBites, perceive } from '../src/engine/systems/interactionSystem'
@@ -43,17 +44,24 @@ test('la vannerie peut être découverte en forêt et une technique acquise chan
   applyDecision(world, human, trial, brain, () => 0.5)
   assert.equal(human.basket, undefined, 'les premières fibres se défont')
   assert.equal(human.energy, 94)
+  assert.deepEqual(human.lastAction, { kind: 'work', action: 'weave', at: 0, state: 'performed',
+    effect: 'unsuccessful', energySpent: 6 })
+  assert.equal(actionProgressed(human.lastAction!), false)
   assert.ok((human.craftKnowledge?.value ?? 0) < 0)
 
   const experienced = grove()
   depositMaterial(experienced.world, 'fiber', experienced.human)
   applyDecision(experienced.world, experienced.human, trial, brain, () => 0.2)
   assert.deepEqual(experienced.human.basket, {})
+  assert.equal(actionProgressed(experienced.human.lastAction!), true)
+  assert.equal(experienced.human.energy, human.energy)
   const firstTrial = experienced.human.craftKnowledge
   assert.ok(firstTrial && firstTrial.fluency === 1 && firstTrial.value < 0, 'fabriquer a demandé un effort')
   const plant = shrub(experienced.world, 'berry_safe')
   experienced.human.hunger = 75
   applyDecision(experienced.world, experienced.human, { type: 'storeBerry', targetId: plant.id }, brain, exploit)
+  assert.deepEqual(experienced.human.lastAction, { kind: 'work', action: 'storeBerry', at: 0, state: 'performed',
+    effect: 'stored', targetId: plant.id })
   assert.deepEqual(experienced.human.craftKnowledge, firstTrial, 'mettre une baie en réserve ne nourrit personne')
   experienced.human.x = 8.5
   applyDecision(experienced.world, experienced.human, { type: 'eatStored' }, brain, exploit)

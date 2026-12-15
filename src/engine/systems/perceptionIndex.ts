@@ -1,4 +1,5 @@
 import type { Human, Position, Resource, World } from '../../types/simulation'
+import { indexReliefSight } from '../sight'
 
 export const SIGHT_RADIUS = 12
 
@@ -35,10 +36,12 @@ export class PerceptionIndex {
   private readonly bins = new Map<number, Entry[]>()
   private readonly columns: number
   private readonly blocked: Uint32Array
+  readonly canSee: (witness: Position, actor: Position) => boolean
 
   constructor(private readonly world: World) {
     this.columns = Math.ceil(world.width / SIGHT_RADIUS)
     this.blocked = blockedAreas(world)
+    this.canSee = indexReliefSight(world)
     let order = 0
     for (const resource of world.resources) this.insert(resource, order++)
     // Fauna is scanned live: an earlier decision in the same tick can remove prey.
@@ -59,7 +62,14 @@ export class PerceptionIndex {
     for (let y = Math.max(0, cy - 1); y <= cy + 1; y++) {
       for (let x = Math.max(0, cx - 1); x <= Math.min(this.columns - 1, cx + 1); x++) {
         const bin = this.bins.get(y * this.columns + x)
-        if (bin) for (const entry of bin) visit(entry.entity, entry.order)
+        if (!bin) continue
+        // Only the central bin fits entirely in the sight rectangle. Keep the
+        // traversal order for equal-distance neighbours in the surrounding bins.
+        for (const { entity, order } of bin) {
+          if (x !== cx && Math.abs(entity.x - position.x) > SIGHT_RADIUS ||
+              y !== cy && Math.abs(entity.y - position.y) > SIGHT_RADIUS) continue
+          visit(entity, order)
+        }
       }
     }
   }

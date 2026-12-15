@@ -10,14 +10,16 @@ import { steadyFlameIntervals } from './fireHeat'
 import { isExposedGround } from './hydrology'
 import { canEnterHut } from './hutStructure'
 import { logHuman, recordIslandEvent } from './islandJournal'
-import { availableCarryMass, depositMaterial, materialProperties, materialReach, type MaterialVicinity } from './materials'
+import { availableCarryMass, depositMaterial, materialMass, materialProperties, materialReach, type MaterialVicinity } from './materials'
 import { FRESH_DECAY_LIMIT, settledAnimalCount } from './remains'
 import { traversableFraction } from './terrainMovement'
+import { refused, type WorkRefusal, type WorkResult } from './workResult'
 
 export type MealStage = 'raw' | 'cooked'
-export type MealAction =
-  | { type: 'cutMeat' | 'eatMeat'; targetId: string }
+export type MealWorkAction =
+  | { type: 'cutMeat'; targetId: string }
   | { type: 'placeByFire'; targetId: string; cell: number }
+export type MealAction = MealWorkAction | { type: 'eatMeat'; targetId: string }
 
 export interface MealPerception {
   bodyId?: string
@@ -88,40 +90,55 @@ export function takeMeatServing(world: World, source: MeatSource): number {
   return mass
 }
 
-function nearbyBody(world: World, human: Human, targetId?: string): Remains | undefined {
+function bodyAtHand(world: World, human: Human, targetId?: string): Remains | WorkRefusal {
   const bodies = world.remains
-  if (!bodies) return
+  if (!bodies) return 'unavailable'
   let nearest: Remains | undefined
   let range = handRangeSquared
   for (let i = settledAnimalCount(bodies); i < bodies.length; i++) {
     const body = bodies[i]
-    if (!canHarvestMeat(body) || !isExposedGround(world, cellAt(world, body)) ||
-        (targetId !== undefined && body.sourceId !== targetId)) continue
+    if (targetId !== undefined && body.sourceId !== targetId) continue
     const d = distanceSquared(human, body)
-    if (d <= range && traversableFraction(world, human, body) === 1) {
-      nearest = body
-      range = d
+    let reason: WorkRefusal | undefined
+    if (d > range) reason = 'outOfReach'
+    else if (!canHarvestMeat(body)) reason = body.species === 'human' ? 'incompatible' : 'unavailable'
+    else if (!isExposedGround(world, cellAt(world, body))) reason = 'unsafe'
+    else if (traversableFraction(world, human, body) !== 1) reason = 'blocked'
+    if (reason) {
+      if (targetId !== undefined) return reason
+      continue
     }
+    nearest = body
+    range = d
   }
-  return nearest
+  return nearest ?? 'unavailable'
 }
 
 function firePosition(world: World, cell: number): Position {
   return { x: cell % world.width + 0.5, y: Math.floor(cell / world.width) + 0.5 }
 }
 
-function heatsFood(world: World, fire: NonNullable<World['fires']>[number]): boolean {
-  return fire.intensity > 0 && fire.fuel > 0 && isExposedGround(world, fire.cell)
+function heatRefusal(world: World, fire: NonNullable<World['fires']>[number]): WorkRefusal | undefined {
+  if (fire.intensity <= 0 || fire.fuel <= 0) return 'unavailable'
+  if (!isExposedGround(world, fire.cell)) return 'unsafe'
+}
+
+function cookingFireRefusal(world: World, human: Human, fire: NonNullable<World['fires']>[number], pos: Position,
+  squared: number, limit: number): WorkRefusal | undefined {
+  if (squared > limit) return 'outOfReach'
+  const invalid = heatRefusal(world, fire)
+  if (invalid) return invalid
+  if (!canSeeAcrossRelief(world, human, pos) || traversableFraction(world, human, pos) !== 1) return 'blocked'
 }
 
 export function visibleCookingFire(world: World, human: Human, sight: number, target?: number): MealPerception['fire'] {
   let nearest: MealPerception['fire']
   let range = sight ** 2
   for (const fire of world.fires ?? []) {
-    if ((target !== undefined && target !== fire.cell) || !heatsFood(world, fire)) continue
+    if (target !== undefined && target !== fire.cell) continue
     const pos = firePosition(world, fire.cell)
     const d = distanceSquared(human, pos)
-    if (d > range || !canSeeAcrossRelief(world, human, pos) || traversableFraction(world, human, pos) !== 1) continue
+    if (cookingFireRefusal(world, human, fire, pos, d, range)) continue
     nearest = { ...pos, cell: fire.cell, inReach: d <= handRangeSquared }
     range = d
   }
@@ -130,8 +147,9 @@ export function visibleCookingFire(world: World, human: Human, sight: number, ta
 
 export function perceiveMeals(world: World, human: Human, vicinity: MaterialVicinity, sight: number): MealPerception | undefined {
   const cutCost = meatCutEnergy(vicinity.equipped.some(piece => piece.implement?.kind === 'scraper' && functionalImplement(piece)))
-  const bodyId = availableCarryMass(world, human, vicinity.held, vicinity.equipped) >= meatServingKg && human.energy >= cutCost
-    ? nearbyBody(world, human)?.sourceId : undefined
+  const body = availableCarryMass(world, human, vicinity.held, vicinity.equipped) >= meatServingKg && human.energy >= cutCost
+    ? bodyAtHand(world, human) : undefined
+  const bodyId = typeof body === 'object' ? body.sourceId : undefined
   const portions: MealPerception['portions'] = []
   for (const object of vicinity.held) {
     const stage = foodStage(object)
@@ -142,7 +160,7 @@ export function perceiveMeals(world: World, human: Human, vicinity: MaterialVici
     if (!stage || pos.kind !== 'ground' || !reachable(world, human, pos)) continue
     const cell = cellAt(world, pos)
     if (!isExposedGround(world, cell)) continue
-    const atFire = world.fires?.some(fire => fire.cell === cell && heatsFood(world, fire)) ?? false
+    const atFire = world.fires?.some(fire => fire.cell === cell && !heatRefusal(world, fire)) ?? false
     portions.push({ id: object.id, stage, held: false, atFire })
   }
   const memory = human.mealKnowledge
@@ -167,19 +185,42 @@ export function placeMeatFromRemains(world: World, body: Remains, point: Positio
   return piece
 }
 
-function cutMeat(world: World, human: Human, id: string): void {
+function cutMeat(world: World, human: Human, id: string): WorkResult {
   const scraper = workingImplement(world, human, 'scraper')
   const cost = meatCutEnergy(!!scraper)
-  if (human.energy < cost || availableCarryMass(world, human) < meatServingKg) return
-  const body = nearbyBody(world, human, id)
-  if (!body) return
+  const body = bodyAtHand(world, human, id)
+  if (typeof body === 'string') return refused(body)
+  if (human.energy < cost) return refused('exhausted')
+  if (availableCarryMass(world, human) < meatServingKg) return refused('capacity')
   const meal = placeMeatFromRemains(world, body, body)
-  if (!meal) return
+  if (!meal) return refused('unavailable')
   meal.location = { kind: 'carried', humanId: human.id }
   human.energy -= cost
   if (scraper) useImplement(world, human, 'scraper')
   human.activity = 'acting'
   logHuman(human, scraper ? 'A prélevé un morceau de viande fraîche avec son racloir.' : 'A prélevé un morceau de viande fraîche sur la dépouille.', world)
+  return { state: 'performed', effect: 'portionCut', massKg: materialMass(meal), energySpent: cost }
+}
+
+/** Complete only the requested gesture. Heat exposure and eating are separate physical events. */
+export function resolveMealWork(world: World, human: Human, action: MealWorkAction): WorkResult {
+  if (human.health <= 0 || !world.humans.includes(human)) return refused('unavailable')
+  if (action.type === 'cutMeat') return cutMeat(world, human, action.targetId)
+  const meal = world.objects?.find(piece => piece.id === action.targetId)
+  if (!meal) return refused('unavailable')
+  if (meal.location.kind !== 'carried' || meal.location.humanId !== human.id) return refused('notHeld')
+  const stage = foodStage(meal)
+  if (!stage) return refused('incompatible')
+  if (stage === 'cooked') return refused('complete')
+  const fire = world.fires?.find(candidate => candidate.cell === action.cell)
+  if (!fire) return refused('unavailable')
+  const pos = firePosition(world, fire.cell)
+  const reason = cookingFireRefusal(world, human, fire, pos, distanceSquared(human, pos), handRangeSquared)
+  if (reason) return refused(reason)
+  meal.location = { kind: 'ground', ...pos }
+  human.activity = 'acting'
+  logHuman(human, 'A posé la viande près des flammes.', world)
+  return { state: 'performed', effect: 'placedByFire', massKg: materialMass(meal) }
 }
 
 export interface MealResult {
@@ -190,11 +231,11 @@ export interface MealResult {
 
 /** Recheck the real piece and its location: a decision can lose a race to another eater. */
 export function resolveMeal(world: World, human: Human, action: MealAction): MealResult | undefined {
-  if (human.health <= 0 || !world.humans.includes(human)) return
-  if (action.type === 'cutMeat') {
-    cutMeat(world, human, action.targetId)
+  if (action.type !== 'eatMeat') {
+    resolveMealWork(world, human, action)
     return
   }
+  if (human.health <= 0 || !world.humans.includes(human)) return
   const objects = world.objects
   const index = objects?.findIndex(piece => piece.id === action.targetId) ?? -1
   if (!objects || index < 0) return
@@ -202,15 +243,6 @@ export function resolveMeal(world: World, human: Human, action: MealAction): Mea
   if (!stage) return
   const loc = meal.location
   if (loc.kind === 'carried' ? loc.humanId !== human.id : !reachable(world, human, loc)) return
-  if (action.type === 'placeByFire') {
-    if (loc.kind !== 'carried' || stage !== 'raw') return
-    const at = visibleCookingFire(world, human, materialReach, action.cell)
-    if (!at) return
-    meal.location = { kind: 'ground', x: at.x, y: at.y }
-    human.activity = 'acting'
-    logHuman(human, 'A posé la viande près des flammes.', world)
-    return
-  }
   const mass = takeMeatServing(world, meal)
   if (!mass) return
   const hunger = human.hunger, energy = human.energy

@@ -1,4 +1,5 @@
 import { validCampPlan } from '../engine/illumination/campCooking'
+import { workEffects, workRefusals, type WorkAction } from '../engine/workResult'
 import { validHuts } from '../engine/illumination/huts'
 import { validCanoes } from '../engine/illumination/canoes'
 import { pursuits } from '../engine/illumination/mind'
@@ -99,8 +100,29 @@ function validMaterialKnowledge(entries: unknown): boolean {
   }, practiceLimit)
 }
 
+function validWorkOutcome(value: Fields): boolean {
+  if (!text(value.action) || !Object.hasOwn(workEffects, value.action) ||
+      !optional(value.targetId, id => text(id) && id.length <= 160)) return false
+  const noMetrics = value.massKg === undefined && value.energySpent === undefined &&
+    value.progress === undefined && value.distance === undefined
+  if (value.state === 'refused') return noMetrics && value.effect === undefined &&
+    workRefusals.some(reason => reason === value.reason)
+  const effects: readonly string[] = workEffects[value.action as WorkAction]
+  if (value.reason !== undefined || !text(value.effect) || !effects.includes(value.effect)) return false
+  if (value.state === 'pending') return value.effect === 'paddling' && noMetrics
+  if (value.state !== 'performed' || !optional(value.energySpent, gauge)) return false
+  const delivered = ['frameAdded', 'coverAdded', 'hutReady', 'billetSplit', 'hullWood', 'hullFiber',
+    'portionCut', 'placedByFire', 'hearthWood', 'hearthStone', 'woodVentilated'].includes(value.effect)
+  const progressed = ['frameAdded', 'coverAdded', 'hutReady', 'treeCut', 'treeFelled', 'hullShaped', 'hullReady'].includes(value.effect)
+  const travelled = ['paddling', 'paddled', 'paddleInterrupted'].includes(value.effect)
+  return (delivered ? finite(value.massKg) && value.massKg > 0 : value.massKg === undefined) &&
+    (progressed ? between(value.progress, 0, 1) : value.progress === undefined) &&
+    (travelled ? finite(value.distance) && value.distance > 0 && gauge(value.energySpent) : value.distance === undefined)
+}
+
 function validActionOutcome(value: unknown, now: number, inside: (point: Fields) => boolean): boolean {
   if (!record(value) || !between(value.at, 0, now)) return false
+  if (value.kind === 'work') return validWorkOutcome(value)
   if (value.kind === 'move') {
     const direction = value.direction
     return (value.state === 'refused' || value.state === 'walking' || value.state === 'blocked' || value.state === 'arrived') &&

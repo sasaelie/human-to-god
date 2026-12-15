@@ -10,11 +10,12 @@ import { HUT_RADIUS } from '../hutStructure'
 import { isExposedGround } from '../hydrology'
 import { functionalImplement } from '../implementUse'
 import { logHuman } from '../islandJournal'
-import { availableCarryMass, materialProperties, materialReach, type MaterialVicinity } from '../materials'
+import { availableCarryMass, materialMass, materialProperties, materialReach, type MaterialVicinity } from '../materials'
 import { settledAnimalCount } from '../remains'
 import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
+import { refused, type WorkResult } from '../workResult'
 import { routeTo } from './routes'
 import type { SurvivalChoice } from './survival'
 
@@ -49,19 +50,28 @@ export function validCampPlan(value: unknown, width: number, height: number): va
 }
 
 /** A placement moves an existing loose part from the hand to a reachable cell. Only the hearth system lights it. */
-export function placeHearthPiece(world: World, person: Human, action: CampAction): boolean {
-  if (person.health <= 0 || !world.humans.includes(person) || !validCampPlan(action, world.width, world.height) ||
-      !isExposedGround(world, action.cell)) return false
+export function resolveHearthWork(world: World, person: Human, action: CampAction): WorkResult {
+  if (person.health <= 0 || !world.humans.includes(person) || !validCampPlan(action, world.width, world.height)) return refused('unavailable')
   const site = center(world.width, action.cell)
-  if (!inReach(world, person, site) || world.humans.some(h => h.health > 0 && cellAt(world, h) === action.cell) ||
-      world.animals.some(a => (a.health ?? 100) > 0 && cellAt(world, a) === action.cell)) return false
+  if (distance(person, site) > materialReach) return refused('outOfReach')
+  if (!isExposedGround(world, action.cell) || caveAt(world, site.x, site.y) ||
+      world.huts?.some(hut => distance(hut, site) <= HUT_RADIUS)) return refused('unsafe')
+  if (traversableFraction(world, person, site) !== 1) return refused('blocked')
+  if (world.humans.some(h => h.health > 0 && cellAt(world, h) === action.cell) ||
+      world.animals.some(a => (a.health ?? 100) > 0 && cellAt(world, a) === action.cell)) return refused('occupied')
   const piece = world.objects?.find(o => o.id === action.targetId)
-  if (caveAt(world, site.x, site.y) || world.huts?.some(hut => distance(hut, site) <= HUT_RADIUS)) return false
-  if (!piece || piece.location.kind !== 'carried' || piece.location.humanId !== person.id || !hearthIngredient(piece)) return false
+  if (!piece) return refused('unavailable')
+  if (piece.location.kind !== 'carried' || piece.location.humanId !== person.id) return refused('notHeld')
+  const ingredient = hearthIngredient(piece)
+  if (!ingredient) return refused('incompatible')
   piece.location = { kind: 'ground', ...site }
   person.activity = 'acting'
-  logHuman(person, piece.parts[0].kind === 'branch' ? 'A déposé du bois sec au foyer depuis son bord.' : 'A placé une pierre à feu sur le sol du camp.', world)
-  return true
+  logHuman(person, ingredient === 'wood' ? 'A déposé du bois sec au foyer depuis son bord.' : 'A placé une pierre à feu sur le sol du camp.', world)
+  return { state: 'performed', effect: ingredient === 'wood' ? 'hearthWood' : 'hearthStone', massKg: materialMass(piece) }
+}
+
+export function placeHearthPiece(world: World, person: Human, action: CampAction): boolean {
+  return resolveHearthWork(world, person, action).state === 'performed'
 }
 
 export function perceiveCampCooking(world: World, person: Human, view: AgentPerception, vicinity: MaterialVicinity): CampCookingView | undefined {

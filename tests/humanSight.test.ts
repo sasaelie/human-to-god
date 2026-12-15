@@ -117,8 +117,13 @@ test('tester la hauteur minimale par case conserve la visibilité et tient compt
     y: Math.floor(cell / world.width) + ((cell * 3) % 5 + 0.5) / 5,
   }))
   const matchesSamples = () => {
+    const index = new PerceptionIndex(world)
     for (const from of points) {
-      for (const to of points) assert.equal(canSeeAcrossRelief(world, from, to), everySample(from, to))
+      for (const to of points) {
+        const expected = everySample(from, to)
+        assert.equal(canSeeAcrossRelief(world, from, to), expected)
+        assert.equal(index.canSee(from, to), expected)
+      }
     }
   }
   const ridgeCell = 3 * world.width + 3

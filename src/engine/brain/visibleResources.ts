@@ -14,13 +14,35 @@ import { canSeeAcrossRelief } from '../sight'
 import { SIGHT_RADIUS, type PerceptionIndex } from '../systems/perceptionIndex'
 import { availableShrubFiber, canHarvestBerry, plantStage } from '../systems/resourceSystem'
 import { approachContact, traversableFraction } from '../terrainMovement'
-import type { LocationObservation } from './resourceSightings'
+import type { LocationObservation, LocationSighting } from './resourceSightings'
+import type { AgentPerception } from './AgentBrain'
 
 const sightSquared = SIGHT_RADIUS ** 2
 // Memory verifies a missing thing only in this small observed neighbourhood.
 const completeRangeSquared = 2 ** 2
 const maximumPerKind = 4
 const squaredDistance = (a: Position, b: Position) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+
+/** Recheck only the piece this person just handled. A partial delivery can leave a remainder in hand. */
+export function workedPiece(world: World, human: Human, view: AgentPerception): LocationSighting | undefined {
+  const result = human.lastAction
+  if (!result || result.at !== view.time || result.kind !== 'work' && result.kind !== 'contact' ||
+      result.state !== 'performed' || !result.targetId) return
+  if (result.kind === 'contact' ? result.action !== 'eatMeat' :
+    result.effect !== 'equipped' && (result.massKg === undefined || result.action === 'workTree' || result.action === 'cutMeat')) return
+  const observed = view.visibleResources?.find(place => place.family === 'material' && place.objectId === result.targetId)
+  if (!observed?.id || observed.family !== 'material') return
+  const piece = world.objects?.find(item => item.id === result.targetId)
+  const part = piece?.parts.find(item => item.id === observed.id)
+  const location = piece?.location
+  const position = location?.kind === 'ground' ? location : human
+  const tool = piece?.implement?.kind
+  return { family: 'material', kind: observed.kind, id: observed.id, seenAt: view.time, handledAt: view.time,
+    x: position.x, y: position.y, stockKg: part?.mass ?? 0,
+    stock: !part ? 'depleted' : location?.kind === 'carried' ? 'carried' : 'present',
+    ...(tool ? { form: 'tool', tool } : { form: observed.form }),
+    ...(part && observed.foodStage && { foodStage: observed.foodStage }) }
+}
 
 interface ResourceAccess extends Position {
   inReach: boolean
@@ -31,7 +53,7 @@ interface ResourceAccess extends Position {
 function visibleAccess(world: World, human: Human, point: Position, reach: number, dry = true,
   index?: PerceptionIndex): ResourceAccess | undefined {
   const distance = squaredDistance(human, point)
-  if (distance > sightSquared || !canSeeAcrossRelief(world, human, point)) return
+  if (distance > sightSquared || !(index ? index.canSee(human, point) : canSeeAcrossRelief(world, human, point))) return
   const inRange = distance <= reach ** 2
   const contact = inRange ? undefined : approachContact(human, point, reach)
   const direct = (!dry || isExposedGround(world, cellAt(world, point))) &&
@@ -146,6 +168,7 @@ export function perceiveVisibleResources(world: World, human: Human, vicinity: M
   const nearby: ResourceCandidate[] = []
   const carried: LocationObservation[] = []
   const gestures = new Map<string, Set<Gesture>>()
+  const detachable = new Map<string, Set<MaterialKind>>()
   function rememberGesture(id: string, gesture: Gesture) {
     const known = gestures.get(id)
     if (known) known.add(gesture)
@@ -154,6 +177,11 @@ export function perceiveVisibleResources(world: World, human: Human, vicinity: M
   for (const action of opportunities) {
     rememberGesture(action.targetId, action.gesture)
     if ('otherId' in action) rememberGesture(action.otherId, action.gesture)
+    if (action.gesture === 'detach') {
+      const kinds = detachable.get(action.targetId)
+      if (kinds) kinds.add(action.material)
+      else detachable.set(action.targetId, new Set([action.material]))
+    }
   }
   function offer(observation: LocationObservation): void {
     const candidate = { observation, distance: squaredDistance(human, observation) }
@@ -162,9 +190,12 @@ export function perceiveVisibleResources(world: World, human: Human, vicinity: M
     const group = groups.get(key)
     if (!group) { groups.set(key, [candidate]); return }
     const after = group.findIndex(existing => compareCandidates(existing, candidate) > 0)
-    if (after < 0 && group.length === maximumPerKind) return
-    group.splice(after < 0 ? group.length : after, 0, candidate)
-    if (group.length > maximumPerKind) group.pop()
+    if (after < 0) {
+      if (group.length < maximumPerKind) group.push(candidate)
+      return
+    }
+    for (let i = Math.min(group.length, maximumPerKind - 1); i > after; i--) group[i] = group[i - 1]
+    group[after] = candidate
   }
   function options(id: string) {
     const actions = gestures.get(id)
@@ -192,9 +223,8 @@ export function perceiveVisibleResources(world: World, human: Human, vicinity: M
   for (const { object } of vicinity.groundWithinSight ?? vicinity.ground) offerObject(object)
 
   function attached(access: ResourceAccess, id: string, kind: MaterialKind, stockKg: number, meatStage?: 'raw' | 'spoiled') {
-    const detachable = opportunities.some(action => action.gesture === 'detach' && action.targetId === id && action.material === kind)
     offer({ ...access, family: 'material', kind, id: `${id}:${kind}`, objectId: id, stock: stockKg > 0 ? 'present' : 'depleted', stockKg,
-      form: 'attached', ...(detachable && { gestures: ['detach'] }), ...(meatStage && { foodStage: meatStage }) })
+      form: 'attached', ...(detachable.get(id)?.has(kind) && { gestures: ['detach'] }), ...(meatStage && { foodStage: meatStage }) })
   }
 
   for (const bush of shrubs) {

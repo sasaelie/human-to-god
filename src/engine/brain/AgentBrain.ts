@@ -73,7 +73,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
   readonly heldMaterials?: readonly Readonly<{ id: string; kind: MaterialKind }>[]
   readonly materialKnowledge?: readonly Readonly<MaterialPractice>[]
-  readonly gestureEstimates?: Readonly<Partial<Record<MaterialAction['gesture'], number>>>
+  readonly materialEstimates?: ReadonlyMap<string, number>
   /** The person is standing in flames during this decision. */
   readonly onBurningGround?: boolean
   readonly thermalLoad?: number
@@ -203,10 +203,12 @@ export interface GuardInterception {
   readonly deltaHunger: 0
 }
 
-/** Energy feedback is local to the individual's own rest, separate from encounters. */
+/** Bodily and material feedback from a manipulation actually attempted. */
 export interface MaterialExperience {
   readonly action: 'manipulate'
   readonly kind: MaterialAction['gesture']
+  readonly material?: MaterialKind
+  readonly otherMaterial?: MaterialKind
   readonly position: Readonly<Position>
   readonly deltaEnergy: number
   readonly deltaHealth: 0

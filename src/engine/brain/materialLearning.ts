@@ -1,17 +1,15 @@
 import type { MaterialAction, MaterialKind, MaterialOpportunity, MaterialOutcome } from '../../types/materials'
-import { practiceLimit, type MaterialPractice } from '../../types/materialPractice'
+import { materialPracticeKey, practiceLimit, type MaterialPattern, type MaterialPractice } from '../../types/materialPractice'
 import type { Human, World } from '../../types/simulation'
 import { materialNames } from '../materials'
 import { logHuman } from '../islandJournal'
 import { canSeeAcrossRelief } from '../sight'
 
-type Pattern = Pick<MaterialPractice, 'gesture' | 'material' | 'otherMaterial'>
-
 export const gestureLabels: Record<MaterialAction['gesture'], string> = {
   take: 'Ramasser', drop: 'Déposer', detach: 'Détacher', rub: 'Frotter', join: 'Assembler', wear: 'Porter sur les épaules',
 }
 
-export function samePractice(first: Pattern, second: Pattern): boolean {
+export function samePractice(first: MaterialPattern, second: MaterialPattern): boolean {
   return first.gesture === second.gesture && first.material === second.material && first.otherMaterial === second.otherMaterial
 }
 
@@ -58,7 +56,7 @@ export function observeWearingHide(world: World, actor: Human): void {
   observeGesture(world, actor, { gesture: 'wear', material: 'hide' }, true, 'la peau couvrait ses épaules')
 }
 
-function observeGesture(world: World, actor: Human, outcome: Pattern, changed: boolean, effect: string): void {
+function observeGesture(world: World, actor: Human, outcome: MaterialPattern, changed: boolean, effect: string): void {
   for (const witness of world.humans) {
     if (witness === actor || witness.health <= 0 || witness.activity === 'sleeping') continue
     const dx = witness.x - actor.x, dy = witness.y - actor.y
@@ -81,7 +79,7 @@ export function distinctTrials(options: readonly MaterialOpportunity[]): Materia
   const seen = new Set<string>()
   const distinct: MaterialOpportunity[] = []
   for (const option of options) {
-    const key = `${option.gesture}/${option.material}/${option.otherMaterial ?? ''}`
+    const key = materialPracticeKey(option)
     if (seen.has(key)) continue
     seen.add(key)
     distinct.push(option)

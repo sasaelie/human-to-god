@@ -1,3 +1,4 @@
+import { refused, type WorkResult } from '../workResult'
 import type { MaterialKind, MaterialObject } from '../../types/materials'
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
@@ -28,7 +29,7 @@ type SiteView = Position & { frameKg: number; coverKg: number; occupants: number
 export interface HutPerception { sites: SiteView[]; wetWeather: boolean }
 export type HutAction = { type: 'buildHut'; site: Position; objectId: string }
 export interface HutTrip { site: Position; need: 'frame' | 'cover' }
-type Choice = BuildingChoice
+type Choice = BuildingChoice & { delivering?: true }
 
 export function observeHuts(world: World, human: Human): HutPerception | undefined {
   if (!world.huts?.length) return
@@ -74,10 +75,11 @@ function seekRememberedMaterial(view: AgentPerception, site: Position, needs: (k
 function continueHutTrip(view: AgentPerception, survey: ProjectPerception, trip: HutTrip): Choice | undefined {
   const needs = (kind: MaterialKind) => budget(kind) === (trip.need === 'frame' ? frame : cover)
   const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
-  const choice = pieces.some(piece => piece.held) ?
+  const delivering = pieces.some(piece => piece.held)
+  const choice = delivering ?
     walk(view, trip.site, workReach * 0.8, 'Je rapporte les matériaux au chantier où j’ai laissé la cabane.') :
     gatherNearby(view, pieces) ?? seekRememberedMaterial(view, trip.site, needs)
-  if (choice) return { ...choice, hutTrip: trip }
+  if (choice) return { ...choice, hutTrip: trip, ...(delivering && { delivering: true }) }
 }
 
 export function chooseHut(view: AgentPerception): Choice | undefined {
@@ -128,9 +130,11 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
   const carried = pieces.find(piece => piece.held)
   const resume = (choice?: Choice): Choice | undefined => choice && (trip && previous === site ? { ...choice, hutTrip: trip } : choice)
   if (carried) {
-    if (range(view, site) > workReach || !site.direct) return resume(walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.'))
-    return resume({ decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
-      thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' })
+    const delivery: Choice | undefined = range(view, site) > workReach || !site.direct ?
+      walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.') :
+      { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
+        thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
+    return delivery && resume({ ...delivery, delivering: true })
   }
   if (cutting?.preparingCutter || cutting && looseWood <= epsilon) {
     const knownWood = existingSite && seekRememberedMaterial(view, existingSite, kind => budget(kind) === frame && needs(kind))
@@ -183,21 +187,29 @@ function buildingPart(object: MaterialObject, humanId: string): { field: StockFi
 
 /** Move the mass from a specific piece in this person's hands into the structure exactly once. */
 export function applyHutWork(world: World, human: Human, action: HutAction): boolean {
-  if (human.illuminatedAtAge === undefined || human.health <= 0 || !world.objects || !world.humans.includes(human)) return false
+  return resolveHutWork(world, human, action).state === 'performed'
+}
+
+export function resolveHutWork(world: World, human: Human, action: HutAction): WorkResult {
+  if (human.illuminatedAtAge === undefined || human.health <= 0 || !world.objects || !world.humans.includes(human)) return refused('unavailable')
   const site = action.site
-  if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.y) || range(human, site) > workReach ||
-      !dryHutGround(world, site) || traversableFraction(world, human, site) !== 1 || !canSeeAcrossRelief(world, human, site)) return false
+  if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.y) || range(human, site) > workReach) return refused('outOfReach')
+  if (!dryHutGround(world, site)) return refused('unsafe')
+  if (traversableFraction(world, human, site) !== 1 || !canSeeAcrossRelief(world, human, site)) return refused('blocked')
   const index = world.objects.findIndex(object => object.id === action.objectId)
-  if (index < 0) return false
-  const part = buildingPart(world.objects[index], human.id)
-  if (!part) return false
+  if (index < 0) return refused('unavailable')
+  const piece = world.objects[index]
+  if (piece.location.kind !== 'carried' || piece.location.humanId !== human.id) return refused('notHeld')
+  const part = buildingPart(piece, human.id)
+  if (!part) return refused('incompatible')
   const id = 'hut-' + (Math.floor(site.y) * world.width + Math.floor(site.x))
   let hut = world.huts?.find(h => h.id === id)
-  if (hut && (hut[part.field] + epsilon >= requirement[part.field] || range(site, hut) > epsilon)) return false
-  if (!hut && (Math.abs(site.x % 1 - 0.5) > epsilon || Math.abs(site.y % 1 - 0.5) > epsilon || !viableHutSite(world, site))) return false
+  if (hut && hut[part.field] + epsilon >= requirement[part.field]) return refused('complete')
+  if (hut && range(site, hut) > epsilon) return refused('outOfReach')
+  if (!hut && (Math.abs(site.x % 1 - 0.5) > epsilon || Math.abs(site.y % 1 - 0.5) > epsilon || !viableHutSite(world, site))) return refused('unsafe')
   const mallet = workingImplement(world, human, 'mallet')
   const cost = mallet ? 0.55 : 1
-  if (human.energy < cost) return false
+  if (human.energy < cost) return refused('exhausted')
   if (!hut) {
     hut = { id, x: site.x, y: site.y, builderId: human.id, frameKg: 0, coverKg: 0, residents: [] }
     const huts = world.huts ??= []
@@ -214,5 +226,6 @@ export function applyHutWork(world: World, human: Human, action: HutAction): boo
   } else {
     logHuman(human, part.field === frame ? 'A posé du bois sur la charpente de la cabane.' : 'A ajouté de la matière à la couverture de la cabane.')
   }
-  return true
+  return { state: 'performed', effect: hutComplete(hut) ? 'hutReady' : part.field === frame ? 'frameAdded' : 'coverAdded',
+    massKg: part.mass, energySpent: cost, progress: Math.min(1, hut[part.field] / requirement[part.field]) }
 }

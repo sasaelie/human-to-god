@@ -2,7 +2,7 @@ import { observeLocationSites, projectLandmarks, projectResourceSightings, visib
 import { readLocationSightings } from '../brain/legacyLocationMemory'
 import { perceiveVisibleResources } from '../brain/visibleResources'
 import { visibleMaterialSite } from '../brain/visibleResources'
-import { assessSensoryExperience, beginTrail, noteBranchDeposit, perceiveSenses, placeRememberedWood, reviseHearthAfterBite } from '../brain/sensoryLearning'
+import { assessSensoryExperience, beginTrail, noteBranchDeposit, perceiveSenses, resolveVentilatedWood, reviseHearthAfterBite } from '../brain/sensoryLearning'
 import { measuredKnowledgeFields } from '../../types/simulation'
 import { apparitionPerception, assessGuidance, declineGuide, followGuide } from '../apparitionExperience'
 import { activeDisplaySupport, applyCollectiveDecision, collectivePerception } from '../collective'
@@ -18,10 +18,10 @@ import { perceivedNourishment } from '../brain/survivalReward'
 import { defendWithImplement, senseImplements } from '../huntingEquipment'
 import { drinkSiteAt, nearbyDrinkSites, type DrinkSite } from '../hydrology'
 import { observeWorkshop, resolveImplement } from '../illumination/implements'
-import { observeWoodcutting, resolveWoodcutting } from '../woodcutting'
-import { observeHuts, applyHutWork, canEnterHut } from '../illumination/huts'
+import { observeWoodcutting, resolveTreeWork } from '../woodcutting'
+import { observeHuts, resolveHutWork, canEnterHut } from '../illumination/huts'
 import { perceiveCanoe, resolveCanoe, aboardCanoe } from '../illumination/canoes'
-import { perceiveCampCooking, placeHearthPiece } from '../illumination/campCooking'
+import { perceiveCampCooking, resolveHearthWork } from '../illumination/campCooking'
 import { observeSocialLife } from '../illumination/socialLife'
 import { speakToPeer } from '../language'
 import { observeProject } from '../illumination/projects'
@@ -46,8 +46,9 @@ import { materialKinds } from '../../types/materials'
 import { observeMaterialTrial, samePractice, storePractice } from '../brain/materialLearning'
 import { visibleHide, visibleHides } from '../remains'
 import { hideMotiveNote } from '../brain/describeThought'
-import { foodStage, perceiveMeals, resolveMeal, visibleCookingFire, visibleGroundMeal } from '../cooking'
-import { beginManipulation, type ActionOutcome, type Ingested } from '../actionOutcome'
+import { foodStage, perceiveMeals, resolveMeal, resolveMealWork, visibleCookingFire, visibleGroundMeal } from '../cooking'
+import { isWorkDecision, recordWork, refused } from '../workResult'
+import { beginManipulation, copyOutcome, type ActionOutcome, type Ingested } from '../actionOutcome'
 import { canHarvestBerry, consumeBerry } from './resourceSystem'
 import { animalNames, individualLabel } from '../family'
 import { healthPointsLost, logInjury } from '../islandJournal'
@@ -78,7 +79,7 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   if (Math.abs(dx) > SIGHT_RADIUS || Math.abs(dy) > SIGHT_RADIUS) return
   const distance = Math.hypot(dx, dy)
   if (distance > SIGHT_RADIUS || ('regrowthRemaining' in target && !canHarvestBerry(world, target))) return
-  if (!canSeeAcrossRelief(world, human, target)) return
+  if (!(index ? index.canSee(human, target) : canSeeAcrossRelief(world, human, target))) return
   const direct = index?.walkableRectangle(human, target) || traversableFraction(world, human, target) === 1
   let inReach: boolean
   if (target.kind === 'prey' || target.kind === 'predator') {
@@ -92,20 +93,27 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   }
   const contact = direct && !inReach && 'regrowthRemaining' in target ? approachContact(human, target, RESOURCES.eatRadius) : undefined
   const blocked = !direct || contact && (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact))
-  const percept: PerceivedEntity = { id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance,
-    ...(blocked ? { directPathBlocked: true as const } : contact && { contact }),
-    ...('species' in target ? { species: target.species } : {}),
-    ...(human.illuminatedAtAge !== undefined && target.kind === 'human' && { label: target.name, kin: kinship(human, target) }),
-    ...(human.illuminatedAtAge !== undefined && target.kind === 'predator' && { motionHeading: observedHeading(target, world.elapsedSeconds) }) }
-  if (target.kind === 'human' && target.activity === 'sleeping') return { distance, order, percept: { ...percept, sleeping: true } }
+  const percept: { -readonly [Key in keyof PerceivedEntity]: PerceivedEntity[Key] } = {
+    id: target.id, kind: target.kind, x: target.x, y: target.y, inReach, distance,
+  }
+  if (blocked) percept.directPathBlocked = true
+  else if (contact) percept.contact = contact
+  if ('species' in target) percept.species = target.species
+  if (human.illuminatedAtAge !== undefined) {
+    if (target.kind === 'human') {
+      percept.label = target.name
+      percept.kin = kinship(human, target)
+    } else if (target.kind === 'predator') percept.motionHeading = observedHeading(target, world.elapsedSeconds)
+  }
   if (target.kind === 'human') {
-    const offer = target.cooperation?.rally
-    if (offer && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) {
-      return { distance, order, percept: { ...percept, rallyFor: offer.predatorId } }
-    }
-    if (human.illuminatedAtAge !== undefined && offer?.leaderId === human.id) {
-      const rallySupport = activeDisplaySupport(world, target)
-      if (rallySupport) return { distance, order, percept: { ...percept, rallySupport } }
+    if (target.activity === 'sleeping') percept.sleeping = true
+    else {
+      const offer = target.cooperation?.rally
+      if (offer && !offer.leaderId && recent(offer.at, world.elapsedSeconds, RALLY_SECONDS)) percept.rallyFor = offer.predatorId
+      else if (human.illuminatedAtAge !== undefined && offer?.leaderId === human.id) {
+        const rallySupport = activeDisplaySupport(world, target)
+        if (rallySupport) percept.rallySupport = rallySupport
+      }
     }
   }
   return { distance, order, percept }
@@ -174,7 +182,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
-    ...(human.lastAction && { lastAction: structuredClone(human.lastAction) }),
+    ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections),
@@ -452,17 +460,26 @@ export function applyDecision(
   delete human.moveWaypoint
   if (decision?.type !== 'court') delete human.courtship
   if (decision?.type !== 'rally' && human.cooperation?.rally) delete human.cooperation.rally
-  if (decision?.type === 'canoe') { resolveCanoe(world, human, decision); return }
-  if (aboardCanoe(world, human.id)) return
-  if (decision?.type === 'workTree') { resolveWoodcutting(world, human, decision); return }
+  const at = world.elapsedSeconds
+  if (decision?.type === 'canoe') return recordWork(human, at, decision, resolveCanoe(world, human, decision))
+  if (aboardCanoe(world, human.id)) {
+    if (decision && isWorkDecision(decision)) recordWork(human, at, decision, refused('unsafe'))
+    return
+  }
+  if (decision?.type === 'workTree') return recordWork(human, at, decision, resolveTreeWork(world, human, decision))
   if (decision?.type === 'speak') { speakToPeer(world, human, decision.targetId, decision.concept); return }
   if (decision?.type === 'craftImplement' || decision?.type === 'huntPredator') {
     const finishedTool = resolveImplement(world, human, decision, random)
+    if (decision.type === 'craftImplement') {
+      recordWork(human, at, decision, finishedTool
+        ? { state: 'performed', effect: 'equipped', energySpent: -finishedTool.deltaEnergy }
+        : refused('unavailable'))
+    }
     if (finishedTool) recordNeuralOutcome(world, human, brain, finishedTool, context)
     return
   }
-  if (decision?.type === 'buildHut') { applyHutWork(world, human, decision); return }
-  if (decision?.type === 'setHearthPiece') { placeHearthPiece(world, human, decision); return }
+  if (decision?.type === 'buildHut') return recordWork(human, at, decision, resolveHutWork(world, human, decision))
+  if (decision?.type === 'setHearthPiece') return recordWork(human, at, decision, resolveHearthWork(world, human, decision))
   if (decision?.type === 'followHint') {
     if (!wasSleeping) followGuide(world, human, decision.sourceId, decision.direction)
     return
@@ -621,14 +638,16 @@ export function applyDecision(
   }
 
   if (decision?.type === 'placeVentilatedWood') {
-    placeRememberedWood(world, human, decision.targetId)
-    return
+    return recordWork(human, at, decision, resolveVentilatedWood(world, human, decision.targetId))
   }
-  if (decision?.type === 'cutMeat' || decision?.type === 'placeByFire' || decision?.type === 'eatMeat') {
-    const outcome = decision.type === 'eatMeat' ? beginContact(human, world.elapsedSeconds, decision.type, decision.targetId) : undefined
+  if (decision?.type === 'cutMeat' || decision?.type === 'placeByFire') {
+    return recordWork(human, at, decision, resolveMealWork(world, human, decision))
+  }
+  if (decision?.type === 'eatMeat') {
+    const outcome = beginContact(human, at, decision.type, decision.targetId)
     const meal = resolveMeal(world, human, decision)
     if (!meal) return
-    if (outcome) noteConsumption(outcome, meal.stage === 'cooked' ? 'cookedMeat' : 'rawMeat', meal.deltaHunger, meal.deltaEnergy)
+    noteConsumption(outcome, meal.stage === 'cooked' ? 'cookedMeat' : 'rawMeat', meal.deltaHunger, meal.deltaEnergy)
     const memories = human.mealKnowledge ??= {}
     const previous = memories[meal.stage] ?? unknownRest
     memories[meal.stage] = reinforced(world, human, brain, previous, { action: 'tasteMeat',
@@ -659,7 +678,7 @@ export function applyDecision(
     const firstTrial = previous?.source !== 'experience'
     const discovery = changed && (firstTrial || previous?.change === 0)
     const knowledge = reinforced(world, human, brain, previous ?? unknownRest, {
-      action: 'manipulate', kind: gesture, position: { x: human.x, y: human.y },
+      action: 'manipulate', kind: gesture, material, ...(otherMaterial && { otherMaterial }), position: { x: human.x, y: human.y },
       deltaEnergy: -observed.energySpent, deltaHunger: 0, deltaHealth: 0, changed,
     }, context)
     const rate = 1 / (1 + 2 * (previous?.confidence ?? 0))
@@ -677,7 +696,18 @@ export function applyDecision(
   if (decision?.type === 'weave' || decision?.type === 'makeGuard' || decision?.type === 'takeHide' || decision?.type === 'storeBerry' ||
       decision?.type === 'eatStored' || decision?.type === 'discardStored') {
     const outcome = decision.type === 'eatStored' ? beginContact(human, world.elapsedSeconds, decision.type) : undefined
+    const previousBerry = human.basket?.berry
     const experience = useTool(world, human, decision, random)
+    if (decision.type === 'storeBerry' || decision.type === 'discardStored') {
+      if (previousBerry === human.basket?.berry) return recordWork(human, at, decision, refused('unavailable'))
+      return recordWork(human, at, decision, { state: 'performed', effect: previousBerry ? 'discarded' : 'stored' })
+    }
+    if (decision.type !== 'eatStored') {
+      if (!experience || !('capacityGained' in experience)) return recordWork(human, at, decision, refused('unavailable'))
+      const effect = { weave: 'basketMade', makeGuard: 'guardMade', takeHide: 'hideWorn' } as const
+      recordWork(human, at, decision, { state: 'performed', energySpent: -experience.deltaEnergy,
+        effect: experience.capacityGained ? effect[decision.type] : 'unsuccessful' })
+    }
     if (experience && 'capacityGained' in experience) {
       if (experience.action === 'takeHide' && experience.capacityGained) beginWornExposure(world, human)
       const knowledge = techniqueField[experience.kind]

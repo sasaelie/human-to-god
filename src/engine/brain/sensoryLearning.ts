@@ -6,7 +6,10 @@ import { nearbyTracks } from '../tracks'
 import { caveSmokeAt, clearerCaveAir } from '../caveSmoke'
 import { canSeeAcrossRelief } from '../sight'
 import { cellAt } from '../disasterTerrain'
+import { isExposedGround } from '../groundSurface'
 import { traversableFraction } from '../terrainMovement'
+import { materialMass } from '../materials'
+import { refused, type WorkRefusal, type WorkResult } from '../workResult'
 import { logHuman } from '../islandJournal'
 
 const range = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -23,7 +26,7 @@ const closeFlame = (world: World, point: Position, distance: number) => world.fi
   fire.hearth && fire.fuel > 0 && fire.intensity > 0 && range(center(world, fire.cell), point) <= distance)
 const visible = (world: World, from: Position, to: Position) => range(from, to) <= 12 && canSeeAcrossRelief(world, from, to)
 const wholeBranch = (piece: MaterialObject) => piece.parts.length === 1 && piece.parts[0].kind === 'branch' &&
-  !piece.parts[0].fragmentOf && !piece.location.tool
+  !piece.parts[0].fragmentOf && !piece.location.tool && !piece.implement
 
 /** An actual encounter, observed once while awake. The claim is specific to this hearth. */
 export function observeHearthEncounters(world: World): void {
@@ -179,20 +182,21 @@ export function perceiveSenses(world: World, human: Human, nearby: readonly Perc
   const branch = held.find(wholeBranch)
   if (branch) {
     const place = woodTrialSite(world, human)
-    if (place) result.wood = { id: branch.id, spot: { x: place.x, y: place.y }, inReach: range(human, place) <= 1.65 }
+    if (typeof place !== 'string') result.wood = { id: branch.id, spot: { x: place.x, y: place.y }, inReach: range(human, place) <= 1.65 }
   }
   return result
 }
 
-function woodTrialSite(world: World, human: Human): Position | undefined {
+function woodTrialSite(world: World, human: Human): Position | WorkRefusal {
   const breath = human.sensoryMemory?.breath, place = breath?.clearer
   if (!breath?.fedAt || !breath.choking || !place || breath.fedAt.at > breath.choking.at ||
       breath.choking.at - breath.fedAt.at > 60 || range(breath.fedAt, breath.choking) >= 2.8 ||
-      place.at < breath.choking.at || range(human, place) > 9 || world.elapsedSeconds - place.at > 900 ||
-      !visible(world, human, place) || caveSmokeAt(world, place.x, place.y) >= 0.15 ||
-      traversableFraction(world, human, place) !== 1) return
+      place.at < breath.choking.at || world.elapsedSeconds - place.at > 900) return 'unavailable'
+  if (range(human, place) > 9) return 'outOfReach'
+  if (!visible(world, human, place) || traversableFraction(world, human, place) !== 1) return 'blocked'
   const cell = cellAt(world, place)
-  if (world.objects?.some(piece => piece.location.kind === 'ground' && wholeBranch(piece) && cellAt(world, piece.location) === cell)) return
+  if (!isExposedGround(world, cell) || caveSmokeAt(world, place.x, place.y) >= 0.15) return 'unsafe'
+  if (world.objects?.some(piece => piece.location.kind === 'ground' && wholeBranch(piece) && cellAt(world, piece.location) === cell)) return 'occupied'
   return place
 }
 
@@ -208,17 +212,26 @@ export function beginTrail(world: World, human: Human, mark: VisiblePrint): bool
   return true
 }
 
-export function placeRememberedWood(world: World, human: Human, id: string): void {
-  const site = woodTrialSite(world, human)
+export function resolveVentilatedWood(world: World, human: Human, id: string): WorkResult {
+  if (human.health <= 0 || !world.humans.includes(human)) return refused('unavailable')
   const piece = world.objects?.find(item => item.id === id)
-  if (!site || !piece || piece.location.kind !== 'carried' || piece.location.humanId !== human.id ||
-      !wholeBranch(piece) || range(human, site) > 1.65 || traversableFraction(world, human, site) !== 1) return
+  if (!piece) return refused('unavailable')
+  if (piece.location.kind !== 'carried' || piece.location.humanId !== human.id) return refused('notHeld')
+  if (!wholeBranch(piece)) return refused('incompatible')
+  const site = woodTrialSite(world, human)
+  if (typeof site === 'string') return refused(site)
+  if (range(human, site) > 1.65) return refused('outOfReach')
   piece.location = { kind: 'ground', x: site.x, y: site.y }
   human.activity = 'acting'
   logHuman(human, 'A déposé sa branche là où sa respiration s’était apaisée après la fumée du foyer.', world)
   const breath = human.sensoryMemory?.breath
   if (breath) delete breath.fedAt
   noteBranchDeposit(world, human, id)
+  return { state: 'performed', effect: 'woodVentilated', massKg: materialMass(piece) }
+}
+
+export function placeRememberedWood(world: World, human: Human, id: string): void {
+  resolveVentilatedWood(world, human, id)
 }
 
 type SensoryStep = (desired: Position, reason: Extract<AgentDecision, { type: 'move' }>['reason']) => AgentDecision

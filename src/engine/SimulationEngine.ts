@@ -11,6 +11,7 @@ import { recordOrdinaryExploration } from './ordinaryExploration'
 import { describeActionOutcome, describeThought, withActionFeedback } from './brain/describeThought'
 import { waterKinds } from './brain/waterKnowledge'
 import { recordLocationSightings } from './brain/resourceSightings'
+import { workedPiece } from './brain/visibleResources'
 import { NeuralLearningBrain } from './brain/NeuralLearningBrain'
 import { decayMemories, transmitCulture } from './brain/cognitiveMemory'
 import { applyDecision, learnFromBites, learnFromRest, learnFromExposure, perceive, senseContext } from './systems/interactionSystem'
@@ -201,7 +202,7 @@ export class SimulationEngine {
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)
-        recordLocationSightings(human, view)
+        recordLocationSightings(human, view, workedPiece(this.world, human, view))
       }
       if (displayRequested) resolveJointDisplays(this.world, this.brain, this.random.next, emit)
       transmitCulture(this.world, this.random.next, emit)

@@ -1,13 +1,15 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { HYDRATION, PHYSIOLOGY } from '../constants'
+import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from '../constants'
 import { humanMetabolicRates } from '../humanMetabolism'
+import { workTargetId } from '../workResult'
 import { chooseCanoe } from './canoes'
 import { chooseHut } from './huts'
 import { chooseCraft } from './implements'
 import type { Intention, Pursuit } from './mind'
 import { chooseProject } from './projects'
-import { explorationRoute } from './routes'
-import { travelTimeToProvision } from './knownProvisions'
+import { arrivalRisk, explorationRoute, frontierGain, type KnownRoute } from './routes'
+import { recalledTerrain, rememberTerrain } from './explorationMemory'
+import { safetyReserve, travelTimeToProvision } from './knownProvisions'
 import { chooseSocialLife } from './socialLife'
 import { continueStoneSearch } from './woodSearch'
 
@@ -15,44 +17,114 @@ interface Work extends Intention {
   decision: AgentDecision
   pursuit: Pursuit
   excursionSeconds?: number
+  novelty?: number
+  riskSeconds?: number
 }
 
-function survey(view: AgentPerception, freeToExplore: boolean): Work | undefined {
+interface Reconnaissance {
+  route: KnownRoute
+  novelty: number
+  riskSeconds: number
+  thought: string
+}
+
+const commitmentSeconds = 14
+const maximumWait = 24
+const untriedWait = 12
+
+function survey(view: AgentPerception): Reconnaissance | undefined {
   const water = travelTimeToProvision(view, 'water'), food = travelTimeToProvision(view, 'food')
   const supplied = water !== undefined && food !== undefined
-  if (supplied && (!freeToExplore || view.health < 65 || view.energy < 55 || view.isSleeping)) return
+  if (supplied && (view.health < 65 || view.energy < 55)) return
   const route = explorationRoute(view, view.illuminationMind?.survey)
-  if (!route || route.distance < 0.05) return
-  if (supplied) {
-    const roundTrip = 2 * route.seconds
-    const load = (view.thermalLoad ?? 0) / 100
-    const rates = humanMetabolicRates('acting', Math.max(0, load), Math.max(0, -load))
-    if ((view.thirst ?? HYDRATION.initialThirst) + (roundTrip + water) * rates.thirstRate >= 80 ||
-        view.hunger + (roundTrip + food) * rates.hungerRate >= 80 ||
-        view.energy - roundTrip * PHYSIOLOGY.actionEnergyPerSecond < PHYSIOLOGY.fatigueThreshold) return
-  }
+  if (!route || route.distance < 0.05 || !Number.isFinite(route.seconds)) return
+  const riskSeconds = (route.dangerSeconds ?? 0) + safetyReserve * arrivalRisk(view, route.destination)
+  if (riskSeconds >= safetyReserve * (1 - 0.5 * view.dna.caution) * (view.health / 100)) return
+
+  const roundTrip = route.seconds * 2
+  const load = (view.thermalLoad ?? 0) / 100
+  const rates = humanMetabolicRates('acting', Math.max(0, load), Math.max(0, -load))
+  if ((view.thirst ?? HYDRATION.initialThirst) + (roundTrip + (water ?? 0)) * rates.thirstRate >= 80 ||
+      view.hunger + (roundTrip + (food ?? 0)) * rates.hungerRate >= 80 ||
+      (supplied ? view.energy - roundTrip * PHYSIOLOGY.actionEnergyPerSecond < PHYSIOLOGY.fatigueThreshold :
+        view.energy - route.seconds * PHYSIOLOGY.actionEnergyPerSecond < 25)) return
+
+  // Only terrain around a known reachable frontier can contribute to the expected discoveries.
+  const memory = rememberTerrain(view, view.illuminationMind?.terrain)
+  const novelty = memory ? frontierGain(recalledTerrain(memory), Math.floor(route.destination.x), Math.floor(route.destination.y)) : 0
   const sought = water !== undefined ? 'de la nourriture' : food !== undefined ? 'une source d’eau douce' : 'de l’eau douce et de la nourriture'
-  return { decision: { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint },
-    thought: supplied ? 'J’ai des pistes pour boire et manger. J’ai des forces pour découvrir ce qui se trouve plus loin et revenir.' :
-      'Je vais repérer ' + sought + ' pendant que j’ai des forces pour le trajet.',
-    pursuit: 'survey', survey: route.destination, excursionSeconds: route.seconds }
+  const thought = supplied ? 'J’ai des pistes pour boire et manger. J’ai des forces pour découvrir ce qui se trouve plus loin et revenir.' :
+    'Je vais repérer ' + sought + ' pendant que j’ai des forces pour le trajet.'
+  return { route, novelty, riskSeconds, thought }
 }
 
-/** Keep working through short sequences; give other feasible projects a turn as time becomes available. */
+function justRefused(view: AgentPerception, decision: AgentDecision): boolean {
+  const outcome = view.lastAction
+  return outcome?.kind === 'work' && outcome.state === 'refused' && view.time - outcome.at <= 2 * DECISION_SECONDS &&
+    outcome.action === decision.type && outcome.targetId === workTargetId(decision)
+}
+
+function surveying(pursuit: Pursuit): boolean {
+  return pursuit === 'exploration' || pursuit === 'survey'
+}
+
+function continuesSurvey(view: AgentPerception, work: Work): boolean {
+  const before = view.illuminationMind?.survey, after = work.survey
+  if (before && after && before.x === after.x && before.y === after.y) return true
+  // Forward movement can reveal the original frontier and extend the same journey.
+  const recent = view.lastAction
+  if (recent?.kind !== 'move' || recent.state === 'blocked' || recent.state === 'refused' || recent.distance <= 0 ||
+      view.time - recent.at > 2 * DECISION_SECONDS || work.decision.type !== 'move') return false
+  const { direction } = work.decision
+  return direction.x * recent.direction.x + direction.y * recent.direction.y > 0.5
+}
+
+function score(view: AgentPerception, work: Work): number {
+  const previous = view.illuminationMind?.occupation
+  const lookingAround = surveying(work.pursuit)
+  const last = lookingAround ? Math.max(previous?.attempted.survey ?? -Infinity, previous?.attempted.exploration ?? -Infinity) :
+    previous?.attempted[work.pursuit] ?? -Infinity
+  const waiting = Number.isFinite(last) ? Math.min(maximumWait, Math.max(0, view.time - last)) : untriedWait
+  const stayingOnCourse = lookingAround ? previous && surveying(previous.focus) && continuesSurvey(view, work) :
+    previous?.focus === work.pursuit
+  const focus = stayingOnCourse && previous ? Math.max(0, commitmentSeconds - (view.time - previous.since)) : 0
+  const benefit = lookingAround ? 4 * view.dna.curiosity + (0.4 + view.dna.curiosity) * (work.novelty ?? 0) :
+    work.pursuit === 'courtship' ? 14 : work.decision.type === 'move' ? 11 : 12
+  const risk = work.riskSeconds ?? (work.decision.type === 'move' && work.decision.waypoint ?
+    safetyReserve * arrivalRisk(view, work.decision.waypoint) : 0)
+  const cost = 0.45 * (work.excursionSeconds ?? 0) + (1 + view.dna.caution) * risk
+  return benefit + waiting + focus - cost
+}
+
+/** Voluntary projects compete after local safety and before the survival forecast in deliberate. */
 export function chooseEndeavour(view: AgentPerception): Work | undefined {
-  if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70) return
+  if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70 || view.isSleeping) return
   const search = continueStoneSearch(view)
-  if (search) return search
+  if (search && !justRefused(view, search.decision)) return search
   const candidates: Work[] = []
-  const social = chooseSocialLife(view)
+  let reconnaissance: Reconnaissance | undefined
+  let surveyed = false
+  function scout(): KnownRoute | undefined {
+    if (!surveyed) reconnaissance = survey(view)
+    surveyed = true
+    return reconnaissance?.route
+  }
+  const social = chooseSocialLife(view, scout)
   if (social) {
-    const offer = { ...social, pursuit: social.purpose }
+    const offer: Work = { ...social, pursuit: social.purpose }
     if (social.purpose === 'courtship' && view.courtship?.invited) return offer
+    if (social.purpose === 'exploration') {
+      offer.novelty = reconnaissance?.novelty
+      offer.riskSeconds = reconnaissance?.riskSeconds
+    }
     candidates.push(offer)
   }
-  const hut = chooseHut(view)
-  if (hut?.hutTrip && view.illuminationMind?.hutTrip) return { ...hut, pursuit: 'hut' }
-  const boat = chooseCanoe(view)
+  const plannedHut = chooseHut(view)
+  const hut = plannedHut && !justRefused(view, plannedHut.decision) ? plannedHut : undefined
+  // Once carrying a suitable piece, finish its delivery even if another opportunity turns up.
+  if (hut?.delivering && hut.hutTrip && view.illuminationMind?.hutTrip) return { ...hut, pursuit: 'hut' }
+  const plannedBoat = chooseCanoe(view)
+  const boat = plannedBoat && !justRefused(view, plannedBoat.decision) ? plannedBoat : undefined
   // Keep the only suitable stone for a recognised timber shortage instead of shaping a different tool with it.
   if (!hut?.preparingCutter && !boat?.preparingCutter) {
     const workshop = chooseCraft(view)
@@ -62,16 +134,19 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
   if (boat) candidates.push({ ...boat, pursuit: 'canoe' })
   const shelter = chooseProject(view)
   if (shelter && !hut) candidates.push({ ...shelter, pursuit: 'shelter' })
-  const reconnaissance = social?.purpose === 'exploration' ? undefined : survey(view, candidates.length === 0)
-  if (reconnaissance) candidates.push(reconnaissance)
-  const previous = view.illuminationMind?.occupation
-  // A local conversation, a tool or a site already in reach is a more immediate opportunity than wandering.
-  function score(work: Work): number {
-    const base = work.pursuit === 'exploration' || work.pursuit === 'survey' ? 0 :
-      work.pursuit === 'courtship' ? 6 : work.decision.type === 'move' ? 2 : 4
-    const age = Math.min(24, view.time - (previous?.attempted[work.pursuit] ?? view.time - 24))
-    const focus = previous?.focus === work.pursuit && view.time - previous.since < 14 ? 32 : 0
-    return base + age + focus
+  if (social?.purpose !== 'exploration') {
+    const route = scout()
+    if (route && reconnaissance) {
+      candidates.push({ pursuit: 'survey', survey: route.destination, excursionSeconds: route.seconds,
+        thought: reconnaissance.thought, novelty: reconnaissance.novelty, riskSeconds: reconnaissance.riskSeconds,
+        decision: { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint } })
+    }
   }
-  return candidates.reduce<Work | undefined>((best, option) => !best || score(option) > score(best) ? option : best, undefined)
+  let best: Work | undefined, top = -Infinity
+  for (const candidate of candidates) {
+    if (justRefused(view, candidate.decision)) continue
+    const value = score(view, candidate)
+    if (value > top) { top = value; best = candidate }
+  }
+  return best
 }

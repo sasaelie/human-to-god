@@ -18,6 +18,8 @@ import { SECONDS_PER_DAY } from '../worldUnits'
 import { arrivalRisk, routeTo } from './routes'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
+import { refused, type WorkRefusal, type WorkResult } from '../workResult'
+import { refreshWorkFeedback } from '../actionOutcome'
 
 /** These are stocks on the island's material scale: three wood portions and two fibre portions. */
 export const CANOE_WOOD = 1.35
@@ -74,10 +76,13 @@ function activeHazard(world: World, cell: number): boolean {
 function clearWater(world: World, cell: number): boolean {
   return floats(world.tiles[cell]) && !activeHazard(world, cell)
 }
-function safeLanding(world: World, human: Human, cell: number): boolean {
-  if (!isExposedGround(world, cell) || activeHazard(world, cell)) return false
+function landingRefusal(world: World, human: Human, cell: number): WorkRefusal | undefined {
+  if (!isExposedGround(world, cell) || activeHazard(world, cell)) return 'unsafe'
   const p = center(world, cell)
-  return canEnterCave(world, human, p) && canEnterHut(world, human, p)
+  if (!canEnterCave(world, human, p) || !canEnterHut(world, human, p)) return 'capacity'
+}
+function safeLanding(world: World, human: Human, cell: number): boolean {
+  return landingRefusal(world, human, cell) === undefined
 }
 function accessibleBank(world: World, human: Human, cell: number): boolean {
   return safeLanding(world, human, cell) && neighbors(world, cell).some(c => clearWater(world, c))
@@ -85,7 +90,11 @@ function accessibleBank(world: World, human: Human, cell: number): boolean {
 function dryBank(world: World, cell: number): boolean {
   return isExposedGround(world, cell) && !activeHazard(world, cell) && neighbors(world, cell).some(c => clearWater(world, c))
 }
-const near = (world: World, human: Human, p: Position) => distance(human, p) <= workRange && traversableFraction(world, human, p) === 1
+function worksiteRefusal(world: World, human: Human, p: Position): WorkRefusal | undefined {
+  if (!(distance(human, p) <= workRange)) return 'outOfReach'
+  if (traversableFraction(world, human, p) !== 1) return 'blocked'
+}
+const near = (world: World, human: Human, p: Position) => worksiteRefusal(world, human, p) === undefined
 export const canoeReady = (boat: Canoe) => boat.formed >= 1
 export const aboardCanoe = (world: World, humanId: string) => world.canoes?.find(b => b.pilotId === humanId)
 
@@ -417,13 +426,16 @@ function launchCell(world: World, boat: Canoe, shore: number): number | undefine
   const waters = (floats(world.tiles[at]) ? [at] : neighbors(world, at)).filter(c => clearWater(world, c) && neighbors(world, shore).includes(c))
   return waters.sort((a, b) => neighbors(world, b).filter(c => floats(world.tiles[c])).length - neighbors(world, a).filter(c => floats(world.tiles[c])).length)[0]
 }
-function launch(world: World, human: Human, boat: Canoe): void {
-  if (!canoeReady(boat) || boat.pilotId || aboardCanoe(world, human.id)) return
+function launch(world: World, human: Human, boat: Canoe): WorkResult {
+  if (boat.pilotId || aboardCanoe(world, human.id)) return refused('occupied')
+  if (!canoeReady(boat)) return refused('unavailable')
+  if (distance(boat, human) > 1.8) return refused('outOfReach')
   const shore = cellAt(world, human)
-  if (!accessibleBank(world, human, shore) || distance(boat, human) > 1.8) return
+  const obstacle = landingRefusal(world, human, shore)
+  if (obstacle) return refused(obstacle)
   // Prefer water extending outwards from the bank, giving an uninformed expedition a consistent first bearing.
   const water = launchCell(world, boat, shore)
-  if (water === undefined) return
+  if (water === undefined) return refused('blocked')
   const p = center(world, water), anchor = center(world, shore)
   boat.departure = shore
   boat.trail = [water]
@@ -433,24 +445,37 @@ function launch(world: World, human: Human, boat: Canoe): void {
   boat.pilotId = human.id
   settleCaveOccupant(world, human)
   logHuman(human, 'Met sa pirogue à l’eau et embarque.', world)
+  return { state: 'performed', effect: 'embarked' }
 }
 
-export function resolveCanoe(world: World, human: Human, action: CanoeAction): void {
-  if (human.health <= 0 || !world.humans.includes(human) || human.illuminatedAtAge === undefined) return
+export function resolveCanoe(world: World, human: Human, action: CanoeAction): WorkResult {
+  if (human.health <= 0 || !world.humans.includes(human)) return refused('unavailable')
+  if (human.illuminatedAtAge === undefined) return refused('incompatible')
   if (action.verb === 'supply') {
-    if (aboardCanoe(world, human.id) || human.energy < 1 || !near(world, human, action.bank)) return
+    if (aboardCanoe(world, human.id)) return refused('occupied')
+    if (human.energy < 1) return refused('exhausted')
+    const access = worksiteRefusal(world, human, action.bank)
+    if (access) return refused(access)
     const shore = cellAt(world, action.bank)
-    if (!dryBank(world, shore) || !safeLanding(world, human, shore)) return
-    const object = world.objects?.find(o => o.id === action.objectId && o.location.kind === 'carried' && o.location.humanId === human.id && !o.location.worn)
-    if (!object) return
+    const obstacle = landingRefusal(world, human, shore)
+    if (obstacle) return refused(obstacle)
+    if (!dryBank(world, shore)) return refused('blocked')
+    const objects = world.objects ?? []
+    const index = objects.findIndex(o => o.id === action.objectId)
+    const object = objects[index]
+    if (!object) return refused('unavailable')
+    if (object.location.kind !== 'carried' || object.location.humanId !== human.id || object.location.worn) return refused('notHeld')
     const kind = stockOf(object)
-    if (!kind) return
+    if (!kind) return refused('incompatible')
     let boat = world.canoes?.find(b => b.builderId === human.id)
-    if (boat && (canoeReady(boat) || cellAt(world, boat) !== shore)) return
+    if (boat && canoeReady(boat)) return refused('complete')
+    if (boat && cellAt(world, boat) !== shore) return refused('unavailable')
     const field = kind === 'branch' ? 'wood' : 'fiber'
     const limit = kind === 'branch' ? CANOE_WOOD : CANOE_FIBER
-    const mass = Math.min(object.parts[0].mass, limit - (boat?.[field] ?? 0))
-    if (mass <= 1e-8) return
+    const remaining = limit - (boat?.[field] ?? 0)
+    const massKg = Math.min(object.parts[0].mass, remaining)
+    if (remaining <= 1e-8) return refused('complete')
+    if (!Number.isFinite(massKg) || massKg <= 1e-8) return refused('incompatible')
     if (!boat) {
       const site = center(world, shore)
       boat = { ...site, id: 'canoe-' + human.id, builderId: human.id, home: site, heading: 0, wood: 0, fiber: 0, formed: 0 }
@@ -458,57 +483,99 @@ export function resolveCanoe(world: World, human: Human, action: CanoeAction): v
       boats.push(boat)
       logHuman(human, 'Commence un chantier de pirogue sur la berge.', world)
     }
-    boat[field] = Math.min(limit, boat[field] + mass)
-    object.parts[0].mass -= mass
-    if (object.parts[0].mass <= 1e-8) world.objects?.splice(world.objects.indexOf(object), 1)
+    boat[field] = Math.min(limit, boat[field] + massKg)
+    object.parts[0].mass -= massKg
+    if (object.parts[0].mass <= 0) objects.splice(index, 1)
     human.energy -= 1
     human.activity = 'acting'
-    return
+    return { state: 'performed', effect: kind === 'branch' ? 'hullWood' : 'hullFiber', massKg, energySpent: 1 }
   }
   const boat = world.canoes?.find(b => b.id === action.boatId)
-  if (!boat) return
+  if (!boat) return refused('unavailable')
   if (action.verb === 'shape') {
-    if (aboardCanoe(world, human.id) || boat.builderId !== human.id || !near(world, human, boat) || human.energy < 1.5 ||
-      canoeReady(boat) || boat.wood + 1e-8 < CANOE_WOOD || boat.fiber + 1e-8 < CANOE_FIBER || !dryBank(world, cellAt(world, boat))) return
+    if (aboardCanoe(world, human.id) || boat.pilotId) return refused('occupied')
+    if (boat.builderId !== human.id) return refused('incompatible')
+    const access = worksiteRefusal(world, human, boat)
+    if (access) return refused(access)
+    if (human.energy < 1.5) return refused('exhausted')
+    if (canoeReady(boat)) return refused('complete')
+    if (boat.wood + 1e-8 < CANOE_WOOD || boat.fiber + 1e-8 < CANOE_FIBER) return refused('unavailable')
+    if (!dryBank(world, cellAt(world, boat))) return refused('unsafe')
     boat.formed = Math.min(1, boat.formed + (useImplement(world, human, 'mallet') ? 0.5 : 0.25))
     human.energy -= 1.5
     human.activity = 'acting'
     if (canoeReady(boat)) logHuman(human, 'Achève sa pirogue de bois et de fibres sur la berge.', world)
-    return
+    return { state: 'performed', effect: canoeReady(boat) ? 'hullReady' : 'hullShaped', progress: boat.formed, energySpent: 1.5 }
   }
   if (action.verb === 'embark') {
-    if (boat.pilotId) return
-    launch(world, human, boat)
-    if (boat.pilotId === human.id) {
+    const result = launch(world, human, boat)
+    if (result.state === 'performed') {
       human.activity = 'acting'
       if (action.destinationBank !== undefined && accessibleBank(world, human, action.destinationBank) &&
         distance(human, center(world, action.destinationBank)) <= SIGHT_RADIUS + 1) boat.destinationBank = action.destinationBank
     }
-    return
+    return result
   }
-  if (boat.pilotId !== human.id || !canoeReady(boat)) return
+  if (boat.pilotId !== human.id) return refused(boat.pilotId ? 'occupied' : 'unavailable')
+  if (!canoeReady(boat)) return refused('unavailable')
   const here = cellAt(world, boat)
-  if (action.verb === 'wait') { human.activity = 'idle'; return }
+  if (action.verb === 'wait') {
+    if (boat.leg !== undefined) finishLeg(boat, here)
+    human.activity = 'idle'
+    return { state: 'performed', effect: 'waiting' }
+  }
   if (action.verb === 'land') {
-    if (!safeLanding(world, human, action.cell) || (here !== action.cell && !neighbors(world, here).includes(action.cell))) return
+    if (here !== action.cell && !neighbors(world, here).includes(action.cell)) return refused('outOfReach')
+    const obstacle = landingRefusal(world, human, action.cell)
+    if (obstacle) return refused(obstacle)
     const at = center(world, action.cell)
-    if (distance(boat, at) > 1.51) return
+    if (distance(boat, at) > 1.51) return refused('outOfReach')
     Object.assign(human, at)
     settleCaveOccupant(world, human)
     clearPilot(boat)
     boat.lastLandingAt = world.elapsedSeconds
     human.activity = 'acting'
     logHuman(human, 'Amarre la pirogue et débarque sur la terre ferme.', world)
-  } else if (action.verb === 'paddle') {
-    if (!clearWater(world, action.cell) || (action.cell !== here || boat.leg !== here) && !neighbors(world, here).includes(action.cell)) return
+    return { state: 'performed', effect: 'landed' }
+  }
+  if (action.verb === 'paddle') {
+    if ((action.cell !== here || boat.leg !== here) && !neighbors(world, here).includes(action.cell)) return refused('outOfReach')
+    if (!clearWater(world, action.cell)) return refused('unsafe')
+    if (distance(boat, center(world, action.cell)) === 0) return refused('complete')
     if (action.returning) boat.returning = true
     boat.leg = action.cell
     human.activity = 'acting'
+    return { state: 'pending', effect: 'paddling' }
   }
+  return refused('incompatible')
 }
 
 function paddlePace(energy: number): number {
   return 1.8 * (0.5 + 0.5 * Math.min(1, energy / 35))
+}
+
+function finishLeg(boat: Canoe, cell: number): void {
+  const trail = boat.trail ??= []
+  const prior = trail.indexOf(cell)
+  if (prior >= 0) trail.length = prior + 1
+  else {
+    trail.push(cell)
+    if (trail.length > maxPassage + 20) trail.shift()
+  }
+  delete boat.leg
+}
+
+function recordPaddling(human: Human, boatId: string, effect: 'paddling' | 'paddled' | 'paddleInterrupted', moved = 0, spent = 0): void {
+  const previous = human.lastAction
+  if (previous?.kind !== 'work' || previous.action !== 'canoe' || previous.state === 'refused' || previous.effect !== 'paddling' ||
+      previous.targetId !== undefined && previous.targetId !== boatId ||
+      effect === 'paddling' && moved <= 0) return
+  const distance = (previous.distance ?? 0) + moved
+  const energySpent = (previous.energySpent ?? 0) + spent
+  const result: WorkResult = distance > 0 ? { state: 'performed', effect, distance, energySpent } :
+    refused(effect === 'paddleInterrupted' ? 'blocked' : 'complete')
+  human.lastAction = { kind: 'work', action: 'canoe', at: previous.at, targetId: previous.targetId, ...result }
+  refreshWorkFeedback(human, previous)
 }
 
 export function updateCanoes(world: World, dt: number): void {
@@ -518,30 +585,32 @@ export function updateCanoes(world: World, dt: number): void {
     const human = world.humans.find(h => h.id === boat.pilotId && h.health > 0)
     if (!human) { clearPilot(boat); continue }
     if (boat.leg === undefined) continue
-    if (!clearWater(world, boat.leg)) { delete boat.leg; human.nextDecisionAt = 0; continue }
+    if (!clearWater(world, boat.leg)) {
+      // The hull may already have crossed the tile boundary when a wave arrives.
+      finishLeg(boat, cellAt(world, boat))
+      human.activity = 'idle'
+      human.nextDecisionAt = 0
+      recordPaddling(human, boat.id, 'paddleInterrupted')
+      continue
+    }
     const to = center(world, boat.leg)
     const span = distance(boat, to)
     const pace = paddlePace(human.energy)
     const step = Math.min(dt * pace, span)
+    const { x, y } = boat
+    const energyBefore = human.energy
     if (span > 0) {
       // Only a checked four-neighbour water segment is ever advanced; there is no shortcut across headlands.
       boat.heading = Math.atan2(to.y - boat.y, to.x - boat.x)
       boat.x += (to.x - boat.x) * step / span
       boat.y += (to.y - boat.y) * step / span
       human.x = boat.x; human.y = boat.y
-      human.energy = Math.max(0, human.energy - 0.18 * step)
     }
-    if (span - step < 1e-8) {
-      const cell = boat.leg
-      const trail = boat.trail ??= []
-      const prior = trail.indexOf(cell)
-      if (prior >= 0) trail.length = prior + 1
-      else {
-        trail.push(cell)
-        if (trail.length > maxPassage + 20) trail.shift()
-      }
-      delete boat.leg
-    }
+    const moved = Math.hypot(boat.x - x, boat.y - y)
+    human.energy = Math.max(0, human.energy - 0.18 * moved)
+    const finished = span - step < 1e-8
+    if (finished) finishLeg(boat, boat.leg)
+    recordPaddling(human, boat.id, finished ? 'paddled' : 'paddling', moved, energyBefore - human.energy)
   }
 }
 

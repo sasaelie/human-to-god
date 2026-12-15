@@ -294,7 +294,7 @@ export function projectLandmarks(atlas?: readonly Readonly<LocationSighting>[]):
 }
 
 /** An action that moved a piece permits updating its location even between two visual samples. */
-export function recordLocationSightings(human: Human, view: AgentPerception): void {
+export function recordLocationSightings(human: Human, view: AgentPerception, worked?: LocationSighting): void {
   const outcome = human.lastAction
   let shifted: Set<string> | undefined
   let stock: 'carried' | 'present' | undefined
@@ -309,6 +309,10 @@ export function recordLocationSightings(human: Human, view: AgentPerception): vo
     }
   }
   human.locationSightings = view.locationSightings?.map(site => {
+    if (worked && worked.id === site.id && site.family === 'material' && worked.kind === site.kind) {
+      const lastGround = site.lastPresentAt ?? (site.stock === 'present' ? site.seenAt : undefined)
+      return { ...worked, ...(worked.stock !== 'present' && lastGround !== undefined && { lastPresentAt: lastGround }) }
+    }
     if (site.family !== 'material' || !site.id || !shifted?.has(site.id)) return { ...site }
     if (!stock) return { ...site, handledAt: view.time }
     const { checkedEmptyAt: _formerAbsence, directPathBlocked: _formerRoute, lastPresentAt, ...facts } = site

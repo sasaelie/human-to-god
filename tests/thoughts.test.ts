@@ -51,6 +51,9 @@ test('la marche enregistre la distance parcourue puis le blocage, sans raconter 
   engine.advance(0.05)
   const underway = perceive(world, person).lastAction
   assert.ok(underway?.kind === 'move' && underway.state === 'walking' && underway.distance > 0)
+  assert.ok(person.lastAction?.kind === 'move')
+  assert.notEqual(underway.position, person.lastAction.position)
+  assert.notEqual(underway.direction, person.lastAction.direction)
   world.tiles[6 * world.width + 5].freshwater = 'lake'
   engine.advance(0.9)
   const stopped = person.lastAction
@@ -122,6 +125,9 @@ test('le moteur constate un repas consommé même si les jauges sont déjà rass
   assert.ok(berry.regrowthRemaining > 0)
   assert.deepEqual(person.lastAction, { at: 0, kind: 'contact', action: 'interact', targetId: berry.id, state: 'performed',
     consumption: { source: 'berry_safe', deltaHunger: 0, deltaThirst: 0, deltaEnergy: 0, deltaHealth: 0 } })
+  const meal = perceive(world, person).lastAction
+  assert.ok(meal?.kind === 'contact' && person.lastAction?.kind === 'contact')
+  assert.notEqual(meal.consumption, person.lastAction.consumption)
   assert.match(person.thought?.text ?? '', /J’ai mangé\./u)
 })
 

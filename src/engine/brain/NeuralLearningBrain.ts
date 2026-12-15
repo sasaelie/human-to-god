@@ -1,10 +1,10 @@
 import type { ReportIntention } from '../illumination/mind'
 import type { NeuralKind } from '../../types/neural'
-import type { CraftedImplementKind, MaterialAction } from '../../types/materials'
+import type { CraftedImplementKind } from '../../types/materials'
 import type { Knowledge } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
 import { LocalLearningBrain } from './LocalLearningBrain'
-import { prepareNeuralPrediction, trainNeuralMemory } from './neuralMemory'
+import { predictMaterialOutcomes, prepareNeuralPrediction, trainNeuralMemory } from './neuralMemory'
 import { isWaterKind, unknownWaterKnowledge } from './waterKnowledge'
 
 const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
@@ -41,10 +41,7 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       if (isWaterKind(kind)) waterKnowledge[kind] = interpret(kind, waterKnowledge[kind])
       else knowledge[kind] = interpret(kind, knowledge[kind])
     }
-    const gestureEstimates: Partial<Record<MaterialAction['gesture'], number>> = {}
-    for (const action of view.materialOptions ?? []) {
-      if (gestureEstimates[action.gesture] === undefined) gestureEstimates[action.gesture] = predict(action.gesture)
-    }
+    const materialEstimates = view.materialOptions?.length ? predictMaterialOutcomes(memory, context, view.materialOptions) : undefined
     const workshop = view.workshop && { ...view.workshop }
     if (workshop) {
       const estimates: Partial<Record<CraftedImplementKind, number>> = {}
@@ -54,7 +51,7 @@ export class NeuralLearningBrain extends LocalLearningBrain {
       workshop.shapingEstimates = estimates
     }
     return super.decide({
-      ...view, knowledge, waterKnowledge, gestureEstimates, workshop,
+      ...view, knowledge, waterKnowledge, materialEstimates, workshop,
       meals: view.meals && !view.illuminated ? { ...view.meals,
         raw: interpret('rawMeat', view.meals.raw), cooked: interpret('cookedMeat', view.meals.cooked) } : view.meals,
       thermalPrediction: Math.abs(view.thermalLoad ?? 0) >= 18 ? predict((view.thermalLoad ?? 0) < 0 ? 'coldExposure' : 'heatExposure') : 0,

@@ -5,6 +5,7 @@ import type { SurvivalIntent } from './survival'
 import { rememberToolStone, settleWoodTrip, type WoodTrip } from './woodSearch'
 import { rememberTerrain, type ExplorationMemory } from './explorationMemory'
 import { describeActionOutcome, withActionFeedback } from '../brain/describeThought'
+import { actionProgressed } from '../actionOutcome'
 import type { HutTrip } from './huts'
 import { HUT_COVER_KG, HUT_FRAME_KG } from '../hutStructure'
 import { observesCell } from './routes'
@@ -57,34 +58,34 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   let thought = intention?.thought ?? explanation
   const outcome = human.lastAction
   const possible = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
-    (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time) ||
-    (decision.type === 'canoe' && decision.verb === 'wait' && view.canoe?.aboard === true && view.canoe.boat?.id === decision.boatId)
-  const acted = !outcome ? possible : outcome.kind === 'manipulate' ? outcome.effect !== undefined :
-    outcome.state !== 'refused' && outcome.state !== 'blocked'
-  const progressed = outcome?.kind === 'manipulate' ? outcome.effect?.success === true : acted
-  if (acted && mind.suspended && !intention?.interrupted) {
+    (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time)
+  // Keep the destination of an accepted journey. Distance is settled by movement, not by choosing it.
+  const travelling = outcome?.kind === 'move' && outcome.state === 'walking' ||
+    outcome?.kind === 'work' && outcome.state === 'pending'
+  const committed = outcome ? actionProgressed(outcome) || travelling : possible
+  if (committed && mind.suspended && !intention?.interrupted) {
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
   }
   if (intention?.interrupted && (intention.survival || mind.survival || mind.project)) mind.suspended = true
-  else if (!intention?.interrupted) delete mind.suspended
+  else if (committed && !intention?.interrupted) delete mind.suspended
   const feedback = describeActionOutcome(outcome)
-  if (!acted && intention && !feedback) thought = 'Je dois réévaluer mon action. ' + thought
+  if (!committed && intention && !feedback) thought = 'Je dois réévaluer mon action. ' + thought
   if (intention?.survival) {
     mind.survival = intention.survival
     if (intention.survival.rejected?.length) mind.checkedSites = intention.survival.rejected
     else delete mind.checkedSites
   }
   else if (!intention?.interrupted) delete mind.survival
-  if (intention?.project && progressed) mind.project = intention.project
-  if (intention?.camp && progressed) mind.camp = intention.camp
-  if (intention?.hutTrip && progressed) mind.hutTrip = intention.hutTrip
+  if (intention?.project && committed) mind.project = intention.project
+  if (intention?.camp && committed) mind.camp = intention.camp
+  if (intention?.hutTrip && committed) mind.hutTrip = intention.hutTrip
   const hutTrip = mind.hutTrip
   if (hutTrip && observesCell(view, hutTrip.site)) {
     const hut = view.huts?.sites.find(site => site.x === hutTrip.site.x && site.y === hutTrip.site.y)
     if (!hut || (hutTrip.need === 'frame' ? HUT_FRAME_KG - hut.frameKg : HUT_COVER_KG - hut.coverKg) <= 1e-8) delete mind.hutTrip
   }
-  const trip = settleWoodTrip(view, mind.woodTrip, intention?.woodTrip, acted)
+  const trip = settleWoodTrip(view, mind.woodTrip, intention?.woodTrip, committed)
   if (trip) mind.woodTrip = trip
   else delete mind.woodTrip
   if (view.workshop) {
@@ -93,12 +94,12 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     else delete mind.toolStones
   }
   if (view.campCooking && (view.campCooking.flints.length || mind.flints)) mind.flints = view.campCooking.flints
-  if (intention?.pursuit) {
+  if (intention?.pursuit && committed) {
     const focus = intention.pursuit
     const old = mind.occupation
     mind.occupation = { focus, since: old?.focus === focus ? old.since : view.time,
       attempted: { ...old?.attempted, [focus]: view.time } }
-    if (intention.survey && acted) mind.survey = { ...intention.survey }
+    if (intention.survey) mind.survey = { ...intention.survey }
   }
   const visited = mind.visited ??= []
   if (!visited.some(place => Math.hypot(view.x - place.x, view.y - place.y) < 5)) {

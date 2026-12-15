@@ -12,3 +12,9 @@ export interface MaterialPractice extends Knowledge {
   change: number
   source: 'experience' | 'observation' | 'testimony'
 }
+
+export type MaterialPattern = Pick<MaterialPractice, 'gesture' | 'material' | 'otherMaterial'>
+
+export function materialPracticeKey({ gesture, material, otherMaterial }: MaterialPattern): string {
+  return `${gesture}/${material}/${otherMaterial ?? ''}`
+}
