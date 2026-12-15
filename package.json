@@ -19,15 +19,35 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@playwright/cli": "0.1.26",
+    "@playwright/test": "1.66.0",
+    "@stryker-mutator/core": "10.1.1",
     "@tailwindcss/vite": "^4.1.16",
     "@types/node": "^24.10.0",
+    "@types/rbush": "4.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/yuka": "0.7.4",
     "@vitejs/plugin-react": "^5.1.0",
+    "comlink": "4.4.2",
     "fake-indexeddb": "^6.2.8",
+    "fast-check": "4.11.0",
+    "pixi.js": "8.23.0",
+    "rbush": "4.0.1",
     "tailwindcss": "^4.1.16",
+    "tinybench": "6.2.5",
+    "ts-morph": "28.0.0",
     "typescript": "~5.9.3",
     "vite": "^7.2.2",
-    "vite-plugin-pwa": "^1.1.0"
+    "vite-plugin-pwa": "^1.1.0",
+    "yuka": "0.7.8"
+  },
+  "overrides": {
+    "@stryker-mutator/core@10.1.1": {
+      "minimatch": "11.0.13",
+      "typed-rest-client@2.3.1": {
+        "qs": "6.17.2"
+      }
+    }
   }
 }
