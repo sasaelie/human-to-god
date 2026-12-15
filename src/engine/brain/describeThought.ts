@@ -67,7 +67,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
         if (view.shelter?.source === 'experience') return `Mon assemblage m’a déjà protégé des précipitations. ${gesture}`
         return gesture
       }
-      if (plannedThought && decision.action === view.implement?.preparation) return plannedThought.slice(0, 240)
+      if (plannedThought && (decision.action === view.implement?.preparation ||
+          (view.illuminated && (decision.action.gesture === 'take' || decision.action.gesture === 'rub' || decision.action.gesture === 'join')))) return plannedThought.slice(0, 240)
       return materialThoughts[decision.action.gesture]
     case 'placeVentilatedWood': return 'Je vais essayer de poser le bois là où je respirais mieux.'
     case 'cutMeat': return 'Je vais essayer de prélever un morceau sur cette dépouille.'

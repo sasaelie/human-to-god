@@ -116,3 +116,89 @@ test('une pièce refusée laisse une autre activité se dérouler puis redevient
   assert.equal(chooseEndeavour({ ...view, lastAction: { ...outcome, targetId: 'other-piece' } })?.decision.type, 'craftImplement')
   assert.equal(chooseEndeavour({ ...view, lastAction: { ...outcome, at: world.elapsedSeconds - 3 } })?.decision.type, 'craftImplement')
 })
+
+function studyCamp() {
+  const camp = suppliedCamp()
+  const { world, person } = camp
+  world.objects = []
+  person.dna.curiosity = 0.5
+  const soft = depositMaterial(world, 'charcoal', person, 0.1)
+  const surface = depositMaterial(world, 'salt', person, 0.1)
+  assert.ok(soft && surface)
+  return { ...camp, soft, surface }
+}
+
+test('un essai volontaire commence au sol, passe par la main et cesse quand le geste est connu', () => {
+  const { world, person, engine, soft, surface } = studyCamp()
+  engine.advance(0.1)
+  assert.equal(soft.location.kind, 'carried')
+  assert.equal(surface.location.kind, 'ground')
+  assert.equal(soft.abrasion, 0)
+  assert.equal(person.illuminationMind?.occupation?.focus, 'experiment')
+  assert.match(person.thought?.text ?? '', /ramasse.*frottement/)
+  assert.ok(!person.materialKnowledge?.some(p => p.gesture === 'rub'))
+  engine.advance(1)
+  assert.ok(soft.abrasion > 0)
+  assert.equal(surface.abrasion, 0)
+  const known = person.materialKnowledge?.find(p => p.gesture === 'rub')
+  assert.ok(known?.source === 'experience' && known.change === 1 && known.value < 0, 'le geste a modifié la matière et coûté de l’énergie')
+  assert.match(person.thought?.text ?? '', /charbon de bois et sel/)
+  const after = soft.abrasion
+  assert.notEqual(chooseEndeavour(perceive(world, person))?.pursuit, 'experiment')
+  engine.advance(2)
+  assert.equal(soft.abrasion, after)
+})
+
+test('entre la prise et le geste, une surface enlevée ou une forte soif annule l’essai', () => {
+  for (const interruption of ['absence', 'soif'] as const) {
+    const { world, person, engine, soft, surface } = studyCamp()
+    engine.advance(0.1)
+    assert.equal(soft.location.kind, 'carried')
+    if (interruption === 'absence') world.objects = world.objects?.filter(o => o.id !== surface.id)
+    else person.thirst = 94
+    engine.advance(1)
+    assert.equal(soft.abrasion, 0)
+    assert.ok(!person.materialKnowledge?.some(p => p.gesture === 'rub'))
+    if (interruption === 'soif') assert.ok(person.thirst !== undefined && person.thirst < 90)
+  }
+})
+
+test('une liaison physiquement possible entre deux pièces libres peut être essayée sans recette ni création de masse', () => {
+  const { world, person, engine } = suppliedCamp()
+  world.objects = []
+  const clay = depositMaterial(world, 'clay', person, 0.3)
+  const fibre = depositMaterial(world, 'fiber', person, 0.3)
+  assert.ok(clay && fibre)
+  clay.location = { kind: 'carried', humanId: person.id }
+  fibre.location = { kind: 'carried', humanId: person.id }
+  engine.advance(0.1)
+  assert.equal(world.objects.length, 1)
+  assert.deepEqual(world.objects[0].parts.map(p => p.kind), ['clay', 'fiber'])
+  assert.equal(world.objects[0].parts.reduce((sum, p) => sum + p.mass, 0), 0.6)
+  assert.ok(person.materialKnowledge?.some(p => p.gesture === 'join' && p.change === 1))
+})
+
+test('sans provisions connues, le départ à la recherche des ressources passe avant l’essai', () => {
+  const { world, person, engine, soft } = studyCamp()
+  world.resources = []
+  delete world.tiles[3 * world.width + 21].freshwater
+  engine.advance(0.1)
+  assert.equal(soft.location.kind, 'ground')
+  assert.notEqual(person.illuminationMind?.occupation?.focus, 'experiment')
+  assert.equal(person.lastAction?.kind, 'move')
+})
+
+test('une envie de tester ne sacrifie ni le vêtement, ni la nourriture, ni une pièce déjà assemblée', () => {
+  for (const reserved of ['hide', 'meat', 'assembly'] as const) {
+    const { world, person, soft, surface } = studyCamp()
+    if (reserved === 'assembly') {
+      const fragment = depositMaterial(world, 'clay', person, 0.1)
+      assert.ok(fragment)
+      soft.parts.push(...fragment.parts)
+      world.objects = [soft, surface]
+    } else soft.parts[0].kind = reserved
+    soft.location = { kind: 'carried', humanId: person.id }
+    const view = perceive(world, person)
+    assert.notEqual(chooseEndeavour(view)?.pursuit, 'experiment')
+  }
+})

@@ -1,6 +1,6 @@
 import { functionalImplement, implementNames } from './implementUse'
 import { FRESH_DECAY_LIMIT } from './organicDecay'
-import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome } from '../types/materials'
+import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity, MaterialOutcome, PickupTrial } from '../types/materials'
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { climateOf, supportsFiberGrowth } from './climate'
@@ -501,6 +501,14 @@ export function breakBarkGuard(world: World, human: Human): void {
 const gestureEffort = { take: 0.35, drop: 0, wear: 0.35, detach: 0.35, rub: 0.8, join: 1 } as const satisfies Record<MaterialAction['gesture'], number>
 
 /** Locally visible gestures; no potential reward, future transformation or target behind water is exposed. */
+function loosePiece(object: MaterialObject): boolean {
+  return object.parts.length === 1 && !object.location.tool && !object.implement && !object.parts[0].woodForm
+}
+
+function pairChanges(target: MaterialObject, other: MaterialObject, gesture: 'rub' | 'join'): boolean {
+  return gesture === 'join' ? canBind(target, other) : abrasionGain(target, other) > 0
+}
+
 export function materialOpportunities(world: World, human: Human, surroundings = materialsInReach(world, human),
   shrubs: readonly Resource[] = world.resources): MaterialOpportunity[] {
   if (!world.objects || human.health <= 0) return []
@@ -530,7 +538,22 @@ export function materialOpportunities(world: World, human: Human, surroundings =
     if (usable) liftable.set(kind, candidate)
   }
   if (held.length < MATERIAL_HAND_LIMIT) {
-    for (const [material, { object }] of liftable) actions.push({ gesture: 'take', targetId: object.id, material })
+    for (const [material, { object }] of liftable) {
+      const pickup: MaterialOpportunity = { gesture: 'take', targetId: object.id, material }
+      if (human.illuminatedAtAge !== undefined && loosePiece(object)) {
+        const possible: PickupTrial[] = []
+        const preview = (other: MaterialObject, gesture: 'rub' | 'join') => {
+          if (other !== object && loosePiece(other) && pairChanges(object, other, gesture)) {
+            possible.push({ gesture, otherId: other.id, otherMaterial: mainMaterial(other) })
+          }
+        }
+        // A binder must be held. A surface can stay on the ground.
+        for (const other of held) { preview(other, 'join'); preview(other, 'rub') }
+        for (const other of nearby.values()) preview(other.object, 'rub')
+        if (possible.length) pickup.afterPickup = possible
+      }
+      actions.push(pickup)
+    }
     const sources = new Map<MaterialKind, { id: string; distance: number }>()
     const add = (kind: MaterialKind, id: string, point: Position, mass: number) => {
       const distance = (human.x - point.x) ** 2 + (human.y - point.y) ** 2
@@ -561,8 +584,10 @@ export function materialOpportunities(world: World, human: Human, surroundings =
     const pair = (other: MaterialObject, gesture: 'rub' | 'join') => {
       if (other.implement) return
       const option: MaterialOpportunity = { gesture, targetId: target.id, otherId: other.id, material, otherMaterial: mainMaterial(other) }
-      if (human.illuminatedAtAge !== undefined) option.revealedChange = gesture === 'join'
-        ? canBind(target, other) : abrasionGain(target, other) > 0
+      if (human.illuminatedAtAge !== undefined) {
+        option.revealedChange = pairChanges(target, other, gesture)
+        if (loosePiece(target) && loosePiece(other)) option.loosePair = true
+      }
       actions.push(option)
     }
     for (const other of held) if (other !== target) { pair(other, 'rub'); pair(other, 'join') }

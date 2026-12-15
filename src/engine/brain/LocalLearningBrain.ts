@@ -24,6 +24,7 @@ import { isWaterKind } from './waterKnowledge'
 import { relevance, survivalReward, updateRelief } from './survivalReward'
 import { distinctTrials, samePractice } from './materialLearning'
 import { materialPracticeKey } from '../../types/materialPractice'
+import { effectiveCuriosity, evidenceGain, revisionRate } from './cognition'
 import { chooseMaterialInvestigation, usableOrdinaryMaterialTrial } from './materialInvestigation'
 import { provisionDelay } from './provisionTravel'
 
@@ -473,6 +474,7 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
 
 function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const options = thermalOptions(view)
+  const curiosity = effectiveCuriosity(view.dna, view.illuminated)
   const hut = ordinaryHutOption(view)
   if (hut) options.push(hut)
   options.push(...sensoryOptions(view, appetite, (direction, reason) => steer(view, direction, reason)))
@@ -499,7 +501,7 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     const range = distance(view, hint)
     if (hint.response !== 'followed' || range > GUIDE_SITE_RADIUS) {
       const evidence = (signs.guideTrust?.value ?? 0) * (signs.guideTrust?.confidence ?? 0)
-      const desire = 0.44 * view.dna.curiosity + 0.13 * view.dna.sociability - 0.22 * view.dna.caution +
+      const desire = 0.44 * curiosity + 0.13 * view.dna.sociability - 0.22 * view.dna.caution +
         0.85 * evidence + (hint.response === 'followed' ? 0.12 : 0)
       const heading = { x: hint.x - view.x, y: hint.y - view.y }
       const step = steer(view, heading, 'approach')
@@ -545,6 +547,8 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
     const failed = previous?.kind === 'manipulate' && previous.effect?.success === false &&
       view.time - previous.at <= DECISION_SECONDS + 1e-8 ? previous.action : undefined
     const trials = distinctTrials(view.materialOptions.filter(option => {
+      // Deliberate projects and experiments have already considered combinations.
+      if (view.illuminated && view.navigation && (option.gesture === 'rub' || option.gesture === 'join')) return false
       if (view.illuminated ? option.revealedChange === false : !usableOrdinaryMaterialTrial(view, option)) return false
       return !failed || option.gesture !== failed.gesture || option.targetId !== failed.targetId ||
         ('otherId' in option ? option.otherId : undefined) !== ('otherId' in failed ? failed.otherId : undefined)
@@ -555,7 +559,6 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
       const prediction = view.materialEstimates?.get(materialPracticeKey(action))
       const contextWeight = 0.35 * (1 - confidence) * (prediction ?? 0)
       const effect = (known?.change ?? 0) * confidence
-      const curiosity = view.dna.curiosity
       const interest = curiosity * effect * (1 - 0.95 * confidence)
       const givingUpWarmth = action.gesture === 'drop' && action.targetId === view.wornHideId ? warmth : 0
       options.push({
@@ -617,13 +620,13 @@ export class LocalLearningBrain implements AgentBrain {
   private preferenceEpoch = -1
   private readonly interests = new Map<string, Map<string, boolean>>()
 
-  learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge {
+  learn(previous: Readonly<Knowledge>, experience: Experience, illuminated = false): Knowledge {
     const reward = survivalReward(experience)
-    const rate = 1 / (1 + 2 * previous.confidence)
+    const rate = revisionRate(previous.confidence, illuminated)
     const learned: Knowledge = {
       ...previous,
       value: previous.value + rate * (reward - previous.value),
-      confidence: previous.confidence + (1 - previous.confidence) * (0.35 + 0.3 * Math.abs(reward)),
+      confidence: previous.confidence + (1 - previous.confidence) * evidenceGain(0.35 + 0.3 * Math.abs(reward), illuminated),
     }
     if ('capacityGained' in experience) {
       const fluency = previous.fluency ?? Math.max(0, previous.value)
@@ -666,7 +669,8 @@ export class LocalLearningBrain implements AgentBrain {
       if (search) return search
     }
 
-    const { curiosity, caution } = view.dna
+    const { caution } = view.dna
+    const curiosity = effectiveCuriosity(view.dna, view.illuminated)
     const appetite = clamp01((view.hunger - 8) / 72)
     const thirst = clamp01(((view.thirst ?? 0) - 8) / 72)
     const epoch = Math.floor(view.time / 7)

@@ -15,7 +15,7 @@ export interface Landmark extends Position {
   at: number
 }
 
-export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship', 'exploration', 'survey', 'shelter'] as const
+export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship', 'exploration', 'survey', 'shelter', 'experiment'] as const
 export type Pursuit = typeof pursuits[number]
 
 export interface IlluminationMind {

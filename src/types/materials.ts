@@ -48,7 +48,21 @@ export type MaterialAction =
   | { gesture: 'take' | 'drop' | 'wear'; targetId: string }
   | { gesture: 'detach'; targetId: string; material?: MaterialKind }
   | { gesture: 'rub' | 'join'; targetId: string; otherId: string }
-export type MaterialOpportunity = MaterialAction & { material: MaterialKind; otherMaterial?: MaterialKind; revealedChange?: boolean }
+export interface PickupTrial {
+  gesture: 'rub' | 'join'
+  otherId: string
+  otherMaterial: MaterialKind
+}
+
+export type MaterialOpportunity = MaterialAction & {
+  material: MaterialKind
+  otherMaterial?: MaterialKind
+  revealedChange?: boolean
+  /** Both objects are single, loose pieces, without equipment or a binding. */
+  loosePair?: true
+  /** Changes possible after a pickup, subject to a fresh observation at the next decision. */
+  afterPickup?: readonly PickupTrial[]
+}
 export interface MaterialOutcome {
   gesture: MaterialAction['gesture']
   material: MaterialKind

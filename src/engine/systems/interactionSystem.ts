@@ -1,3 +1,4 @@
+import { revisionRate } from '../brain/cognition'
 import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
 import { readLocationSightings } from '../brain/legacyLocationMemory'
 import { perceiveVisibleResources } from '../brain/visibleResources'
@@ -253,8 +254,9 @@ export function perceive(world: World, human: Human, context = senseContext(worl
 function recordNeuralOutcome(world: World, human: Human, brain: AgentBrain, experience: Experience, context?: NeuralContext): void {
   if (context && brain.observeOutcome) {
     const memory = human.neuralMemory && cloneNeuralMemory(human.neuralMemory)
-    const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } })
-    if (isNeuralMemory(next, world.elapsedSeconds, point => point.x < world.width && point.y < world.height)) {
+    const illuminated = human.illuminatedAtAge !== undefined
+    const next = brain.observeOutcome(memory, { ...context }, { ...experience, position: { ...experience.position } }, illuminated)
+    if (isNeuralMemory(next, world.elapsedSeconds, point => point.x < world.width && point.y < world.height, illuminated)) {
       human.neuralMemory = cloneNeuralMemory(next)
     }
   }
@@ -265,7 +267,7 @@ function reinforced(
 ): Knowledge {
   if (experience.action !== 'useBasket') groundWord(world, human, experience)
   recordNeuralOutcome(world, human, brain, experience, context)
-  const result = brain.learn({ ...previous }, experience)
+  const result = brain.learn({ ...previous }, experience, human.illuminatedAtAge !== undefined)
   if (!result || !Number.isFinite(result.value) || !Number.isFinite(result.confidence)) return { ...previous }
   const learned: Knowledge = {
     value: Math.max(-1, Math.min(1, result.value)),
@@ -681,7 +683,7 @@ export function applyDecision(
       action: 'manipulate', kind: gesture, material, ...(otherMaterial && { otherMaterial }), position: { x: human.x, y: human.y },
       deltaEnergy: -observed.energySpent, deltaHunger: 0, deltaHealth: 0, changed,
     }, context)
-    const rate = 1 / (1 + 2 * (previous?.confidence ?? 0))
+    const rate = revisionRate(previous?.confidence ?? 0, human.illuminatedAtAge !== undefined)
     const priorChange = previous?.change ?? 0
     storePractice(human, { gesture, material, ...(otherMaterial && { otherMaterial }), ...knowledge,
       change: priorChange + rate * (Number(changed) - priorChange), source: 'experience' })

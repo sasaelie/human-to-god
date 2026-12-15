@@ -292,7 +292,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!optional(person.exploration, exploration => validOrdinaryExploration(exploration, width, height, elapsedSeconds, inside)) ||
       !optional(person.resourceSightings, sightings => validResourceSightings(sightings, elapsedSeconds, inside)) ||
       !optional(person.locationSightings, sightings => validLocationSightings(sightings, elapsedSeconds, inside))) return false
-  if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }))) ||
+  if (!optional(person.neuralMemory, memory => isNeuralMemory(memory, elapsedSeconds, point => inside({ x: point.x, y: point.y }), person.illuminatedAtAge !== undefined)) ||
       !optional(person.restStartContext, context => isNeuralContext(context, elapsedSeconds))) return false
   const thermalIndex = (value: unknown) => between(value, -100, 100)
   if (!optional(person.thermalLoad, thermalIndex) || !optional(person.previousThermalLoad, thermalIndex) ||

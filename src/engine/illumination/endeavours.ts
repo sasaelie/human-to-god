@@ -1,8 +1,10 @@
+import { effectiveCuriosity } from '../brain/cognition'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from '../constants'
 import { humanMetabolicRates } from '../humanMetabolism'
 import { workTargetId } from '../workResult'
 import { chooseCanoe } from './canoes'
+import { chooseExperiment } from './experiments'
 import { chooseHut } from './huts'
 import { chooseCraft } from './implements'
 import type { Intention, Pursuit } from './mind'
@@ -88,7 +90,11 @@ function score(view: AgentPerception, work: Work): number {
   const stayingOnCourse = lookingAround ? previous && surveying(previous.focus) && continuesSurvey(view, work) :
     previous?.focus === work.pursuit
   const focus = stayingOnCourse && previous ? Math.max(0, commitmentSeconds - (view.time - previous.since)) : 0
-  const benefit = lookingAround ? 4 * view.dna.curiosity + (0.4 + view.dna.curiosity) * (work.novelty ?? 0) :
+  // Higher curiosity must not cut short the first steps of a different project.
+  const committedElsewhere = previous && !surveying(previous.focus) && view.time - previous.since < commitmentSeconds
+  const curiosity = effectiveCuriosity(view.dna, view.illuminated && !committedElsewhere)
+  const benefit = lookingAround ? 4 * curiosity + (0.4 + curiosity) * (work.novelty ?? 0) :
+    work.pursuit === 'experiment' ? (work.novelty ?? 0) * (6 + 8 * curiosity) :
     work.pursuit === 'courtship' ? 14 : work.decision.type === 'move' ? 11 : 12
   const risk = work.riskSeconds ?? (work.decision.type === 'move' && work.decision.waypoint ?
     safetyReserve * arrivalRisk(view, work.decision.waypoint) : 0)
@@ -134,6 +140,11 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
   if (boat) candidates.push({ ...boat, pursuit: 'canoe' })
   const shelter = chooseProject(view)
   if (shelter && !hut) candidates.push({ ...shelter, pursuit: 'shelter' })
+  // Only free pieces can be studied. Leave active worksites, deliveries and equipment alone.
+  if (!plannedHut && !plannedBoat && !shelter && !candidates.some(work => work.pursuit === 'workshop')) {
+    const trial = chooseExperiment(view)
+    if (trial) candidates.push({ ...trial, pursuit: 'experiment' })
+  }
   if (social?.purpose !== 'exploration') {
     const route = scout()
     if (route && reconnaissance) {

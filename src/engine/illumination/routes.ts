@@ -1,3 +1,4 @@
+import { effectiveCuriosity } from '../brain/cognition'
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
 import { canEnterCave, worldCaves } from '../caves'
@@ -592,6 +593,7 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
   const angle = (hash >>> 0) * (2 * Math.PI / 4294967296)
   const heading = view.heading ?? { x: Math.cos(angle), y: Math.sin(angle) }
   const recentPlaces = view.illuminationMind?.visited?.slice(-4) ?? []
+  const curiosity = effectiveCuriosity(view.dna, view.illuminated)
   let best = Infinity, chosen = -1
   const blocked = recentBlockedDirection(view)
   for (const node of tree.reached) {
@@ -602,7 +604,7 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
     if (!gain) continue
     const alignment = (point.x - view.x) * heading.x + (point.y - view.y) * heading.y
     const revisiting = recentPlaces.reduce((cost, place) => Math.max(cost, 1 - distance(place, point) / 3), 0)
-    const score = tree.costs[node] - 0.25 * alignment + 1.5 * revisiting - (0.25 + 0.95 * view.dna.curiosity) * gain
+    const score = tree.costs[node] - 0.25 * alignment + 1.5 * revisiting - (0.25 + 0.95 * curiosity) * gain
     if (score < best) { best = score; chosen = node }
   }
   if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))

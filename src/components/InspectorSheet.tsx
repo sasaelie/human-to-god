@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
-import { MEDIUM_MEMORY_SECONDS, neuralMemoryCounts, SHORT_MEMORY_SECONDS } from '../engine/brain/neuralMemory'
+import { effectiveCuriosity } from '../engine/brain/cognition'
+import { memoryWindows, neuralMemoryCounts } from '../engine/brain/neuralMemory'
 import { gestureLabels } from '../engine/brain/materialLearning'
 import { implementNames, isImplementKind } from '../engine/implementUse'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
@@ -208,6 +209,8 @@ function KnowledgePanel({ human, at }: { human: Human; at: number }) {
       </section>}
       {human.illuminatedAtAge !== undefined && <section className="natural-details">
         <h3>Illumination</h3>
+        <p>Curiosité actuelle · <strong>{percent(effectiveCuriosity(human.dna, true))}</strong> (ADN · {percent(human.dna.curiosity)}).</p>
+        <p>Les nouvelles expériences pèsent davantage dans son apprentissage. Quand ses besoins sont couverts, cet humain peut essayer un geste inédit avec des matériaux à portée.</p>
         <p>Don reçu à {formatIndividualAge(human.illuminatedAtAge)}. Âge du corps · {formatIndividualAge(biologicalAge(human))}.</p>
         <p>{human.age < human.illuminatedAtAge + ILLUMINATION_YEARS
           ? `Son corps recommencera à vieillir à ${formatIndividualAge(human.illuminatedAtAge + ILLUMINATION_YEARS)}.`
@@ -314,17 +317,19 @@ function SensoryLessons({ human }: { human: Human }) {
 
 function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
+  const windows = memoryWindows(human.illuminatedAtAge !== undefined)
   const { short, medium, long } = neuralMemoryCounts(memory, at)
   const latest = short ? memory?.recent.at(-1) : medium ? memory?.retained.at(-1) : undefined
   const horizons = [
-    { name: 'Court terme', count: short, description: `Observations des ${SHORT_MEMORY_SECONDS} dernières secondes simulées.` },
-    { name: 'Moyen terme', count: medium, description: `Exemples retenus pendant au plus ${MEDIUM_MEMORY_SECONDS} secondes simulées.` },
+    { name: 'Court terme', count: short, description: `Observations conservées jusqu’à ${windows.short} secondes simulées.` },
+    { name: 'Moyen terme', count: medium, description: `Exemples retenus pendant au plus ${windows.medium} secondes simulées.` },
     { name: 'Long terme', count: long, description: 'Expériences ayant ajusté les connexions du réseau de neurones.' },
   ]
   return (
     <div className="obs-memory">
       <section>
         <h3>Mémoire des expériences</h3>
+        {human.illuminatedAtAge !== undefined && <p>Depuis l’Illumination, les nouveaux souvenirs durent jusqu’à deux fois plus longtemps. Les anciens gardent leur durée initiale.</p>}
         <dl className="obs-memory-horizons">
           {horizons.map(({ name, count, description }) => <div key={name}>
             <dt>{name}</dt><dd><strong className="obs-number">{count}</strong><span>{description}</span></dd>
@@ -513,6 +518,7 @@ function InspectorContent({
                 <TraitProfile dna={human.dna} />
                 <section className="natural-details"><h3>Capacités actuelles</h3>
                   <dl><div><dt>Âge biologique</dt><dd>{formatIndividualAge(biologicalAge(human))}</dd></div>
+                    <div><dt>Curiosité actuelle</dt><dd>{percent(effectiveCuriosity(human.dna, illuminated))}</dd></div>
                     <div><dt>Force effective</dt><dd>{decimal.format(effectiveStrength(human))}</dd></div></dl>
                 </section>
               </> :

@@ -1,3 +1,4 @@
+import { effectiveCuriosity } from './cognition'
 import type { AnimalSpecies, Human, Position, World } from '../../types/simulation'
 import type { PrintShape, TrailMark } from '../../types/sensoryMemory'
 import type { MaterialObject } from '../../types/materials'
@@ -241,13 +242,14 @@ export function sensoryOptions(view: AgentPerception, appetite: number, steer: S
   if (!senses) return options
   const mark = senses.print
   if (mark) {
+    const curiosity = effectiveCuriosity(view.dna, view.illuminated)
     const reliability = senses.trailValue ?? 0
     const direction = { x: Math.cos(mark.heading), y: Math.sin(mark.heading) }
     const step = steer(direction, 'followPrint')
     if (step.type === 'move' && step.direction.x * direction.x + step.direction.y * direction.y > 0.35) {
       options.push({ decision: { ...step, print: mark }, score: senses.persisting ? 0.69 :
-        Math.max(0, reliability) * (0.32 + appetite) + view.dna.curiosity * 0.13 * (1 - Math.abs(reliability)),
-        trialWeight: (0.14 + view.dna.curiosity) * (1 + Math.min(0, reliability)) })
+        Math.max(0, reliability) * (0.32 + appetite) + curiosity * 0.13 * (1 - Math.abs(reliability)),
+        trialWeight: (0.14 + curiosity) * (1 + Math.min(0, reliability)) })
     }
   }
   if (senses.air) options.push({ decision: steer(senses.air.direction, 'seekClearAir'),

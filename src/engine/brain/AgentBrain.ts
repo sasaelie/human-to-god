@@ -267,7 +267,7 @@ export type Experience = MealExperience | WornExperience | ThermalExperience | S
  */
 export interface AgentBrain {
   decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision
-  learn(previous: Readonly<Knowledge>, experience: Experience): Knowledge
+  learn(previous: Readonly<Knowledge>, experience: Experience, illuminated?: boolean): Knowledge
   /** Called for an observed consequence. Divine revelations and testimony do not call this hook. */
-  observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience): NeuralMemory
+  observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience, illuminated?: boolean): NeuralMemory
 }

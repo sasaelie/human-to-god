@@ -17,6 +17,8 @@ export interface NeuralContext {
 
 export interface NeuralEpisode {
   context: NeuralContext
+  /** Mark the experience when it is learnt. Earlier episodes keep their original lifetime. */
+  illuminated?: true
   /** Observed location of the interaction, absent from older memories. */
   position?: Position
   kind: NeuralKind

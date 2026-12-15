@@ -1,3 +1,4 @@
+import { effectiveCuriosity } from './cognition'
 import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity } from '../../types/materials'
 import type { Human, World } from '../../types/simulation'
 import type { AgentPerception } from './AgentBrain'
@@ -41,7 +42,8 @@ export function recordShelterGesture(world: World, human: Human, action: Materia
 export function assessShelterTrial(world: World, human: Human): void {
   const trial = human.shelterTrial
   if (!trial) return
-  if (world.elapsedSeconds - trial.joinedAt > 20 + 40 * human.dna.curiosity) {
+  const curiosity = effectiveCuriosity(human.dna, human.illuminatedAtAge !== undefined)
+  if (world.elapsedSeconds - trial.joinedAt > 20 + 40 * curiosity) {
     delete human.shelterTrial
     return
   }
@@ -69,7 +71,7 @@ export function assessShelterTrial(world: World, human: Human): void {
   const confidence = matched ? previous.confidence : 0
   const relief = matched ? previous.relief + (evidence - previous.relief) / (1 + 3 * confidence) : evidence
   human.shelterLesson = { materials: trial.materials, relief,
-    confidence: confidence + (1 - confidence) * (0.32 + 0.25 * human.dna.curiosity), at: world.elapsedSeconds }
+    confidence: confidence + (1 - confidence) * (0.32 + 0.25 * curiosity), at: world.elapsedSeconds }
   const precipitation = placed.weather === 'rain' ? 'la pluie' : 'la neige'
   logHuman(human, evidence >= perceptible
     ? `J’ai posé mon assemblage (${list.format(trial.materials.map(kind => materialNames[kind]))}). À cet endroit, ${precipitation} m’atteint moins.`
