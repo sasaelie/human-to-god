@@ -12,6 +12,7 @@ import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSin
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { NeuralContext } from '../../types/neural'
 import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, GuardInterception, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
+import { localPassages } from '../brain/routeLearning'
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
@@ -183,6 +184,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    passageCounts: localPassages(human),
     ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,

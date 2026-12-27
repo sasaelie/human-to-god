@@ -1,0 +1,69 @@
+import type { Human, Position } from '../../types/simulation'
+import type { AgentDecision, AgentPerception } from './AgentBrain'
+
+export const sectorSize = 4
+export const maxPassages = 32
+export const sector = (coordinate: number) => Math.floor(coordinate / sectorSize)
+export const bearing = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) * 4 / Math.PI) + 8) % 8
+
+/** The action is a survey, never a delivery, escape or trip to an identified resource. */
+export interface Passage extends Position {
+  direction: number
+  trials: number
+  at: number
+}
+
+/** Resolve the count after the engine has accepted an actual attempt. */
+export function recordPassage(human: Human, view: AgentPerception, decision: AgentDecision): void {
+  if (decision.type !== 'move' || decision.reason !== 'explore') return
+  const movement = human.lastAction
+  if (movement?.kind !== 'move' || movement.at !== view.time || movement.state === 'refused') return
+  const x = sector(view.x), y = sector(view.y)
+  const direction = bearing(movement.direction.x, movement.direction.y)
+  const memory = human.passages ??= []
+  const index = memory.findIndex(p => p.x === x && p.y === y && p.direction === direction)
+  const prior = index < 0 ? undefined : memory.splice(index, 1)[0]
+  memory.push({ x, y, direction, trials: Math.min(255, (prior?.trials ?? 0) + 1), at: view.time })
+  if (memory.length > maxPassages) memory.shift()
+}
+
+/** At most eight counters leave the individual. A brain cannot change the remembered route. */
+export function localPassages(human: Human): number[] | undefined {
+  if (!human.passages?.length) return
+  const x = sector(human.x), y = sector(human.y)
+  let counts: number[] | undefined
+  for (const p of human.passages) {
+    if (p.x !== x || p.y !== y) continue
+    counts ??= new Array<number>(8).fill(0)
+    counts[p.direction] = p.trials
+  }
+  return counts
+}
+
+/** MiniGrid's next-action 1/sqrt(N) reduces a single novelty credit. Recency and
+ * repetition overlap, so only the larger discount applies. No bodily reward. */
+export function surveyCost(view: AgentPerception, step: Position, recent: number, novelty: number): number {
+  const count = view.passageCounts?.[bearing(step.x - view.x, step.y - view.y)] ?? 0
+  const discount = count ? Math.min(1.5, novelty * (1 - 1 / Math.sqrt(1 + count))) : 0
+  return Math.max(recent, discount) - novelty
+}
+
+export function validPassages(data: unknown, width: number, height: number, now: number): boolean {
+  if (!Array.isArray(data) || data.length > maxPassages) return false
+  let at = -1
+  const keys = new Set<string>()
+  for (const value of data as unknown[]) {
+    if (!value || typeof value !== 'object') return false
+    const p = value as Partial<Passage>
+    if (p.x === undefined || !Number.isInteger(p.x) || p.x < 0 || p.x * sectorSize >= width ||
+        p.y === undefined || !Number.isInteger(p.y) || p.y < 0 || p.y * sectorSize >= height ||
+        p.direction === undefined || !Number.isInteger(p.direction) || p.direction < 0 || p.direction > 7 ||
+        p.trials === undefined || !Number.isInteger(p.trials) || p.trials < 1 || p.trials > 255 ||
+        p.at === undefined || !Number.isFinite(p.at) || p.at < 0 || p.at <= at || p.at > now) return false
+    const key = p.x + '/' + p.y + '/' + p.direction
+    if (keys.has(key)) return false
+    keys.add(key)
+    at = p.at
+  }
+  return true
+}

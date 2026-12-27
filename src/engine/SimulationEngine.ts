@@ -3,6 +3,7 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
 import { refreshHuts } from './illumination/huts'
@@ -77,6 +78,7 @@ function recordClimateChange(world: World, previousTime: number): void {
 
 export interface LearningOptions {
   trace?: boolean
+  curiosity?: boolean
 }
 
 export class SimulationEngine {
@@ -198,7 +200,8 @@ export class SimulationEngine {
         learnFromExposure(this.world, human, this.brain, context, emit)
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
-        const view = perceive(this.world, human, context, perceptionIndex, signs)
+        const observed = perceive(this.world, human, context, perceptionIndex, signs)
+        const view = this.learning.curiosity === false && observed.passageCounts ? { ...observed, passageCounts: undefined } : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })
         if (decision.type === 'rally') displayRequested = true
@@ -207,6 +210,7 @@ export class SimulationEngine {
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
+        if (this.learning.curiosity !== false) recordPassage(human, view, decision)
         if (this.learning.trace !== false) recordTrace(human, view, decision, explanation, intention)
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)

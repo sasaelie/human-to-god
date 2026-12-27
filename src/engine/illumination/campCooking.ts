@@ -156,6 +156,14 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
       survival?.decision.type === 'eatStored' || view.health < 40) return
   // An old ingredient errand can survive a reload. Abandon it when delay would worsen an urgent deprivation.
   if (survival?.urgent) return
+  // A change of viewing angle can make an ingredient appear and disappear on
+  // alternate steps. Don't reverse an ongoing, still viable provisioning trip.
+  const trip = view.illuminationMind?.survival, leg = view.lastAction
+  const destination = survival?.intent.destination
+  if (survival?.decision.type === 'move' && destination && !survival.intent.searching &&
+      trip?.need === survival.intent.need && trip.destination && !view.illuminationMind?.suspended &&
+      (destination.id ? destination.id === trip.destination.id : distance(trip.destination, destination) < 0.25) &&
+      leg?.kind === 'move' && leg.distance > 0 && leg.state !== 'blocked' && leg.state !== 'refused') return
   const supplies = seen.supplies
   const staged = (site: Site, kind: SupplyKind) => supplies.filter(s => !s.held && s.cell === site.cell && s.kind === kind).length
   const previous = view.illuminationMind?.camp

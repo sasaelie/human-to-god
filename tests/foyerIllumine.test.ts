@@ -2,7 +2,9 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { foodStage } from '../src/engine/cooking'
-import { placeHearthPiece } from '../src/engine/illumination/campCooking'
+import { perceive } from '../src/engine/systems/interactionSystem'
+import type { SurvivalChoice } from '../src/engine/illumination/survival'
+import { chooseCampCooking, placeHearthPiece } from '../src/engine/illumination/campCooking'
 import { createFounder } from '../src/engine/mapGenerator'
 import { depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -126,4 +128,22 @@ test('la mémoire d’une pierre hors de vue permet de la rapporter au foyer et 
   assert.ok(person.mealKnowledge?.cooked?.hungerRelief)
   const carriedBack = resumed.world.objects?.find(o => o.id === flint.id)?.location
   assert.ok(carriedBack?.kind === 'ground' && carriedBack.x < 10)
+})
+
+test('un ingrédient qui redevient visible ne détourne pas un trajet alimentaire encore réalisable', () => {
+  const world = clearing(), h = world.humans[0]
+  ingredients(world)
+  illuminate(world)
+  const destination = { x: 10.5, y: 4.5, id: 'resource-1' }
+  const trip: SurvivalChoice = {
+    intent: { need: 'food', since: 0, destination }, urgent: false, reason: 'Retour au buisson',
+    decision: { type: 'move', reason: 'recall', direction: { x: 1, y: 0 }, waypoint: destination },
+  }
+  const view = { ...perceive(world, h), illuminationMind: { survival: trip.intent } }
+  assert.ok(chooseCampCooking(view, trip))
+  const previous = { kind: 'move', state: 'walking', direction: { x: 1, y: 0 },
+    at: 0, distance: 1, position: { x: h.x, y: h.y } } as const
+  assert.equal(chooseCampCooking({ ...view, lastAction: previous }, trip), undefined)
+  assert.ok(chooseCampCooking({ ...view, lastAction: { ...previous, state: 'blocked' } }, trip))
+  assert.ok(chooseCampCooking({ ...view, lastAction: previous }, undefined))
 })
