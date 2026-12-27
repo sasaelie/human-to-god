@@ -1,5 +1,5 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { walkingDuration, type BodySignals } from '../brain/bodySignals'
+import { finishShortRest, walkingDuration, type BodySignals } from '../brain/bodySignals'
 import { availablePause, outlook } from '../brain/outlook'
 import { recallStrength } from '../brain/refugeMemory'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
@@ -60,7 +60,8 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
   }
   if (budget(0) < DECISION_SECONDS) return
   const recovering = here.relievesStrain && Math.abs(here.equilibrium ?? 100) + 1 < strain
-  const tired = view.energy < PHYSIOLOGY.fatigueThreshold || body.sleepPressure || view.isSleeping && view.energy < 65
+  const tired = view.energy < PHYSIOLOGY.fatigueThreshold || body.sleepPressure || view.isSleeping && view.energy < 65 ||
+    !survival?.urgent && finishShortRest(view, body)
   if (here.protected && here.relievesStrain && (recovering && strain >= 25 || tired)) {
     const sleep = tired || view.energy < 75
     return { sustained: true, decision: sleep ? { type: 'sleep' } : { type: 'idle', reason: 'thermalRelief' },

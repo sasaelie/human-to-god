@@ -370,7 +370,8 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (activity !== undefined && activity !== 'idle' && activity !== 'acting' && activity !== 'sleeping') return false
   return optional(person.moveDirection, direction => record(direction) && finite(direction.x) && finite(direction.y)) &&
     optional(person.nextDecisionAt, nonNegative) && optional(person.nextSocialAt, nonNegative) &&
-    optional(person.restStartEnergy, gauge) && optional(person.restingHealthGained, gauge) && optional(person.restKnowledge, knowledge)
+    optional(person.restStartEnergy, gauge) && optional(person.restStartHealth, gauge) &&
+    optional(person.restingHealthGained, gauge) && optional(person.restKnowledge, knowledge)
 }
 
 function animal(entry: Fields, inside: (point: Fields) => boolean, now: number): boolean {

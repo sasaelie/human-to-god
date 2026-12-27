@@ -328,13 +328,23 @@ function SleepPanel({ memory, at }: { memory?: SleepMemory; at: number }) {
   if (!memory) return <section>{title}
     <p>Après trois secondes de sommeil continu, cet humain peut revoir un souvenir personnel. Il peut en revoir jusqu’à trois par période de sommeil.</p>
   </section>
-  const { last, session } = memory
+  const { last, session, nap } = memory
   const since = (time: number) => coordinate.format(Math.max(0, at - time))
   const next = session && sleepThresholds[session.rounds]
   const close = last && decimal.format(last.before) === decimal.format(last.after)
   return (
     <section>
       {title}
+      {nap && <p className="obs-memory-example">
+        <strong>{nap.active ? 'Repos en cours' : 'Dernier repos'} · {coordinate.format(nap.until - nap.since)} s</strong>
+        Énergie +{coordinate.format(nap.gained)} · {coordinate.format(nap.longest)} s au maximum sans interruption.
+        {nap.interrupted === 'injury' ? ' Une perte de santé a interrompu le sommeil continu.' :
+          nap.interrupted === 'gap' ? ' Le suivi a été interrompu.' : null}
+        {nap.episodes + nap.routes + nap.projects > 0 ?
+          <> Révisions pendant ce repos · expériences {nap.episodes}, étapes {nap.routes}, projets {nap.projects}.</> :
+          nap.longest + 1e-8 < sleepThresholds[0] ? ' Il faut 3 s de suite pour tenter une révision.' :
+          ' Aucune expérience, route ou leçon de projet n’a été renforcée pendant ce repos.'}
+      </p>}
       {session && <p>Sommeil continu · {since(session.since)} s
         {next && <> · Prochaine occasion à {next} s</>}
       </p>}

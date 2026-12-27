@@ -32,6 +32,12 @@ export interface NeuralEpisode {
 
 export interface SleepMemory {
   session?: { since: number; checkedAt: number; health: number; rounds: number }
+  /** One nap, including physical recovery while uninterrupted learning is impossible. */
+  nap?: {
+    since: number; until: number; energyAtStart: number; gained: number; health: number
+    active: boolean; interrupted?: 'injury' | 'gap'
+    longest: number; episodes: number; routes: number; projects: number
+  }
   episodes: number
   routes: number
   lastRouteAt?: number

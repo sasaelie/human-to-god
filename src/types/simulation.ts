@@ -195,6 +195,7 @@ export interface Human extends Entity {
   mealKnowledge?: Partial<Record<'raw' | 'cooked', Knowledge>>
   restKnowledge?: Knowledge
   restStartEnergy?: number
+  restStartHealth?: number
   restingHealthGained?: number
   restStartContext?: NeuralContext
   /** The brain supplies the intent; physiology resolves effort, motion and sleep. */

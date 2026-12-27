@@ -214,6 +214,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
+    ...(human.activity === 'sleeping' && human.consolidation?.session &&
+      { uninterruptedSleep: Math.max(0, world.elapsedSeconds - human.consolidation.session.since) }),
     implement: senseImplements(human, materialOptions, surroundings),
     fibresHere: !!materials.fiber, barkHere: !!materials.branch,
     visibleHide: hide,
@@ -465,6 +467,7 @@ export function applyDecision(
     human.sensoryMemory.trial.finished = true
   }
   delete human.restStartEnergy
+  delete human.restStartHealth
   delete human.restingHealthGained
   delete human.restStartContext
   const context = brain.observeOutcome ? sensed ?? senseContext(world, human) : undefined
@@ -512,6 +515,7 @@ export function applyDecision(
   if (decision?.type === 'sleep') {
     human.activity = 'sleeping'
     human.restStartEnergy = human.energy
+    human.restStartHealth = human.health
     if (context) human.restStartContext = { ...context }
     if (!wasSleeping) {
       logHuman(human, (human.restKnowledge?.value ?? 0) > 0 ? 'S’endort pour reprendre des forces.' : 'S’endort.')
@@ -844,6 +848,7 @@ export function learnFromRest(world: World, human: Human, brain: AgentBrain, emi
   const deltaHealth = human.restingHealthGained ?? 0
   delete human.restingHealthGained
   delete human.restStartEnergy
+  delete human.restStartHealth
   delete human.restStartContext
   if (baseline === undefined || human.activity !== 'sleeping' || human.health <= 0 || !world.humans.includes(human)) return
   const deltaEnergy = human.energy - baseline

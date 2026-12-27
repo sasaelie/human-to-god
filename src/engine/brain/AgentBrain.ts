@@ -115,6 +115,7 @@ export interface AgentPerception extends Readonly<Position> {
   /** Detached local experience. Fright strength is already attenuated by elapsed time. */
   readonly apparitions?: Readonly<ApparitionMemory>
   readonly isSleeping?: boolean
+  readonly uninterruptedSleep?: number
   readonly heading?: Readonly<Position>
   readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
   readonly resourceSightings?: readonly Readonly<ResourceSighting>[]

@@ -340,7 +340,7 @@ export class SimulationEngine {
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds = endOfTick
       if (this.learning.consolidation !== false) for (const human of this.world.humans) {
-        if (human.activity === 'sleeping' || human.consolidation?.session) {
+        if (human.activity === 'sleeping' || human.consolidation?.session || human.consolidation?.nap?.active) {
           settleSleep(human, before, endOfTick, this.brain, this.learning.planning !== false)
         }
       }

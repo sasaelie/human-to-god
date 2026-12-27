@@ -1,5 +1,5 @@
 import type { AgentPerception } from './AgentBrain'
-import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from '../constants'
+import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, sleepThresholds } from '../constants'
 import { humanMetabolicRates, awakeEnergyRate } from '../humanMetabolism'
 import { criticalReserve, reducedEffort, sleepThreshold, thermalInjuryRate, vitalSigns, THERMAL_STRAIN_DAMAGE } from '../vitals'
 
@@ -80,8 +80,19 @@ export function needsProtection(view: AgentPerception): boolean {
  * still get a decision on every step, including while asleep. */
 export function restBeforeWork(view: AgentPerception, state: BodySignals): boolean {
   const recovering = view.isSleeping && view.energy < PHYSIOLOGY.fatigueThreshold
-  const pressure = state.exhausted || state.sleepPressure || recovering
+  const pressure = state.exhausted || state.sleepPressure || recovering || finishShortRest(view, state)
   return !!pressure && !needsProtection(view) && Math.min(state.foodTime, state.waterTime) > DECISION_SECONDS * 2
+}
+
+/** Once a useful nap has begun, allow the first uninterrupted interval to
+ * finish. No improvement is presumed during injury or an urgent shortage. */
+export function finishShortRest(view: AgentPerception, state: BodySignals): boolean {
+  const elapsed = view.uninterruptedSleep
+  if (!view.isSleeping || elapsed === undefined || elapsed <= 0 || elapsed >= sleepThresholds[0] - 1e-8 ||
+      needsProtection(view) || state.deprived || state.signs.energy >= 95) return false
+  const evidence = view.restKnowledge.value * view.restKnowledge.confidence
+  return (view.illuminated || evidence > 0) && Math.min(state.foodTime, state.waterTime) >
+    sleepThresholds[0] - elapsed + 2 * DECISION_SECONDS
 }
 
 /** When the weather is already injuring the body, do not budget a long sleep for

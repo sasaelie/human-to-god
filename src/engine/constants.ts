@@ -71,3 +71,6 @@ export const WILDLIFE = {
   huntSpeedWeight: 0.3,
   huntFood: 60,
 } as const
+
+/** Seconds of uninterrupted sleep before successive memory reviews. */
+export const sleepThresholds = [3, 7, 11] as const

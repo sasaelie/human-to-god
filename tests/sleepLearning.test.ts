@@ -196,3 +196,36 @@ test('quatre expériences avant de dormir donnent trois révisions distinctes, l
   assert.deepEqual(memory.retained.map(({ reviewedAt, ...facts }) => facts), original.retained)
   assert.ok(isNeuralMemory(memory, 34))
 })
+
+test('à durée égale, une grotte permet de consolider quand le vent ou le froid résiduel d’une cabane blessent', () => {
+  function winter(roof: 'hut' | 'cave' | 'wind') {
+    const { world, game, person } = afterMeal(true, 12)
+    world.animals = []
+    world.humans = [person]
+    const cx = Math.floor(person.x), cy = Math.floor(person.y)
+    world.tiles = world.tiles.map(() => ({ island: 'main', biome: 'grass', elevation: 0.4 }))
+    if (roof === 'cave') world.tiles[cy * world.width + cx].biome = 'rock'
+    if (roof === 'hut') world.huts = [{ x: cx + 0.5, y: cy + 0.5, id: 'hut-' + (cy * world.width + cx),
+      builderId: person.id, frameKg: 3.6, coverKg: 0.54, residents: [person.id] }]
+    world.weatherControl = 'wet'
+    Object.assign(person, { thermalLoad: -72, wetness: 100, hunger: 40 })
+    game.advance(12.05)
+    return person
+  }
+  const inWind = winter('wind'), inHut = winter('hut'), sheltered = winter('cave')
+  assert.ok(inHut.energy > inWind.energy && sheltered.energy > inHut.energy)
+  assert.ok(sheltered.health > inHut.health && inHut.health > inWind.health)
+  assert.equal(inHut.consolidation?.nap?.interrupted, 'injury')
+  assert.equal(inHut.consolidation?.nap?.episodes, 0)
+  const exposed = inWind.consolidation?.nap, rest = sheltered.consolidation?.nap
+  assert.ok(exposed && rest)
+  assert.equal(exposed.until - exposed.since, rest.until - rest.since)
+  assert.ok(exposed.gained > 0)
+  assert.equal(exposed.interrupted, 'injury')
+  assert.equal(exposed.episodes, 0)
+  assert.ok(rest.longest >= 3)
+  assert.ok(rest.episodes > 0)
+  assert.ok(sheltered.refuges?.some(place => place.restedAt !== undefined))
+  assert.ok(validSleepMemory(sheltered.consolidation, 12.05))
+  assert.ok(!validSleepMemory({ ...sheltered.consolidation, nap: { ...rest, until: 200 } }, 12.05))
+})

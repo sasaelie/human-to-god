@@ -180,9 +180,9 @@ export function recordProject(human: Human, view: AgentPerception, decision: Age
 
 /** Review one still-relevant result. A repeated nap cannot amplify the same event,
  * and a newer attempt supersedes an older observation of the same pursuit. */
-export function reviewProject(human: Human, since: number, now: number): void {
+export function reviewProject(human: Human, since: number, now: number): boolean {
   const memory = human.projectMemory
-  if (!memory) return
+  if (!memory) return false
   const seen = new Set<Pursuit>()
   for (let i = memory.episodes.length - 1; i >= 0; i--) {
     const entry = memory.episodes[i]
@@ -196,8 +196,9 @@ export function reviewProject(human: Human, since: number, now: number): void {
     lesson.value += 0.2 * (score - lesson.value)
     lesson.reviewed = true
     entry.reviewedAt = now
-    return
+    return true
   }
+  return false
 }
 
 /** Only detached summaries of the offered goals leave this person. */

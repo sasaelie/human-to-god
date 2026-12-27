@@ -46,6 +46,7 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
         human.activity = 'idle'
         delete human.restingHealthGained
         delete human.restStartEnergy
+        delete human.restStartHealth
         delete human.restStartContext
       }
       continue
