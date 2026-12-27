@@ -1,4 +1,16 @@
+import type { Human } from '../../types/simulation'
+import { SIGHTING_SECONDS } from './collectiveChoice'
+
 export const minimumDangerPressure = 0.06
+
+/** Losing a whole protection is felt even if the body is unhurt. Only the
+ * individual involved can be recognised, for the duration of a recent sighting. */
+export function impactRecency(human: Human, now: number, actorId?: string): number {
+  const impact = human.sensoryMemory?.impact
+  if (!impact || (actorId !== undefined && actorId !== impact.actorId)) return 0
+  const elapsed = now - impact.at
+  return elapsed < -1e-9 ? 0 : Math.max(0, 1 - Math.max(0, elapsed) / SIGHTING_SECONDS)
+}
 
 /** Negative experiences gain urgency with proximity, vulnerability and individual caution. */
 export function dangerPressure(evidence: number, caution: number, health: number, distance: number): number {

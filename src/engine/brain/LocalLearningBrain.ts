@@ -93,7 +93,7 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
     if (entity.kind !== 'predator' && entity.kind !== 'human') continue
     if (entity.directPathBlocked) continue
     const knowledge = view.knowledge[entity.kind]
-    assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
+    assess(entity, Math.max(entity.impact ?? 0, -knowledge.value * knowledge.confidence), entity.id, entity.distance)
   }
   // A directly perceived threat gives a more precise escape direction than a remembered place.
   if (!threat && considerRememberedSites) {
@@ -108,9 +108,10 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
 function chooseDefense(view: AgentPerception, random: () => number): AgentDecision | undefined {
   const tool = view.implement
   if (!tool || view.energy < 2) return
-  const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
+  const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.impact && candidate.inReach) ??
+    view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
   if (!threat) return
-  const danger = Math.max(0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
+  const danger = Math.max(threat.impact ?? 0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
   if (!danger) return
   const setbacks = view.retreat?.id === threat.id ? view.retreat.failures : 0
   if (!tool.heldId) {

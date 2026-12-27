@@ -22,6 +22,8 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly kin?: 'child' | 'parent' | 'sibling'
   readonly label?: string
   readonly motionHeading?: number
+  /** Recency of an impact that destroyed the observer's own protection. */
+  readonly impact?: number
   readonly rallyFor?: string
   readonly rallySupport?: { readonly leaderId: string; readonly predatorId: string }
   readonly sleeping?: boolean

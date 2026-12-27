@@ -299,8 +299,9 @@ export function resolveWildlifeContacts(world: World, dt: number, pending: reado
       // Strength can withstand a lunge. A landed bite always carries the same force.
       if (random() >= 1 - WILDLIFE.maxDodgeChance * effectiveStrength(target)) continue
       const equippedHide = target.hide
-      if (interceptBite(world, target, predator.species)) {
-        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
+      if (interceptBite(world, target, predator.species, at)) {
+        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true,
+          at, predatorPosition: source, victimPosition: spot }
         if (equippedHide && !target.hide) bite.hideIntercepted = true
         bites.push(bite)
         continue

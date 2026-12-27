@@ -1,6 +1,9 @@
 import { alternativeRetreat, recordRetreat } from '../src/engine/brain/retreat'
 import { WILDLIFE } from '../src/engine/constants'
 import { travelClock } from '../src/engine/bodyMotion'
+import { validSensoryMemory } from '../src/types/sensoryMemory'
+import { describeThought } from '../src/engine/brain/describeThought'
+import { readyToMeet } from '../src/engine/humanCourtship'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
@@ -89,6 +92,68 @@ test('une interception n’est pas une preuve de blessure pour les voisins', () 
   assert.equal(hits[0].damage, 0)
   assert.equal(witness.cooperation, undefined)
   assert.equal(witness.knowledge.predator.confidence, 0)
+})
+
+test('perdre sa protection signale un contact avec cet individu, sans inventer de blessure ni de savoir sur son espèce', () => {
+  for (const gear of ['barkGuard', 'hide'] as const) {
+    const world = clearing()
+    const person = resident(world, 'Ayo', 10)
+    if (gear === 'hide') person.hide = 'rabbit'
+    else person.barkGuard = true
+    const wolf = world.animals[0]
+    const other = { ...wolf, id: 'autre', x: 10.3, y: 9.1 }
+    assert.ok(readyToMeet(world, person))
+    person.nextDecisionAt = 0.9
+    const [hit] = bite(world)
+    assert.ok(hit.intercepted)
+    assert.equal(person[gear], undefined)
+    assert.equal(person.health, 100)
+    assert.equal(person.healthHistory, undefined)
+    assert.deepEqual(person.knowledge.predator, { value: 0, confidence: 0 })
+    assert.equal(person.cooperation?.sighting, undefined)
+    assert.equal(person.nextDecisionAt, 0)
+    world.animals.push(other)
+    const view = perceive(world, person)
+    const strength = view.nearby.find(v => v.id === wolf.id)?.impact
+    assert.ok(strength && strength > 0)
+    assert.equal(view.nearby.find(v => v.id === other.id)?.impact, undefined)
+    assert.equal(readyToMeet(world, person), false)
+    const move = local.decide(view, high)
+    assert.ok(move.type === 'move' && move.reason === 'avoid' && move.targetId === wolf.id && move.direction.x > 0)
+    assert.match(describeThought(view, move), /protection/)
+    world.animals = [other]
+    assert.equal(readyToMeet(world, person), true)
+    assert.ok(perceive(world, person).nearby.every(v => !v.impact))
+    world.animals = [wolf]
+    world.elapsedSeconds = 2
+    const replay = structuredClone(world)
+    const less = perceive(replay, replay.humans[0]).nearby.find(v => v.id === wolf.id)?.impact
+    assert.ok(less && less < strength)
+    world.elapsedSeconds = 10
+    assert.ok(readyToMeet(world, person))
+    assert.ok(perceive(world, person).nearby.every(v => !v.impact))
+  }
+})
+
+test('le souvenir du dernier choc reste borné, daté et propre à celui qui l’a subi', () => {
+  const world = clearing()
+  const person = resident(world, 'Ayo', 10)
+  const other = resident(world, 'Ima', 6)
+  person.barkGuard = true
+  person.hide = 'rabbit'
+  assert.ok(bite(world)[0].intercepted)
+  world.animals[0].id = 'autre'
+  const motion = world.animals[0].motion
+  assert.ok(motion)
+  motion.biteCooldown = 0
+  world.elapsedSeconds = 3
+  assert.ok(bite(world)[0].hideIntercepted)
+  assert.deepEqual(person.sensoryMemory?.impact, { actorId: 'autre', at: 3 })
+  assert.equal(other.sensoryMemory?.impact, undefined)
+  assert.ok(validSensoryMemory(person.sensoryMemory, 3, () => true))
+  for (const impact of [{ actorId: '', at: 3 }, { actorId: 'x', at: 3.1 }, { actorId: 'x', at: NaN }, true]) {
+    assert.ok(!validSensoryMemory({ impact }, 3, () => true))
+  }
 })
 
 test('une alerte choisie devient un lien de confiance après confirmation locale et oriente un repli vers son auteur', () => {

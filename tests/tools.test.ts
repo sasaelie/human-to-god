@@ -190,14 +190,17 @@ test('le brassard est une expérience distincte et protège contre une seule mor
   assert.deepEqual(updateWildlife(world, TICK_SECONDS, exploit), [])
   assert.equal(human.barkGuard, true, 'une attaque esquivée ne brise rien')
   const blocked = updateWildlife(world, WILDLIFE.biteCooldown, () => 0)
-  assert.deepEqual(blocked, [{ predatorId: 'loup', humanId: human.id, damage: 0, intercepted: true }])
+  const contact = { x: human.x, y: human.y }
+  const at = WILDLIFE.biteCooldown - TICK_SECONDS
+  assert.deepEqual(blocked, [{ predatorId: 'loup', humanId: human.id, damage: 0, intercepted: true, at,
+    predatorPosition: contact, victimPosition: contact }])
   learnFromBites(world, blocked, brain)
   assert.equal(human.health, 100)
   assert.equal(human.barkGuard, undefined)
   assert.ok((human.guardKnowledge?.confidence ?? 0) > technique.confidence)
   assert.ok((human.guardKnowledge?.value ?? 0) > 0, 'la première interception rend la protection utile')
   assert.deepEqual(human.knowledge.predator, { value: 0, confidence: 0 }, 'aucune blessure à attribuer au loup')
-  assert.ok(world.journal?.some(entry => entry.humanId === human.id && /brassard.*brisé/.test(entry.message)))
+  assert.ok(world.journal?.some(entry => entry.humanId === human.id && entry.at === at && /brassard.*brisé/.test(entry.message)))
   const bite = updateWildlife(world, WILDLIFE.biteCooldown, () => 0)
   learnFromBites(world, bite, brain)
   assert.equal(bite[0].damage, WILDLIFE.biteDamage)

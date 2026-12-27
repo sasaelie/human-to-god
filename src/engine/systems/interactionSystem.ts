@@ -1,5 +1,6 @@
 import { assessThermalPause, experienceRefuge, revisitRefuges } from './refugeObservation'
 import { assessRetreat } from '../brain/retreat'
+import { impactRecency } from '../brain/perceivedDanger'
 import { revisionRate } from '../brain/cognition'
 import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
 import { readLocationSightings } from '../brain/legacyLocationMemory'
@@ -103,6 +104,10 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   if (blocked) percept.directPathBlocked = true
   else if (contact) percept.contact = contact
   if ('species' in target) percept.species = target.species
+  if (human.sensoryMemory?.impact && target.kind === 'predator') {
+    const impact = impactRecency(human, world.elapsedSeconds, target.id)
+    if (impact) percept.impact = impact
+  }
   if (human.illuminatedAtAge !== undefined) {
     if (target.kind === 'human') {
       percept.label = target.name
@@ -826,8 +831,12 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     const context = brain.observeOutcome ? senseContext(world, human, temperature) : undefined
     if (bite.intercepted) {
       const field = bite.hideIntercepted ? 'hideKnowledge' : 'guardKnowledge'
+      const senses = human.sensoryMemory ??= {}
+      senses.impact = { actorId: wolf.id, at: bite.at ?? world.elapsedSeconds }
+      human.nextDecisionAt = 0
       const impact: GuardInterception = {
-        action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
+        action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1,
+        position: bite.victimPosition ?? { x: human.x, y: human.y },
         deltaHealth: 0, deltaHunger: 0,
       }
       human[field] = reinforced(world, human, brain, human[field] ?? unknownRest, impact, context)

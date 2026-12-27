@@ -1,5 +1,5 @@
 import type { Human, Position, World } from '../types/simulation'
-import { dangerPressure, minimumDangerPressure } from './brain/perceivedDanger'
+import { dangerPressure, impactRecency, minimumDangerPressure } from './brain/perceivedDanger'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
 import { frightLevel } from './apparitionExperience'
 import { canEnterCave, caveAt, hasRoomForNewborn, shelteredCave } from './caves'
@@ -83,12 +83,13 @@ function noticesDanger(world: World, human: Human, at: number): boolean {
   }
   const known = human.knowledge.predator
   const evidence = -known.value * known.confidence
-  if (evidence <= 0) return false
+  if (evidence <= 0 && !impactRecency(human, at)) return false
   return world.animals.some(animal => {
     if (animal.kind !== 'predator' || (animal.health ?? 100) <= 0 ||
         (human.illuminatedAtAge !== undefined && animal.species === 'fox')) return false
     const distance = Math.hypot(animal.x - human.x, animal.y - human.y)
-    return distance <= SIGHT_RADIUS && dangerPressure(evidence, human.dna.caution, human.health, distance) > minimumDangerPressure &&
+    const risk = Math.max(evidence, impactRecency(human, at, animal.id))
+    return distance <= SIGHT_RADIUS && dangerPressure(risk, human.dna.caution, human.health, distance) > minimumDangerPressure &&
       canSeeAcrossRelief(world, human, animal) && landPath(world, human, animal)
   })
 }

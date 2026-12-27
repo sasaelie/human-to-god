@@ -118,6 +118,7 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       if (decision.reason === 'avoid' && decision.escapeTrial === 'try') {
         return 'Je n’arrive pas à distancer cet animal. Je tente une autre direction.'
       }
+      if (decision.reason === 'avoid' && target?.impact) return 'Cet animal a brisé ma protection. Je prends mes distances.'
       if (decision.reason === 'avoid') return target ? `Je prends mes distances avec ${subjects[target.kind]}.`
         : 'Je m’éloigne de cet endroit qui m’inquiète.'
       if (!view.illuminated && decision.reason === 'approach' && (view.thirst ?? 0) >= 46 &&
