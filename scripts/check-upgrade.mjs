@@ -16,7 +16,7 @@ function build(directory) {
   return { generateWorld, SimulationEngine, WorldStorage, isValidWorld }
 }
 
-assert.ok(process.argv[2], 'Indiquer le répertoire src/ compilé de la version 0.21.0')
+assert.ok(process.argv[2], 'Indiquer le répertoire src/ compilé de la version 0.21.0 ou 0.22.0')
 const prior = build(process.argv[2])
 const next = build('node_modules/.cache/human-to-god-tests/src')
 
@@ -36,7 +36,10 @@ async function crossVersion(seed, illuminate) {
     assert.ok(original && next.isValidWorld(original.world))
     assert.deepEqual(original.world.humans, previous.world.humans)
     assert.deepEqual(original.clock, previous.clock)
-    assert.ok(original.world.humans.every(h => !h.planning && !h.consolidation && !h.decisionTrail))
+    assert.ok(original.world.humans.every(h => !h.projectMemory))
+    if (previous.world.humans.every(h => !h.decisionTrail)) {
+      assert.ok(original.world.humans.every(h => !h.planning && !h.consolidation && !h.decisionTrail))
+    }
     const live = new next.SimulationEngine(original.world, undefined, original.clock)
     live.advance(47.5)
     assert.ok(live.world.humans.some(h => h.decisionTrail?.length && h.planning?.rows.length))

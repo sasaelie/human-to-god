@@ -16,7 +16,16 @@ export type ProjectPair = readonly [ProjectOffer, ProjectOffer]
 type Evidence = 'seen' | 'remembered' | 'unknown'
 
 /** Only this anonymised question can leave the local comparison module for the worker. */
+export interface ProjectMemoryHint {
+  pursuit: Pursuit
+  attempts: number
+  value: number
+  last: 'progress' | 'setback' | 'interrupted' | 'completed' | 'unconfirmed'
+  reviewed: boolean
+}
+
 export interface ProjectQuestion {
+  memories?: readonly ProjectMemoryHint[]
   health: number
   hunger: number
   thirst: number

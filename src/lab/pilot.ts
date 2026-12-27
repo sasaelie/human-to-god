@@ -1,8 +1,7 @@
 import type { SimulationEngine } from '../engine/SimulationEngine'
-import type { MeasuredChoice } from '../engine/illumination/projectObservation'
-import type { Pursuit } from '../engine/illumination/mind'
+import type { ProjectCase, ProjectMemoryHint } from '../engine/illumination/projectObservation'
+import type { StrategyPort, StrategyResult } from '../engine/illumination/strategy'
 import type { LabError, Request, ResponseMessage } from './messages'
-import { consistent } from './choice'
 import { labCache } from './assets'
 
 export interface LabPort {
@@ -10,34 +9,44 @@ export interface LabPort {
   terminate(): void
 }
 export type OpenPort = (receive: (data: ResponseMessage) => void, failure: () => void) => LabPort
-type Result = { at: number; local: Pursuit; proposed?: Pursuit; feedback?: string }
+type Result = Omit<StrategyResult, 'status'> & {
+  status: StrategyResult['status'] | 'pending'
+  memories: readonly ProjectMemoryHint[]
+  feedback?: string
+}
 interface State {
   phase: 'idle' | 'loading' | 'ready' | 'thinking' | 'stopped' | 'clearing' | 'cleared' | 'failed'
+  mode: StrategyPort['mode']
+  speed: number
   owner?: string
   percent: number
   consistent: number
   unstable: number
+  applied: number
+  declined: number
   late: number
   error?: LabError
   latest?: Result
 }
-const idle: State = { phase: 'idle', percent: 0, consistent: 0, unstable: 0, late: 0 }
-const validVote = (x: unknown) => x === 0 || x === 1 || x === null
+function idle(speed: number): State {
+  return { phase: 'idle', speed, mode: 'observe', percent: 0, consistent: 0, unstable: 0, applied: 0, declined: 0, late: 0 }
+}
 
 /** Lifetime is one game session, independent of which inspector happens to be open. */
 export class SmolPilot {
-  private state = idle
+  private state: State
   private readonly subscribers = new Set<() => void>()
   private connection?: LabPort
   private unsubscribe?: () => void
   private generation = 0
   private serial = 0
-  private pending?: MeasuredChoice
-  private nextAt = 0
+  private answer?: Parameters<StrategyPort['request']>[1]
   private consecutiveLate = 0
   private timer?: ReturnType<typeof setTimeout>
 
-  constructor(private readonly game: SimulationEngine, private readonly open: OpenPort) {}
+  constructor(private readonly game: SimulationEngine, private readonly open: OpenPort) {
+    this.state = idle(game.speed)
+  }
 
   subscribe = (fn: () => void) => {
     this.subscribers.add(fn)
@@ -45,7 +54,7 @@ export class SmolPilot {
   }
   snapshot = () => this.state
   private update(patch: Partial<State>) {
-    this.state = { ...this.state, ...patch }
+    this.state = { ...this.state, ...patch, speed: this.game.speed }
     for (const fn of this.subscribers) fn()
   }
   private owner(id = this.state.owner) {
@@ -56,13 +65,12 @@ export class SmolPilot {
     this.timer = setTimeout(() => this.fail('timeout'), ms)
   }
 
-  start(id: string) {
+  start(id: string, mode: StrategyPort['mode'] = 'observe') {
     if (!this.owner(id) || this.state.phase === 'clearing' || this.connection) return
     const generation = ++this.generation
-    this.nextAt = 0
     this.consecutiveLate = 0
-    this.state = idle
-    this.update({ phase: 'loading', owner: id })
+    this.state = idle(this.game.speed)
+    this.update({ phase: 'loading', owner: id, mode })
     try {
       this.connection = this.open(
         data => { if (this.generation === generation) this.receive(data) },
@@ -72,22 +80,32 @@ export class SmolPilot {
     } catch { this.fail('unavailable') }
   }
 
-  private accepts(row: MeasuredChoice) {
-    const person = this.owner()
-    return person && row.id === person.id && this.game.world.elapsedSeconds - row.at <= 6 &&
-      person.illuminationMind?.occupation?.focus === row.selected && !person.illuminationMind.suspended &&
-      person.health >= 40 && person.hunger < 90 && (person.thirst ?? 0) < 90
+  private ask = (row: ProjectCase, answer: Parameters<StrategyPort['request']>[1]): boolean => {
+    if (!this.connection || this.state.phase !== 'ready' || this.answer ||
+        this.game.speed > 1 || row.id !== this.state.owner || !this.owner()) return false
+    this.answer = answer
+    this.update({ phase: 'thinking', latest: { at: row.at, local: row.selected,
+      memories: row.question.memories ?? [], status: 'pending' } })
+    this.timeout(45_000)
+    try { this.connection.send({ type: 'evaluate', serial: ++this.serial, question: row.question }) }
+    catch { this.fail('runtime'); return false }
+    return true
   }
 
-  private compare = (row: MeasuredChoice) => {
-    if (!this.connection || this.state.phase !== 'ready' || this.pending || this.game.speed !== 1 ||
-        row.at < this.nextAt || !this.accepts(row)) return
-    this.pending = row
-    this.nextAt = row.at + 12
-    this.update({ phase: 'thinking' })
-    this.timeout(45_000)
-    try { this.connection.send({ type: 'compare', serial: ++this.serial, question: row.question }) }
-    catch { this.fail('runtime') }
+  private resolve = (result: StrategyResult) => {
+    const { latest, consistent, unstable, declined, applied, late } = this.state
+    if (!this.connection || !latest || latest.at !== result.at || latest.status !== 'pending') return
+    const status = result.status
+    this.update({
+      latest: { ...latest, ...result },
+      applied: applied + Number(status === 'applied'),
+      consistent: consistent + Number(status === 'observed'),
+      declined: declined + Number(status === 'declined' || status === 'abstain'),
+      unstable: unstable + Number(status === 'abstain' || status === 'declined'),
+      late: late + Number(status === 'expired'),
+    })
+    this.consecutiveLate = status === 'expired' ? this.consecutiveLate + 1 : 0
+    if (this.consecutiveLate >= 3) this.fail('timeout')
   }
 
   private receive(data: ResponseMessage) {
@@ -99,40 +117,41 @@ export class SmolPilot {
         this.update({ percent: data.percent })
       } else if (data.type === 'ready') {
         clearTimeout(this.timer)
-        this.unsubscribe = this.game.observeProjects(this.state.owner!, this.compare)
+        try {
+          this.unsubscribe = this.game.connectStrategy(this.state.owner!, {
+            mode: this.state.mode, request: this.ask, resolve: this.resolve,
+          })
+        } catch { this.fail('unavailable'); return }
         this.update({ phase: 'ready', percent: 100 })
+        if (this.game.speed === 0) this.game.prepareStrategy()
       }
       return
     }
-    const row = this.pending
-    if (!row || data.type !== 'votes' || this.state.phase !== 'thinking' || data.serial !== this.serial) return
+    const answer = this.answer
+    if (!answer || data.type !== 'scores' || this.state.phase !== 'thinking' || data.serial !== this.serial) return
     clearTimeout(this.timer)
-    this.pending = undefined
-    if (!this.accepts(row) || this.game.speed > 1) {
-      this.update({ phase: 'ready', late: this.state.late + 1 })
-      if (++this.consecutiveLate >= 3) this.fail('timeout')
-      return
-    }
-    this.consecutiveLate = 0
-    const slot = validVote(data.first) && validVote(data.reverse) ? consistent(data.first, data.reverse) : null
-    const latest = { at: row.at, local: row.selected, feedback: row.feedback,
-      proposed: slot === null ? undefined : row.question.options[slot].pursuit }
-    this.update({ phase: 'ready', latest, consistent: this.state.consistent + Number(slot !== null),
-      unstable: this.state.unstable + Number(slot === null) })
+    this.answer = undefined
+    this.update({ phase: 'ready' })
+    // An invalidated request is ignored by its ticket, even if a new question is already eligible.
+    const proposed = answer(data.scores)
+    const latest = this.snapshot().latest
+    if (proposed && latest?.status === 'pending') this.update({ latest: { ...latest, proposed } })
   }
 
   checkOwner() {
     if (this.connection && !this.owner()) this.stop()
+    else if (this.state.speed !== this.game.speed) this.update({})
   }
 
   private disconnect() {
     ++this.generation
     clearTimeout(this.timer)
-    this.pending = undefined
+    this.answer = undefined
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.connection?.terminate()
     this.connection = undefined
+    if (this.state.latest?.status === 'pending') this.state = { ...this.state, latest: undefined }
   }
 
   stop = () => {
@@ -147,7 +166,7 @@ export class SmolPilot {
 
   async clear(storage: Pick<CacheStorage, 'delete'> | undefined) {
     this.disconnect()
-    this.state = idle
+    this.state = idle(this.game.speed)
     this.update({ phase: 'clearing' })
     const generation = this.generation
     try {

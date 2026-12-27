@@ -43,6 +43,11 @@ const initial: SaveState = {
   confirmRestore: false,
 }
 
+export function consciousnessPreview() {
+  const params = new URLSearchParams(window.location.search)
+  return params.get('conscience') === '1' && worldOptions().seed !== undefined
+}
+
 function worldOptions() {
   const query = new URLSearchParams(window.location.search)
   const raw = query.get('seed')
@@ -92,8 +97,9 @@ export function useWorldSession() {
   useEffect(() => {
     const { seed, layout } = worldOptions()
     // A reproducible map link has its own slot and cannot replace the player's main game.
-    const slot =
-      seed !== undefined || layout ? `human-to-god-${seed ?? 'random'}-${layout ?? 'auto'}` : undefined
+    const preview = consciousnessPreview()
+    const slot = seed !== undefined || layout
+      ? `human-to-god-${seed ?? 'random'}-${layout ?? 'auto'}${preview ? '-conscience' : ''}` : undefined
     const storage = new WorldStorage(slot)
     let current = initial
     let disposed = false
@@ -128,9 +134,11 @@ export function useWorldSession() {
     function newEngine() {
       const orientation =
         layout ?? (window.matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape')
-      return new SimulationEngine(
+      const engine = new SimulationEngine(
         generateWorld(seed ?? Math.floor(Math.random() * 1000000), orientation),
       )
+      if (preview) engine.setSpeed(0)
+      return engine
     }
 
     function session(engine: SimulationEngine, restored: boolean, through: number,

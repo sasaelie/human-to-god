@@ -1,5 +1,5 @@
 import type { SmolPilot } from '../lab/pilot'
-import { SmolPanel } from '../lab/SmolPanel'
+import { ConsciousnessPanel } from '../lab/SmolPanel'
 import { projectLabel } from '../lab/choice'
 import { humanSex } from '../engine/humanSex'
 import { frightLevel } from '../engine/apparitionExperience'
@@ -91,12 +91,13 @@ const memoryTopics = {
 
 interface DialogProps {
   variant: 'inspector' | 'stats' | 'island-journal' | 'weather'
+  profile?: 'human' | 'illuminated'
   titleId: string
   onClose(): void
   children: ReactNode
 }
 
-export function ObservationDialog({ variant, titleId, onClose, children }: DialogProps) {
+export function ObservationDialog({ variant, profile, titleId, onClose, children }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -117,6 +118,7 @@ export function ObservationDialog({ variant, titleId, onClose, children }: Dialo
   return (
     <dialog
       ref={dialogRef}
+      data-profile={profile}
       className={`obs-dialog obs-${variant}`}
       aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); onClose() }}
@@ -349,7 +351,7 @@ function SleepPanel({ memory, at }: { memory?: SleepMemory; at: number }) {
   )
 }
 
-function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number; contacts: Record<string, string>; pilot?: SmolPilot }) {
+function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
   const windows = memoryWindows(human.illuminatedAtAge !== undefined)
   const { short, medium, long } = neuralMemoryCounts(memory, at)
@@ -361,7 +363,6 @@ function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number;
   ]
   return (
     <div className="obs-memory">
-      {pilot && human.illuminatedAtAge !== undefined && <SmolPanel pilot={pilot} id={human.id} />}
       <section>
         <h3>Mémoire des expériences</h3>
         {human.illuminatedAtAge !== undefined && <p>Depuis l’Illumination, les nouveaux souvenirs durent jusqu’à deux fois plus longtemps. Les anciens gardent leur durée initiale.</p>}
@@ -479,8 +480,9 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
   </section>
 }
 
-const tabs = ['Savoirs', 'Climat', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
-type InspectorTab = (typeof tabs)[number]
+const ordinaryTabs = ['Savoirs', 'Climat', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
+const illuminatedTabs = ['Conscience', ...ordinaryTabs] as const
+type InspectorTab = (typeof illuminatedTabs)[number]
 
 export interface HumanInspection {
   human: Human
@@ -499,6 +501,7 @@ export interface HumanInspection {
 
 interface InspectorProps extends HumanInspection {
   pilot?: SmolPilot
+  onPlay?(): void
   onInspectObject(id: string): void
   onSpeak: Speak
   onInspect(id: string): void
@@ -507,13 +510,29 @@ interface InspectorProps extends HumanInspection {
 }
 
 function InspectorContent({
-  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak, pilot,
+  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak, pilot, onPlay,
   canopyCover, objectCover, nearbyClimate, at, calendar, family, onInspect, onClose, onIlluminate,
 }: InspectorProps) {
   const id = useId()
-  const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
-  const [notice, setNotice] = useState('')
   const illuminated = human.illuminatedAtAge !== undefined
+  const tabs: readonly InspectorTab[] = illuminated ? illuminatedTabs : ordinaryTabs
+  const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? tabs[0])
+  const [notice, setNotice] = useState('')
+  const tabList = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = tabList.current
+    const current = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+    if (!list || !current) return
+    const revealTab = () => {
+      const { left, right } = current.getBoundingClientRect()
+      const bounds = list.getBoundingClientRect()
+      if (left < bounds.left) list.scrollLeft += left - bounds.left
+      else if (right > bounds.right) list.scrollLeft += right - bounds.right
+    }
+    revealTab()
+    window.addEventListener('resize', revealTab)
+    return () => window.removeEventListener('resize', revealTab)
+  }, [activeTab, illuminated])
   const strain = Math.round(human.thermalLoad ?? 0)
   const sensation = strain < 0 ? 'Froid ressenti' : strain > 0 ? 'Chaleur ressentie' : 'Confort thermique'
   const firstGeneration = human.generation === 1 && human.parentIds === null
@@ -536,14 +555,13 @@ function InspectorContent({
   }
 
   return (
-    <ObservationDialog variant="inspector" titleId={`${id}-title`} onClose={onClose}>
+    <ObservationDialog variant="inspector" profile={illuminated ? 'illuminated' : 'human'} titleId={`${id}-title`} onClose={onClose}>
       <header className="obs-head">
-        <span className="obs-seal"><Fingerprint aria-hidden="true" /></span>
-        <div className="obs-head-copy"><p className="obs-eyebrow">Fiche individuelle</p>
+        <span className="obs-seal">{illuminated ? <Sparkles aria-hidden /> : <Fingerprint aria-hidden />}</span>
+        <div className="obs-head-copy"><p className="obs-eyebrow">{illuminated ? 'Illumination reçue' : 'Fiche individuelle'}</p>
           <h2 id={`${id}-title`}>{human.name}</h2>
           <p className="obs-subtitle">{formatIndividualAge(human.age)} <span>·</span> Génération {human.generation}
             {/^human-\d+$/.test(human.id) && <> <span>·</span> n°{human.id.slice(6)}</>}
-            {illuminated && <> <span>·</span> Illumination reçue</>}
             {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
           </p>
         </div>
@@ -554,7 +572,7 @@ function InspectorContent({
         <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
         <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
       </dl>
-      <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
+      <div ref={tabList} className="obs-tabs" role="tablist" aria-label="Informations individuelles">
         {tabs.map((tab, index) => (
           <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
             aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
@@ -565,7 +583,8 @@ function InspectorContent({
         <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
           className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
           {tab === activeTab && (
-            tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
+            tab === 'Conscience' ? <ConsciousnessPanel human={human} at={at} pilot={pilot} onPlay={onPlay} /> :
+              tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
               tab === 'Climat' ? <ThermalConditions human={human} nearbyClimate={nearbyClimate} canopyCover={canopyCover} objectCover={objectCover} /> :
               tab === 'Objets' ? <HumanObjects human={human} objects={carried} predictions={predictions} onOpen={onInspectObject} onJournal={showJournal} /> :
               tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> :
@@ -600,7 +619,7 @@ function InspectorContent({
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
-              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} pilot={pilot} /> : <>
+              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <>
                 <DecisionHistory decisions={human.illuminationMind?.history} title="Décisions successives de l’Illuminé" />
                 {human.illuminationMind?.history?.length ? <h3>Événements récents</h3> : null}
                 <Journal logs={human.logs} />
@@ -608,13 +627,13 @@ function InspectorContent({
           )}
         </section>
       ))}
-      <footer className="obs-actions">
+      {!illuminated && <footer className="obs-actions">
         <span className="obs-notice" role="status">{notice}</span>
-        <button type="button" className="obs-primary" disabled={illuminated}
+        <button type="button" className="obs-primary"
           onClick={() => setNotice(onIlluminate().message)}>
-          <Sparkles aria-hidden="true" size={16} />{illuminated ? 'Illumination reçue' : 'Illumination'}
+          <Sparkles aria-hidden="true" size={16} />Illumination
         </button>
-      </footer>
+      </footer>}
     </ObservationDialog>
   )
 }

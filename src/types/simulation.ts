@@ -155,6 +155,7 @@ export interface Human extends Entity {
   thought?: { at: number; text: string }
   lastAction?: ActionOutcome
   planning?: import('../engine/brain/dynaPlanning').PlanningMemory
+  projectMemory?: import('../engine/brain/projectMemory').ProjectMemory
   passages?: import('../engine/brain/routeLearning').Passage[]
   decisionTrail?: import('../engine/brain/decisionTrace').DecisionTrace[]
   exploration?: import('../engine/ordinaryExploration').OrdinaryExploration

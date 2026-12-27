@@ -4,7 +4,7 @@ import { DECISION_SECONDS, PHYSIOLOGY } from '../constants'
 import { CALL_RANGE } from '../brain/collectiveChoice'
 import { describeThought } from '../brain/describeThought'
 import { chooseProtection } from './protection'
-import { chooseEndeavour } from './endeavours'
+import { chooseEndeavour, offer } from './endeavours'
 import { chooseCampCooking } from './campCooking'
 import { chooseCanoe } from './canoes'
 import { choosePredatorHunt } from './implements'
@@ -61,7 +61,8 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
     }
     return select(protection.decision, { interrupted: true, thought: protection.reason })
   }
-  const project = chooseEndeavour(view)
+  let other: ReturnType<typeof chooseEndeavour>
+  const project = chooseEndeavour(view, view.strategy ? candidate => { other = candidate } : undefined)
   const survival = chooseSurvival(view, view.illuminationMind?.survival, project?.excursionSeconds)
   const load = view.thermalLoad ?? 0
   const strain = Math.abs(load)
@@ -139,5 +140,29 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   if ((view.energy < 25 || (view.isSleeping && view.energy < 55)) && Math.abs(view.thermalLoad ?? 0) < 45 && !view.onBurningGround) {
     return select({ type: 'sleep' }, { thought: 'Je peux me reposer ici pour reprendre des forces avant de repartir.' })
   }
+  if (project && other && view.strategy && !threats.length && !delivering(project.decision) &&
+      !delivering(other.decision) && !(view.carrying && view.illuminationMind?.hutTrip)) {
+    // At this point all immediate needs and the local project's survival budget have passed.
+    // The other candidate may involve a longer trip. Re-assess its own budget as well.
+    const extraTravel = (other.excursionSeconds ?? 0) > (project.excursionSeconds ?? 0)
+    if (!extraTravel || !chooseSurvival(view, view.illuminationMind?.survival, other.excursionSeconds)) {
+      const pair = [offer(project), offer(other)] as const
+      const request = view.strategy.preference
+      project.opportunities = pair
+      if (request && pair.some(item => item.pursuit === request.goal) &&
+          pair.some(item => item.pursuit === request.alternative)) {
+        const preferOther = request.goal === other.pursuit
+        const work = preferOther ? other : project
+        return select(work.decision, { ...work, opportunities: pair,
+          comparison: preferOther ? [pair[1], pair[0]] : pair,
+          strategic: { local: project.pursuit, requestedAt: request.requestedAt } })
+      }
+    }
+  }
   if (project) return select(project.decision, project)
+}
+
+function delivering(decision: AgentDecision): boolean {
+  return decision.type === 'move' && !!decision.delivery || decision.type === 'buildHut' ||
+    decision.type === 'canoe' && decision.verb === 'supply' || decision.type === 'setHearthPiece'
 }

@@ -3,6 +3,7 @@ import type { SleepMemory } from '../../types/neural'
 import type { AgentBrain } from './AgentBrain'
 import { logHuman } from '../islandJournal'
 import { rehearse } from './dynaPlanning'
+import { reviewProject } from './projectMemory'
 import { cloneNeuralMemory, eligibleEpisode, isNeuralKind, longTermEstimate, validWeightsOf } from './neuralMemory'
 
 export const sleepThresholds = [3, 7, 11] as const
@@ -42,6 +43,7 @@ export function settleSleep(person: Human, from: number, now: number, brain: Age
   current.checkedAt = now
   if (current.rounds >= sleepThresholds.length || now - current.since + 1e-8 < sleepThresholds[current.rounds]) return
   current.rounds++
+  if (current.rounds === 1) reviewProject(person, current.since, now)
   const updated = review(person, state, current.since, now, brain)
   const model = plan ? person.planning : undefined
   const last = model?.rows.at(-1)

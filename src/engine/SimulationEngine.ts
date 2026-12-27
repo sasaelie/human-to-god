@@ -3,6 +3,8 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { ProjectControl, type StrategyPort } from './illumination/strategy'
+import { settleProject, recordProject, projectHints } from './brain/projectMemory'
 import { settleSleep } from './brain/sleepLearning'
 import { deliveryEstimates, finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
@@ -92,6 +94,34 @@ export class SimulationEngine {
   private lastRunningSpeed: RunningSpeed = 1
   private readonly random: SeededRandom
 
+  private control?: ProjectControl
+
+  /** Only the actively connected pilot can request a strategic choice, never a saved game. */
+  connectStrategy(id: string, port: StrategyPort): () => void {
+    if (this.control || !this.world.humans.some(p => p.id === id && p.illuminatedAtAge !== undefined && p.health > 0)) {
+      throw new Error('Cet humain ne peut pas être piloté.')
+    }
+    const session = this.control = new ProjectControl(id, port)
+    return () => {
+      session.stop()
+      if (this.control === session) delete this.control
+    }
+  }
+
+  /** A player may install the model while paused. Prepare one question from the
+   * current perception only. No ticks, random draws, plans or actions are committed. */
+  prepareStrategy(): void {
+    const control = this.control
+    if (!control || this.speed !== 0) return
+    const person = this.world.humans.find(p => p.id === control.id && p.illuminatedAtAge !== undefined && p.health > 0)
+    if (!person) return
+    const view = { ...perceive(this.world, person), compareProjects: true as const, strategy: {} }
+    const brain = new NeuralLearningBrain()
+    let plan: Intention | undefined
+    const decision = brain.decide(view, new SeededRandom(this.random.state).next, value => { plan = value })
+    control.offer(person, view, decision, plan)
+  }
+
   private observer?: { id: string; pending?: ProjectCase; receive: (result: MeasuredChoice) => void }
 
   /** A single observer, bound to this run. No answer is ever requested from it. */
@@ -158,6 +188,7 @@ export class SimulationEngine {
 
   setSpeed(speed: SimulationSpeed): void {
     this.multiplier = speed
+    if (speed > 1) this.control?.invalidate()
     if (speed !== 0) this.lastRunningSpeed = speed
   }
 
@@ -224,11 +255,15 @@ export class SimulationEngine {
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const observed = perceive(this.world, human, context, perceptionIndex, signs)
+        if (human.projectMemory) settleProject(human, observed.time, observed)
+        const control = this.control?.id === human.id && this.speed === 1 && observed.illuminated ? this.control : undefined
         const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
         const deliveries = this.learning.planning === false ? undefined : deliveryEstimates(human, observed, this.world.width)
-        const compare = observed.illuminated && (this.learning.trace !== false || observer !== undefined)
+        const compare = observed.illuminated
         const view = compare || estimates || deliveries || (this.learning.curiosity === false && observed.passageCounts)
-          ? { ...observed, ...(compare && { compareProjects: true as const }), routeEstimates: estimates, deliveryEstimates: deliveries,
+          ? { ...observed, ...(compare && { compareProjects: true as const }),
+              ...(control && { strategy: { preference: control.preference(observed) } }),
+              routeEstimates: estimates, deliveryEstimates: deliveries,
               passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
           : observed
         let intention: Intention | undefined
@@ -246,6 +281,12 @@ export class SimulationEngine {
         if (this.learning.planning !== false) recordJourney(human, view, decision, this.world.width)
         if (this.learning.curiosity !== false) recordPassage(human, view, decision)
         if (this.learning.trace !== false) recordTrace(human, view, decision, explanation, intention)
+        if (observer?.pending) {
+          const lessons = projectHints(human, observer.pending.question.options)
+          if (lessons.length) observer.pending.question.memories = lessons.map(item => ({ ...item }))
+        }
+        control?.offer(human, view, decision, intention)
+        if (view.illuminated) recordProject(human, view, decision, intention)
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)
         recordLocationSightings(human, view, workedPiece(this.world, human, view))

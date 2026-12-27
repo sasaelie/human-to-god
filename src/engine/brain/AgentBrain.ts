@@ -62,7 +62,9 @@ export interface AgentPerception extends Readonly<Position> {
   readonly carrying?: boolean
   readonly routeEstimates?: readonly number[]
   readonly deliveryEstimates?: readonly DeliveryEstimate[]
-  /** Retain two actual offers for this person's decision trail or a read-only experiment. */
+  /** A tentative goal, never a command. Recompute the available actions on this turn. */
+  readonly strategy?: { readonly preference?: import('../illumination/strategy').ProjectPreference }
+  /** Retain the actual alternative at a change of occupation. */
   readonly compareProjects?: true
   readonly passageCounts?: readonly number[]
   readonly exploration?: import('../ordinaryExploration').OrdinaryExploration

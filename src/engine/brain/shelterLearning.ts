@@ -129,6 +129,10 @@ export function shelterChoice(view: AgentPerception): { action: MaterialAction; 
   const memory = view.shelter, options = view.materialOptions
   if (!memory || !options?.length) return
   const { materials, held, pickups } = memory
+  // Compare protection, not raw surface. The cover here already includes any roof on the ground.
+  // An empirical lesson measures additional relief, whereas revelation predicts total roof cover.
+  const gain = memory.expectedRelief - (view.neuralContext?.canopyCover ?? 0)
+  if (memory.source === 'revelation' && gain < perceptible) return
   const assembled = held.find(item => missingKinds(materials, item.kinds)?.length === 0)
   let action: MaterialOpportunity | undefined
   if (assembled) {
@@ -142,7 +146,8 @@ export function shelterChoice(view: AgentPerception): { action: MaterialAction; 
         matching.some(item => item.id === option.targetId) && matching.some(item => item.id === option.otherId))
     } else {
       action = options.find(option => (option.gesture === 'take' || option.gesture === 'detach') &&
-        pickups.some(piece => piece.id === option.targetId && missingKinds(missing, piece.kinds) !== undefined))
+        pickups.some(piece => piece.id === option.targetId && missingKinds(missing, piece.kinds) !== undefined &&
+          (piece.kinds.length < materials.length || gain >= perceptible)))
     }
   }
   if (!action) return

@@ -67,6 +67,17 @@ function justRefused(view: AgentPerception, decision: AgentDecision): boolean {
     outcome.action === decision.type && outcome.targetId === workTargetId(decision)
 }
 
+/** Picking up a piece for one worksite must not silently give it to another.
+ * Keep the commitment only across consecutive, successful gestures of that project. */
+function carryingFor(view: AgentPerception, goal: 'hut' | 'canoe'): boolean {
+  const prior = view.illuminationMind?.occupation, action = view.lastAction
+  if (!view.carrying || prior?.focus !== goal || !action || prior.attempted[goal] !== action.at ||
+      view.time - action.at > DECISION_SECONDS + 1e-8 || view.illuminationMind?.suspended) return false
+  if (action.kind === 'move') return action.state !== 'blocked' && action.state !== 'refused' && action.distance > 0
+  return action.kind === 'manipulate' && action.effect?.success === true &&
+    (action.action.gesture === 'take' || action.action.gesture === 'detach')
+}
+
 function surveying(pursuit: Pursuit): boolean {
   return pursuit === 'exploration' || pursuit === 'survey'
 }
@@ -82,7 +93,7 @@ function continuesSurvey(view: AgentPerception, work: Work): boolean {
   return direction.x * recent.direction.x + direction.y * recent.direction.y > 0.5
 }
 
-function offer(work: Work): ProjectOffer {
+export function offer(work: Work): ProjectOffer {
   return { pursuit: work.pursuit, action: work.decision.type, seconds: work.excursionSeconds,
     riskSeconds: work.riskSeconds, novelty: work.novelty }
 }
@@ -109,7 +120,7 @@ function score(view: AgentPerception, work: Work): number {
 }
 
 /** Voluntary projects compete after local safety and before the survival forecast in deliberate. */
-export function chooseEndeavour(view: AgentPerception): Work | undefined {
+export function chooseEndeavour(view: AgentPerception, alternative?: (candidate: Work) => void): Work | undefined {
   if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70 || view.isSleeping) return
   const search = continueStoneSearch(view)
   if (search && !justRefused(view, search.decision)) return search
@@ -134,9 +145,12 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
   const plannedHut = chooseHut(view)
   const hut = plannedHut && !justRefused(view, plannedHut.decision) ? plannedHut : undefined
   // Once carrying a suitable piece, finish its delivery even if another opportunity turns up.
-  if (hut?.delivering && hut.hutTrip && view.illuminationMind?.hutTrip) return { ...hut, pursuit: 'hut' }
+  if (hut?.delivering && carryingFor(view, 'hut')) return { ...hut, pursuit: 'hut' }
   const plannedBoat = chooseCanoe(view)
   const boat = plannedBoat && !justRefused(view, plannedBoat.decision) ? plannedBoat : undefined
+  if (boat && carryingFor(view, 'canoe') && (boat.decision.type === 'move' && boat.decision.delivery?.project === 'canoe' ||
+      boat.decision.type === 'canoe' && boat.decision.verb === 'supply')) return { ...boat, pursuit: 'canoe' }
+  if (hut?.delivering && hut.hutTrip && view.illuminationMind?.hutTrip) return { ...hut, pursuit: 'hut' }
   // Keep the only suitable stone for a recognised timber shortage instead of shaping a different tool with it.
   if (!hut?.preparingCutter && !boat?.preparingCutter) {
     const workshop = chooseCraft(view)
@@ -173,9 +187,11 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
       other = candidate
     }
   }
-  if (best && other && best.pursuit !== other.pursuit &&
-      (view.illuminationMind?.occupation?.focus !== best.pursuit || view.illuminationMind.suspended)) {
-    best.comparison = [offer(best), offer(other)]
+  if (best && other && best.pursuit !== other.pursuit) {
+    if (view.illuminationMind?.occupation?.focus !== best.pursuit || view.illuminationMind.suspended) {
+      best.comparison = [offer(best), offer(other)]
+    }
+    alternative?.(other)
   }
   return best
 }

@@ -18,10 +18,9 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       downloading = false
       session = await smolRanker(assets.weights, assets.vocab, assets.config, assets.wasm)
       post({ type: 'ready' })
-    } else if (data.type === 'compare' && session) {
-      const first = await session.score(data.question, false)
-      const reverse = await session.score(data.question, true)
-      post({ type: 'votes', serial: data.serial, first, reverse })
+    } else if (data.type === 'evaluate' && session) {
+      const scores = await session.evaluate(data.question)
+      post({ type: 'scores', serial: data.serial, scores })
     }
   } catch (error) {
     post({ type: 'error', reason: error instanceof DOMException && error.name === 'QuotaExceededError'

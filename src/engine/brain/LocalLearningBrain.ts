@@ -415,9 +415,7 @@ function makeshiftShelterOption(view: AgentPerception): ToolOption | undefined {
 
 /** Before leaving to work, compare a real coat and a rain cover that can be assembled here. */
 function weatherProtection(view: AgentPerception): AgentDecision | undefined {
-  // A roof already spread on this spot remains useful in the rain. Lifting it to replace it gains no cover.
-  const shelter = view.shelter && view.shelter.expectedRelief > (view.neuralContext?.canopyCover ?? 0)
-    ? makeshiftShelterOption(view) : undefined
+  const shelter = makeshiftShelterOption(view)
   if (!view.visibleHide || view.wornHideId || (view.thermalLoad ?? 0) > -18) return shelter?.decision
   const coat = chooseHide(view, clamp01(view.energy / 100), warmthInterest(view))
     .find(option => 'purpose' in option.decision && option.decision.purpose === 'warmth')

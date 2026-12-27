@@ -29,7 +29,7 @@ import { readIslandClock } from './components/worldDate'
 import { isChargeablePower, type MapPower } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
-import { useWorldSession } from './hooks/useWorldSession'
+import { consciousnessPreview, useWorldSession } from './hooks/useWorldSession'
 import { inspectAnimalBreeding } from './engine/animalSociety'
 import { availableForage } from './engine/forage'
 import { inAnimalHabitat } from './engine/fauna'
@@ -107,15 +107,17 @@ function Game({ simulation, restored, game }: GameProps) {
   const [clock, setClock] = useState(() => readIslandClock(world.elapsedSeconds, world.calendar))
   const [effectiveSpeed, setEffectiveSpeed] = useState<number>()
   const [showSignals, setShowSignals] = useState(true)
-  const [showWelcome, setShowWelcome] = useState(!restored)
+  const [guidePilot] = useState(() => !restored && consciousnessPreview())
+  const [showWelcome, setShowWelcome] = useState(!restored && !guidePilot)
   const [menuOpen, setMenuOpen] = useState(false)
   const [islandPanel, setIslandPanel] = useState<'journal' | 'weather' | null>(null)
   const [journalEntries, setJournalEntries] = useState<readonly IslandJournalEntry[]>([])
   const [notice, setNotice] = useState<{ text: string; teaching?: boolean } | null>(null)
   const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
-  const [selectedHuman, setSelectedHuman] = useState<SelectedHuman | null>(null)
-  const target = useRef<ObservationTarget | null>(null)
+  const [selectedHuman, setSelectedHuman] = useState<SelectedHuman | null>(() =>
+    guidePilot && world.humans[0] ? readSelectedHuman(world, world.humans[0].id) : null)
+  const target = useRef<ObservationTarget | null>(guidePilot && selectedHuman ? { kind: 'person', id: selectedHuman.id } : null)
   const canvas = useRef<GameCanvasHandle>(null)
 
   const refreshCounts = useCallback(() => {
@@ -135,7 +137,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   // Sample the calendar and the observed individual together, including on an inspection between frames.
   const refreshSnapshot = useCallback(() => {
-    pilot?.checkOwner()
+    pilot.checkOwner()
     const at = world.elapsedSeconds
     const date = readIslandClock(at, world.calendar)
     setClock(previous => previous.years === date.years && previous.day === date.day && previous.hour === date.hour ? previous : date)
@@ -470,7 +472,8 @@ function Game({ simulation, restored, game }: GameProps) {
     setNotice({ text: result.message, teaching: result.ok })
     if (result.ok) {
       setSelectedHuman(readSelectedHuman(world, humanId))
-      closeObservation()
+      if (guidePilot && target.current?.kind === 'person' && target.current.id === humanId) refreshSnapshot()
+      else closeObservation()
       setIslandPanel(null)
       setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
       window.requestAnimationFrame(() => canvas.current?.focusMap())
@@ -637,8 +640,9 @@ function Game({ simulation, restored, game }: GameProps) {
       {observation?.kind === 'apparition' && <ApparitionInspector sign={observation.sign} at={observation.at} onClose={closeObservation} />}
       {observation?.kind === 'person' && (
         <InspectorSheet
-          key={observation.human.id}
+          key={observation.human.id + (observation.human.illuminatedAtAge === undefined ? '' : '-illuminated')}
           pilot={pilot}
+          onPlay={() => { closeObservation(); game.onSpeedChange(1) }}
           human={observation.human}
           carried={observation.carried}
           predictions={observation.predictions}

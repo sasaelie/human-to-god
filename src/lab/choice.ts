@@ -1,5 +1,6 @@
 import type { ProjectOffer, ProjectQuestion } from '../engine/illumination/projectObservation'
 import type { Pursuit } from '../engine/illumination/mind'
+export type { ProjectScores } from '../engine/illumination/strategy'
 
 const goals: Record<Pursuit, string> = {
   workshop: 'Make a tool', hut: 'Build a hut', canoe: 'Build a canoe', conversation: 'Talk to a neighbour',
@@ -17,6 +18,28 @@ function describe(option: ProjectOffer): string {
   const risk = option.riskSeconds ? ', danger ' + Math.ceil(option.riskSeconds) + 's' : ''
   const discovery = option.novelty ? ', ' + Math.round(option.novelty) + ' new cells' : ''
   return goals[option.pursuit] + (option.action === 'move' ? ' (walk)' : '') + time + risk + discovery
+}
+
+/** One option and its owner's experience with that goal. No slot label or local verdict. */
+export function relevanceText(q: ProjectQuestion, option: ProjectOffer): string {
+  const memory = q.memories?.find(entry => entry.pursuit === option.pursuit)
+  let recall = 'No record.'
+  if (memory) {
+    const trend = memory.value > 0 ? 'positive' : memory.value < 0 ? 'negative' : 'neutral'
+    recall = memory.attempts + (memory.attempts === 1 ? ' try.' : ' tries.') +
+      ' Last: ' + memory.last + '. Overall ' + trend + '.' + (memory.reviewed ? ' Reviewed in sleep.' : '')
+  }
+  const feeling = q.thermal <= -18 ? 'Cold' : q.thermal >= 18 ? 'Hot' : 'Mild'
+  return '<|im_start|>system\nYou survive on an island.<|im_end|>\n<|im_start|>user\n' +
+    feeling + '. Health ' + q.health + ', energy ' + q.energy + ', hunger ' + q.hunger + ', thirst ' + q.thirst +
+    '. Food ' + q.food + ', water ' + q.water + '.\nGoal: ' + describe(option) + '. ' + recall +
+    '\nHow is this survival plan? Answer Good or Bad.<|im_end|>\n<|im_start|>assistant\nVerdict:'
+}
+
+/** Two-token softmax. This is relative language-model support, not a probability of success. */
+export function projectUtility(good: number, bad: number): number | null {
+  if (!Number.isFinite(good) || !Number.isFinite(bad)) return null
+  return 1 / (1 + Math.exp(bad - good))
 }
 
 /** Use the official chat template. No identity, names, world, player text or local answer. */

@@ -15,10 +15,8 @@ const open: OpenPort = (receive, fail) => {
 
 export function useSmolPilot(game: SimulationEngine) {
   // Game is remounted for every loaded or newly created world. Opting in is never stored in a save.
-  const [pilot] = useState(() => new URLSearchParams(location.search).get('laboratoire') === 'smol'
-    ? new SmolPilot(game, open) : undefined)
+  const [pilot] = useState(() => new SmolPilot(game, open))
   useEffect(() => {
-    if (!pilot) return
     const hide = () => { if (document.hidden) pilot.stop() }
     document.addEventListener('visibilitychange', hide)
     return () => { document.removeEventListener('visibilitychange', hide); pilot.stop() }

@@ -1,4 +1,5 @@
 import { validSleepMemory } from '../engine/brain/sleepLearning'
+import { validProjectMemory } from '../engine/brain/projectMemory'
 import { validPlanning } from '../engine/brain/dynaPlanning'
 import { validPassages } from '../engine/brain/routeLearning'
 import { validDecisionTrail } from '../engine/brain/decisionTrace'
@@ -293,6 +294,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
   if (!optional(person.consolidation, memory => validSleepMemory(memory, elapsedSeconds))) return false
+  if (!optional(person.projectMemory, memory => person.illuminatedAtAge !== undefined && validProjectMemory(memory, elapsedSeconds))) return false
   if (!optional(person.planning, memory => validPlanning(memory, width, height, elapsedSeconds))) return false
   if (!optional(person.passages, entries => validPassages(entries, width, height, elapsedSeconds))) return false
   if (!optional(person.decisionTrail, trail => validDecisionTrail(trail, elapsedSeconds))) return false

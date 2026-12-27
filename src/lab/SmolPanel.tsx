@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import { FlaskConical, Trash2 } from 'lucide-react'
+import { BrainCircuit, Compass, Eye, Moon, Square, Trash2 } from 'lucide-react'
+import type { Human } from '../types/simulation'
+import type { ProjectMemoryHint } from '../engine/illumination/projectObservation'
 import type { SmolPilot } from './pilot'
 import { projectLabel } from './choice'
 import { downloadSize } from './assets'
@@ -14,46 +16,152 @@ const errors: Record<LabError, string> = {
   cache: 'La suppression du modèle a échoué.',
 }
 
-export function SmolPanel({ pilot, id }: { pilot: SmolPilot; id: string }) {
-  const state = useSyncExternalStore(pilot.subscribe, pilot.snapshot)
-  const { phase, latest, consistent, unstable, late, owner, error } = state
+const outcome: Record<ProjectMemoryHint['last'], string> = {
+  progress: 'Progrès', setback: 'Revers', completed: 'Projet abouti', interrupted: 'Interruption', unconfirmed: 'Effet non confirmé',
+}
+const rating = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
+const seconds = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+
+function Lessons({ hints }: { hints: readonly ProjectMemoryHint[] }) {
+  return <ul className="lab-lessons">{hints.map(hint =>
+    <li key={hint.pursuit}>
+      <strong>{projectLabel[hint.pursuit]}</strong>
+      <span className="obs-number">{rating.format(hint.value)}</span>
+      <span>{hint.attempts} essai{hint.attempts > 1 ? 's' : ''} · {outcome[hint.last]}
+        {hint.reviewed && <> · Revu en dormant</>}
+      </span>
+    </li>)}
+  </ul>
+}
+
+type Answer = NonNullable<ReturnType<SmolPilot['snapshot']>['latest']>
+const statuses: Record<Answer['status'], string> = {
+  pending: 'Comparaison en cours',
+  applied: 'Choix de SmolLM2 appliqué',
+  observed: 'Observation seule',
+  declined: 'Contexte modifié · décision locale',
+  expired: 'Avis périmé · décision locale',
+  abstain: 'Avis incertain · décision locale',
+}
+
+function LastAnswer({ answer }: { answer: Answer }) {
+  const { status, proposed, local, feedback, memories } = answer
+  return <div className="lab-result">
+    <strong>{status === 'pending' && proposed ? 'Avis reçu · à vérifier au prochain geste' : statuses[status]}</strong>
+    <dl>
+      <div><dt>Choix local</dt><dd>{projectLabel[local]}</dd></div>
+      <div><dt>Avis de SmolLM2</dt><dd>{proposed ? projectLabel[proposed] : status === 'pending' ? 'En attente' : 'Aucun'}</dd></div>
+    </dl>
+    {feedback && <p>{feedback}</p>}
+    {memories.length
+      ? <details><summary>Souvenirs utilisés ({memories.length})</summary><Lessons hints={memories} /></details>
+      : <p>Aucun souvenir de ces projets lors de la comparaison.</p>}
+  </div>
+}
+
+function SmolPanel({ pilot, id, onPlay }: { pilot: SmolPilot; id: string; onPlay?: () => void }) {
+  const { phase, mode, speed, latest, consistent, unstable, late, applied, declined, percent, owner, error } =
+    useSyncExternalStore(pilot.subscribe, pilot.snapshot)
   const active = phase === 'loading' || phase === 'ready' || phase === 'thinking'
   const own = owner === id
+  const control = mode === 'control'
   const remove = () => {
     let store: CacheStorage | undefined
     try { store = window.caches } catch { /* The pilot reports unavailable storage. */ }
     void pilot.clear(store)
   }
+
   return <section className="lab-smol">
-    <h3><FlaskConical size={18} aria-hidden /> Laboratoire · SmolLM2</h3>
-    <p>Le modèle compare deux projets de cet illuminé dans les deux ordres. Son avis ne commande aucun geste.</p>
-    {!active && <p>Jusqu’à {Math.ceil(downloadSize / 1e6)} Mo à télécharger, dont 137 Mo de poids depuis Hugging Face.
-      Calcul sur cet appareil, gourmand en mémoire. Aucune donnée de partie envoyée.</p>}
+    <h3><BrainCircuit size={18} aria-hidden /> SmolLM2
+      <span>{active ? control ? 'Pilotage' : 'Observation' : 'Expérimental'}</span>
+    </h3>
+    {!active && <>
+      <p>À ×1, le modèle choisit entre deux projets ou donne un simple avis. Le cerveau local gère les urgences.</p>
+      <p>Jusqu’à {Math.ceil(downloadSize / 1e6)} Mo à installer. Le modèle vient de Hugging Face.
+        Calcul sur l’appareil, gourmand en mémoire. La partie reste privée.</p>
+    </>}
     <div role="status">
-      {active && !own && <p>Un autre illuminé est déjà observé. Arrêtez la comparaison pour changer de personne.</p>}
-      {own && phase === 'loading' && <>
-        <p>{state.percent === 100 ? 'Préparation du modèle…' : 'Chargement et vérification · ' + state.percent + ' %'}</p>
-        <progress value={state.percent} max={100} aria-label="Chargement du modèle" />
+      {active && !own && <p>SmolLM2 suit déjà un autre illuminé. Arrêtez la session pour en changer.</p>}
+      {active && own && <>
+        {phase === 'loading' && <>
+          <p>{percent === 100 ? 'Préparation du modèle…' : 'Vérification des fichiers · ' + percent + ' %'}</p>
+          <progress value={percent} max={100} aria-label="Chargement du modèle" />
+        </>}
+        {speed !== 1 ? <p className="lab-warning">{speed === 0 ? 'Jeu en pause. ' : 'SmolLM2 suspendu à ×' + speed + '. '}
+          {phase === 'thinking' ? 'Évaluation des projets en cours…' :
+            phase === 'ready' && (latest?.status === 'pending' && latest.proposed
+              ? 'Projet proposé. Il sera vérifié à la reprise.' : 'Reprenez à ×1 pour poursuivre.')}</p>
+          : latest?.status === 'pending' ? <p>Le cerveau local garde la main pendant le calcul et vérifie que le projet reste possible.</p>
+            : phase === 'ready' && <p>{control ? 'Prêt à choisir entre deux projets possibles.' : 'Le cerveau local décide. SmolLM2 donne son avis.'}
+              {' '}Vous pouvez fermer la fiche.</p>}
       </>}
-      {own && phase === 'ready' && <p>À ×1, en attente d’un nouveau choix entre deux projets. Vous pouvez fermer cette fiche.</p>}
-      {own && phase === 'thinking' && <p>Comparaison en cours. La simulation continue.</p>}
-      {phase === 'failed' && error && <p>{errors[error]} Le cerveau local reste actif.</p>}
-      {phase === 'cleared' && <p>Cache du modèle supprimé. Votre partie reste enregistrée.</p>}
-      {phase === 'clearing' && <p>Suppression du modèle…</p>}
-      {phase === 'stopped' && <p>Observation arrêtée.</p>}
+      {phase === 'failed' && error && <p className="lab-warning">{errors[error]} Le cerveau local reste actif.</p>}
+      {phase === 'cleared' && <p>Fichiers supprimés. La partie et les souvenirs sont conservés.</p>}
+      {phase === 'clearing' && <p>Suppression des fichiers du modèle…</p>}
+      {phase === 'stopped' && <p>Session terminée. Le cerveau local décide seul.</p>}
     </div>
-    {own && latest && <p className="obs-memory-example">
-      <strong>Choix local · {projectLabel[latest.local]}</strong>
-      {latest.feedback && <>{latest.feedback} </>}
-      {latest.proposed ? 'Avis stable du modèle · ' + projectLabel[latest.proposed] : 'Avis écarté car incohérent ou indécidable.'}
-    </p>}
-    {own && (consistent + unstable + late > 0) && <p>Avis stables · {consistent} · Incohérents · {unstable} · Expirés · {late}</p>}
     <div className="lab-actions">
-      {active ? <button type="button" onClick={pilot.stop}>Arrêter l’observation</button> :
-        <button type="button" disabled={phase === 'clearing'} onClick={() => pilot.start(id)}>Charger et observer</button>}
-      <button type="button" disabled={phase === 'clearing'} onClick={remove}>
-        <Trash2 size={15} aria-hidden /> Effacer le modèle
-      </button>
+      {onPlay && own && phase === 'ready' && speed !== 1 && <button type="button" onClick={onPlay}>
+        <Compass size={16} aria-hidden />Jouer à ×1
+      </button>}
+      {active ? <button type="button" onClick={pilot.stop}><Square size={14} aria-hidden />
+        {control ? 'Arrêter le pilotage' : 'Arrêter l’observation'}
+      </button> : <>
+        <button type="button" disabled={phase === 'clearing'} onClick={() => pilot.start(id, 'control')}>
+          <Compass size={17} aria-hidden />Charger et confier les projets
+        </button>
+        <button type="button" disabled={phase === 'clearing'} onClick={() => pilot.start(id, 'observe')}>
+          <Eye size={17} aria-hidden />Charger et observer
+        </button>
+      </>}
     </div>
+    {own && latest && <LastAnswer answer={latest} />}
+    {own && (control ? applied + declined + late : consistent + unstable + late) > 0 &&
+      <p>{control ? <>Choix appliqués · {applied} · Écartés · {declined}</> : <>Avis rendus · {consistent} · Écartés · {unstable}</>} · Expirés · {late}</p>}
+    {!active && phase !== 'cleared' && <button className="lab-clear" type="button" disabled={phase === 'clearing'} onClick={remove}>
+      <Trash2 size={15} aria-hidden />Effacer le modèle
+    </button>}
   </section>
+}
+
+export function ConsciousnessPanel({ human, at, pilot, onPlay }: { human: Human; at: number; pilot?: SmolPilot; onPlay?: () => void }) {
+  const thought = human.illuminationMind?.thought
+  const { episodes, lessons } = human.projectMemory ?? {}
+  const latest = episodes?.at(-1)
+  return <div className="obs-conscience">
+    <section className="obs-thought">
+      <h3>Objectif actuel</h3>
+      <p>{thought ?? 'En attente de la première décision après le don.'}</p>
+      {latest && <p className="lab-focus">Dernier projet · {projectLabel[latest.pursuit]} · Choisi par {latest.source === 'smol' ? 'SmolLM2' : 'le cerveau local'}</p>}
+    </section>
+    {pilot && <SmolPanel pilot={pilot} id={human.id} onPlay={onPlay} />}
+    <section className="lab-episodes">
+      <h3>Du projet au résultat</h3>
+      {episodes?.length ? <ol>{episodes.slice().reverse().map(episode =>
+        <li key={episode.at}>
+          <div className="lab-episode-head">
+            <strong>{projectLabel[episode.pursuit]}</strong>
+            <span>{episode.source === 'smol' ? 'SmolLM2' : 'Cerveau local'}</span>
+            <small>Il y a {seconds.format(Math.max(0, at - episode.at))} s</small>
+          </div>
+          {episode.source === 'smol' && episode.local && episode.local !== episode.pursuit &&
+            <p>Autre choix du cerveau local · {projectLabel[episode.local]}</p>}
+          <dl>
+            <div><dt>Premier geste</dt><dd>{episode.first ? outcome[episode.first] : 'En attente'}</dd></div>
+            <div><dt>Bilan différé</dt><dd>{episode.result ? outcome[episode.result] : 'En cours'}</dd></div>
+          </dl>
+          {episode.feedback && <p>{episode.feedback}</p>}
+          {episode.reviewedAt !== undefined && <p className="lab-reviewed"><Moon size={14} aria-hidden />Bilan revu en dormant</p>}
+        </li>)}</ol>
+        : <p>Quand cet illuminé hésitera entre deux projets, son choix et ses effets s’afficheront ici.</p>}
+    </section>
+    <section className="lab-learning">
+      <h3>Leçons personnelles</h3>
+      {lessons?.length ? <>
+        <p>Valeur apprise de −1 à +1. Une valeur positive indique une expérience plutôt favorable.</p>
+        <Lessons hints={lessons} />
+      </> : <p>Aucun bilan disponible pour l’instant.</p>}
+      <p>Le sommeil peut renforcer une leçon. Ces souvenirs appartiennent à {human.name}. Les paramètres de SmolLM2 restent fixes.</p>
+    </section>
+  </div>
 }

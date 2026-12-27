@@ -38,6 +38,10 @@ export interface IlluminationMind {
 }
 
 export interface Intention {
+  /** Valid choices for a live pilot, including during an ongoing occupation. */
+  opportunities?: import('./projectObservation').ProjectPair
+  /** A validated strategic choice. The worker never supplies an action or a world coordinate. */
+  strategic?: { local: Pursuit; requestedAt: number }
   /** Ephemeral offers. Only the two project labels may remain in the personal decision trail. */
   comparison?: import('./projectObservation').ProjectPair
   woodTrip?: WoodTrip
