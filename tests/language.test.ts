@@ -145,7 +145,7 @@ test('les dictionnaires, réponses et sauvegardes rejettent les formes invalides
   assert.ok(isValidWorld(village()))
 })
 
-test('les cinq mots français forment une seule leçon atomique, même pour un vocabulaire personnel plein', () => {
+test('les sept mots français forment une seule leçon atomique, même pour un vocabulaire personnel plein', () => {
   const world = village(), [pupil] = world.humans
   const engine = new SimulationEngine(world, still)
   engine.setSpeed(0)

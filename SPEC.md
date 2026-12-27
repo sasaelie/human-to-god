@@ -172,7 +172,7 @@ Chaque trait est compris entre 0,1 et 1,0 inclus. Deux adultes doivent chacun ch
 
 Un humain peut expérimenter avec les fibres végétales et découvrir un panier de cueillette. Il peut y garder une portion de baies pour la manger plus tard. Le fruit conserve ses effets comestibles ou toxiques. Un autre essai peut donner une protection d’écorce. Portée par l’humain, elle intercepte une morsure de loup puis casse. Les deux techniques peuvent être apprises et partagées séparément.
 
-**Paroles et prières.** Les humains peuvent associer des sons à l’eau, à la nourriture, à la douleur, au repos et à une personne. Des formes différentes peuvent circuler dans des groupes éloignés. L’Illumination donne les cinq mots français associés à ces concepts. Depuis **Paroles**, le joueur peut déchiffrer un terme à partir de ses usages et répondre à une prière avec un mot que son interlocuteur connaît.
+**Paroles et prières.** Les humains peuvent associer des sons à l’eau, à la nourriture, à la douleur, au repos, à une personne, au froid et à la chaleur. Des formes différentes peuvent circuler dans des groupes éloignés. L’Illumination donne les sept mots français associés à ces concepts. Depuis **Paroles**, le joueur peut déchiffrer un terme à partir de ses usages et répondre à une prière avec un mot que son interlocuteur connaît.
 
 Le **Journal de l’île** garde les 120 derniers événements datés en temps simulé, y compris ceux du rattrapage hors ligne. On y retrouve les interventions divines, les phénomènes naturels et la vie des humains. Le filtre **Naissances** permet de retrouver un enfant, un lapereau, un faon ou un louveteau dans les événements conservés. Depuis l’entrée, on peut ouvrir sa fiche puis consulter ses parents. La filiation reste consultable depuis une fiche après la sortie de l’annonce du journal.
 
@@ -437,3 +437,13 @@ L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture a
 
 - **Carte des souvenirs individuels.** Afficher les lieux connus de l’humain sélectionné avec une intensité qui suit la force du souvenir. Le joueur pourrait observer l’oubli spatial.
 - **Origine d’un savoir.** Indiquer dans l’inspecteur si un individu a découvert un fait lui-même, l’a reçu d’un autre humain ou l’a appris par révélation. Le joueur pourrait ainsi suivre une découverte au fil des générations.
+
+### Décisions de survie et cohérence des observations (0.25.0)
+
+- Une nouvelle partie permet de choisir une date de départ, avec le jour 1 par défaut. L’année affichée, l’âge, la reproduction et le temps vécu partent des mêmes valeurs à toutes les dates. Le décalage calendaire suit la sauvegarde.
+- L’Illuminé évalue la perte de santé, la durée de marche, le repos possible et le retour aux ressources. Il distingue le geste qu’il peut réaliser, la piste qu’il peut suivre et la ressource qui reste à trouver. Seules les actions effectivement engagées comptent comme projets poursuivis. Un changement de situation peut les interrompre.
+- Les humains peuvent retenir six lieux où ils ont réellement éprouvé un soulagement. Une observation récente peut invalider un souvenir. La fiche distingue récupération physique, sommeil assez paisible pour réviser une expérience et souvenir du lieu.
+- Un humain peut changer de direction après des tentatives de fuite inefficaces. Une tentative de défense exige un objet utilisable. Les alertes tiennent compte des témoins. Deux invitations réciproques peuvent se maintenir pendant le rapprochement. Le danger, la fatigue ou le retrait d’une personne restent décisifs.
+- Le journal sépare les pertes de santé cumulées, les soins et la dernière atteinte. Une ancienne partie reprend le relevé à la première variation observée. La prière dépend des mots compris et du risque perçu.
+
+Les conditions, limites et tests figurent dans [Corps, besoins et décisions](PHYSIOLOGIE.md).

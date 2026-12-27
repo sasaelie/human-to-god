@@ -1,4 +1,4 @@
-# Conscience et pilotage expérimental • 0.24.1
+# Conscience et pilotage expérimental • 0.25.0
 
 ## Règles de conception
 
@@ -26,7 +26,7 @@ Le test `tests/smolBudget.test.ts` répète 100 000 arbitrages et révisions san
 
 ## Essai du joueur
 
-Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.24.1. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
+Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.25.0. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
 
 Dans une partie ordinaire, ouvrir la fiche d’un illuminé et choisir **Conscience**. **Charger et observer** permet de comparer les avis sans changer les gestes. Le téléchargement facultatif représente jusqu’à 155 Mo, avec les poids, le vocabulaire et le moteur WebAssembly. Le [modèle quantifié](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac) s’exécute dans un Worker sur l’appareil. Les fichiers vérifiés sont mis en cache. Fermer la fiche laisse la session active. Masquer la page ou recharger la partie l’arrête. Supprimer le modèle conserve les souvenirs.
 
