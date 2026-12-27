@@ -4,7 +4,8 @@ import type { World } from '../src/types/simulation'
 import { generateWorld, createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { CAVE_CAPACITY, refreshCaveResidents, worldCaves } from '../src/engine/caves'
-import { learnFromExposure, perceive, senseContext } from '../src/engine/systems/interactionSystem'
+import { applyDecision, learnFromExposure, perceive, senseContext } from '../src/engine/systems/interactionSystem'
+import { moveHuman } from '../src/engine/systems/humanMovement'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { recallStrength, maxRefuges } from '../src/engine/brain/refugeMemory'
 import { rememberTerrain } from '../src/engine/illumination/explorationMemory'
@@ -46,9 +47,30 @@ test('la grotte n’entre en mémoire qu’après un soulagement personnel et re
   h.x += 2.8
   const v = perceive(w, h)
   const d = brain.decide(v, () => 0.99)
-  assert.ok(d.type === 'move' && d.direction.x < 0 && d.reason === 'thermalRecall')
+  assert.ok(d.type === 'move' && d.direction.x < 0 && d.reason === 'thermalRecall' && d.waypoint)
   assert.equal(recallStrength({ ...v, thermalLoad: 75 }, h.refuges![0]), 0)
   assert.equal(createFounder('human-2', 'Ena', h, () => 0.4).refuges, undefined)
+  // Continue all the way through resolution and locomotion.
+  applyDecision(w, h, d, brain, () => 0.9)
+  assert.ok(h.lastAction?.kind === 'move' && h.lastAction.state === 'walking')
+  assert.ok(h.moveDirection)
+  const before = h.x
+  assert.ok(moveHuman(w, h, h.moveDirection, 1) > 0)
+  assert.ok(h.x < before && h.x >= d.waypoint.x)
+})
+
+test('un souvenir ne permet pas de franchir une coupure ni de viser un point invisible', () => {
+  for (const distance of [2, 8]) {
+    const { w, h, brain, feel } = setup(false)
+    feel(-75, -65)
+    const waypoint = { x: h.x, y: h.y }
+    h.x += distance
+    if (distance === 2) w.tiles[7 * w.width + 8] = { biome: 'deep_water', elevation: -1, island: null }
+    applyDecision(w, h, { type: 'move', reason: 'thermalRecall', direction: { x: -1, y: 0 }, waypoint }, brain, () => 0.9)
+    assert.equal(h.moveDirection, undefined)
+    assert.ok(h.lastAction?.kind === 'move')
+    assert.equal(h.lastAction.state, distance === 2 ? 'blocked' : 'refused')
+  }
 })
 
 test('après un détour hors de vue, il faut un souvenir et une route praticable pour revenir', () => {

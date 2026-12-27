@@ -581,9 +581,9 @@ export function applyDecision(
     const waypoint = decision.waypoint
     if (waypoint) {
       const illuminated = human.illuminatedAtAge !== undefined
-      if (!illuminated && decision.reason !== 'explore' && decision.reason !== 'approach' && decision.reason !== 'recall' &&
-          decision.reason !== 'examineMaterial' ||
-          !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
+      // Validate the leg, not the motivation. The brain supplies a local step,
+      // never authority to bypass sight, range, terrain or occupancy checks.
+      if (!Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
       const dx = waypoint.x - human.x, dy = waypoint.y - human.y
       const range = Math.hypot(dx, dy)
       if (!(range > 0 && range <= (illuminated ? SIGHT_RADIUS : ordinaryNavigationRadius) + 1) ||

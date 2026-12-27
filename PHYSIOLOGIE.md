@@ -79,3 +79,11 @@ Les estimations supposent que les conditions ressenties persistent pendant le tr
 - `bodyHealth` et les tests de sommeil distinguent les dégâts cumulés, la dernière perte, le repos et les souvenirs révisés.
 
 Ces tests s’exécutent avec `npm test`. La comparaison en partie suit séparément les quatre fondateurs, les naissances, les décisions et les effets physiques. Les essais qui modifient la date ou reprennent une situation avant une décision doivent être présentés à part.
+
+### Du choix au déplacement
+
+Le budget d’énergie limite la distance d’une promenade. Quand une réserve atteint le seuil critique et qu’il n’y a pas de meilleur geste, la prospection peut continuer vers une frontière praticable dont le chemin ne présente aucun danger identifié. Le prochain pas garde sa durée et sa vitesse réelles. Un obstacle, une capacité d’accueil épuisée ou la perte de vue du passage empêchent toujours le déplacement. Le moteur contrôle ces contraintes pour tous les motifs de marche, y compris le retour vers un refuge mémorisé par un humain sans illumination.
+
+Une halte peut soulager sans suffire. Après un intervalle complet d’attente, si le corps continue de subir des dégâts thermiques et que le faible progrès mesuré ne le ferait pas sortir de la zone dangereuse dans les quinze secondes suivantes, l’habitant réévalue ce lieu. Il écarte l’attente suggérée par ce souvenir, conserve la position de l’abri et peut réviser son avis en éprouvant un nouveau soulagement. Une simple traversée et le passage de quelqu’un d’autre ne lui donnent aucune conclusion.
+
+Pour contrôler l’ensemble sur d’autres cartes, lancer `node scripts/compare-survival.mjs <ancien-src-compilé>` après `npm test`. Le script compare le premier jour de douze paires d’îles sur des copies du même état initial, avec trois humains ordinaires et un illuminé, le cerveau local et la reproduction naturelle. Les mesures d’attente sont des relevés à la seconde. La santé et la survie à la fin de ce premier jour ne préjugent pas de la durée de vie complète.
