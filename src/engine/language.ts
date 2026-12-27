@@ -7,9 +7,13 @@ import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
 import { nearbyDrinkSites } from './hydrology'
 import { canHarvestBerry } from './systems/resourceSystem'
+import { bodySignals, injuryForecast } from './brain/bodySignals'
+import { DECISION_SECONDS } from './constants'
 
-export const frenchWords = { water: 'eau', food: 'nourriture', pain: 'douleur', rest: 'repos', person: 'personne' } as const
-export const wordConceptLabels = { water: 'Eau', food: 'Nourriture', pain: 'Douleur', rest: 'Repos', person: 'Personne' } as const
+export const frenchWords = { water: 'eau', food: 'nourriture', pain: 'douleur', rest: 'repos', person: 'personne',
+  cold: 'froid', heat: 'chaleur' } as const
+export const wordConceptLabels = { water: 'Eau', food: 'Nourriture', pain: 'Douleur', rest: 'Repos', person: 'Personne',
+  cold: 'Froid', heat: 'Chaleur' } as const
 export const wordConcepts = Object.keys(frenchWords) as readonly WordConcept[]
 export const personalWordLimit = 12
 export const wordbookLimit = 128
@@ -34,6 +38,7 @@ const syllables = ['ra', 'ki', 'lu', 'me', 'ta', 'no', 'pa', 'sa', 've', 'do', '
 const scenes = {
   water: 'en buvant', food: 'en mangeant', pain: 'après avoir été blessé',
   rest: 'en reprenant des forces après un repos', person: 'en rencontrant une autre personne',
+  cold: 'en ressentant le froid', heat: 'en ressentant la chaleur',
 } as const
 
 function hash(seed: number, text: string): number {
@@ -76,6 +81,7 @@ function associate(human: Human, entry: WordAssociation, keep?: ReadonlySet<stri
 }
 
 function perceivedConcept(experience: Experience): WordConcept | undefined {
+  if (experience.action === 'exposure') return experience.kind === 'coldExposure' ? 'cold' : 'heat'
   if (experience.deltaHealth < 0) return 'pain'
   if (experience.action === 'drink') return 'water'
   if (experience.deltaHunger < 0) return 'food'
@@ -211,15 +217,21 @@ export function considerPrayer(world: World, human: Human): void {
   if (!human.belief || human.health <= 0 || human.activity === 'sleeping' || !language?.words.length) return
   const now = world.elapsedSeconds
   if (language.prayer && now - language.prayer.at < (language.prayer.reply ? 60 : 120)) return
-  const needs: [WordConcept, number][] = [
-    ['pain', 100 - human.health], ['water', human.thirst ?? 0], ['food', human.hunger], ['rest', 100 - human.energy],
+  const load = human.thermalLoad ?? 0
+  const risk = injuryForecast(bodySignals(human), 8 * DECISION_SECONDS)
+  // An injury in progress outranks discomfort alone. When the danger has no
+  // known name, pain can express distress without claiming a particular remedy.
+  const needs: [WordConcept, number, number][] = [
+    [load < 0 ? 'cold' : 'heat', Math.abs(load), risk.exposure],
+    ['water', human.thirst ?? 0, risk.dehydration], ['food', human.hunger, risk.starvation],
+    ['pain', Math.max(100 - human.health, (human.smokeLoad ?? 0) * 100), 0],
+    ['rest', Math.max(100 - human.energy, human.sleepDebt ?? 0), 0],
   ]
-  let word: WordAssociation | undefined, urgency = 55
-  for (const [concept, need] of needs) {
-    if (need <= urgency) continue
-    const available = strongest(human, concept)
-    if (available) { word = available; urgency = need }
-  }
+  needs.sort((a, b) => b[2] - a[2] || b[1] - a[1])
+  const [priority, urgency, riskNow] = needs[0]
+  if (urgency <= 55) return
+  const word = strongest(human, priority) ??
+    (riskNow > 0 && human.health < 100 ? strongest(human, 'pain') : undefined)
   if (!word) return
   const chance = human.belief.confidence * urgency / 100
   if (hash(world.seed, human.id + '/prayer/' + Math.floor(now / 7)) / 0x100000000 >= chance) return
@@ -266,7 +278,7 @@ function teachVocabulary(world: World, human: Human, vocabulary: readonly Vocabu
   if (missing.length) (world.wordbook ??= []).push(...missing.map(item => ({ ...item })))
   const first = vocabulary[0]
   const lesson = vocabulary.length === 1 ? `le mot « ${first.word} » pour le sens « ${frenchWords[first.concept]} »`
-    : `les cinq mots français « ${vocabulary.map(item => item.word).join(' », « ')} »`
+    : `les mots français « ${vocabulary.map(item => item.word).join(' », « ')} »`
   logHuman(human, `A appris ${lesson}.`)
   return { ok: true, humanId: human.id, message: `${human.name} a appris ${lesson}.`,
     event: { kind: 'teaching', humanId: human.id, from: { x: human.x, y: human.y } } }

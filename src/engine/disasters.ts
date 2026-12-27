@@ -35,7 +35,7 @@ function harm(world: World, cause: Cause, damageAt: (spot: Position) => number, 
   for (let i = world.humans.length - 1; i >= 0; i--) {
     const human = world.humans[i], damage = damageAt(human)
     if (damage <= 0 || human.health <= 0) continue
-    const loss = applyInjury(human, damage)
+    const loss = applyInjury(human, damage, cause)
     logInjury(world, human, `A été blessé par ${injuries[cause]} et a perdu ${healthPointsLost(loss)}.`, at)
     if (cause === 'wave') human.wetness = 100
     if (human.health > 0) {

@@ -1,3 +1,4 @@
+import { DamageSummary } from './DamageSummary'
 import type { SmolPilot } from '../lab/pilot'
 import { ConsciousnessPanel } from '../lab/SmolPanel'
 import { projectLabel } from '../lab/choice'
@@ -640,6 +641,7 @@ function InspectorContent({
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
               </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <>
+                <DamageSummary history={human.healthHistory} />
                 <DecisionHistory decisions={human.illuminationMind?.history} title="Décisions successives de l’Illuminé" />
                 {human.illuminationMind?.history?.length ? <h3>Événements récents</h3> : null}
                 <Journal logs={human.logs} />

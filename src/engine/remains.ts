@@ -130,6 +130,7 @@ export function leaveRemains(world: World, entity: Animal | Human, cause?: strin
     const history = entity.illuminationMind?.history
     archiveDeath(world, entity, {
       cause: reason, at, age: entity.age, logs: [...entity.logs],
+      ...(entity.healthHistory && { healthHistory: { ...entity.healthHistory, losses: { ...entity.healthHistory.losses } } }),
       ...(history?.length && { decisions: history.slice(-6) }),
     })
     recordIslandEvent(world, 'human', `${entity.name} a ${outcome}`, entity.id, at)

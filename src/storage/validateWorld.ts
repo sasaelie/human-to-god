@@ -1,3 +1,4 @@
+import { injuryLabels } from '../types/damage'
 import { validSleepMemory } from '../engine/brain/sleepLearning'
 import { DAYS_PER_YEAR } from '../engine/worldUnits'
 import { maxRefuges, refugeIssues, refugeKinds } from '../engine/brain/refugeMemory'
@@ -9,7 +10,7 @@ import { validCampPlan } from '../engine/illumination/campCooking'
 import { workEffects, workRefusals, type WorkAction } from '../engine/workResult'
 import { validHuts } from '../engine/illumination/huts'
 import { validCanoes } from '../engine/illumination/canoes'
-import { pursuits } from '../engine/illumination/mind'
+import { isWorkName, pursuits } from '../engine/illumination/mind'
 import { validExplorationMemory } from '../engine/illumination/explorationMemory'
 import { validShelterProject } from '../engine/illumination/projects'
 import { measuredKnowledgeFields } from '../types/simulation'
@@ -211,6 +212,8 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
       !optional(value.terrain, terrain => validExplorationMemory(terrain, width, height)) ||
       !optional(value.checkedSites, checkedSites) ||
       !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
+      !optional(value.work, work => record(work) && isWorkName(work.name) && optional(work.paused, paused => paused === true) &&
+        (work.name === 'hearth' ? typeof work.cell === 'number' && uint32(work.cell) && work.cell < width * height : work.cell === undefined)) ||
       !optional(value.hutTrip, trip => record(trip) && place(trip.site) && (trip.need === 'frame' || trip.need === 'cover')) ||
       !optional(value.toolStones, items => list(items, place, 4)) ||
       !optional(value.woodTrip, p => record(p) && (p.project === 'cabane' || p.project === 'pirogue') &&
@@ -263,6 +266,17 @@ function validLocationSightings(value: unknown, elapsed: number, inside: (point:
     optional(sighting.handledAt, at => sighting.family === 'material' && between(at, 0, elapsed + 1e-8)) &&
     optional(sighting.checkedEmptyAt, at => finite(sighting.seenAt) && between(at, sighting.seenAt, elapsed + 1e-8)),
   MAX_LOCATION_SIGHTINGS)
+}
+
+function validHealthHistory(data: unknown, archived = false): boolean {
+  if (!record(data) || !record(data.losses) || !gauge(data.initial) || !nonNegative(data.healed)) return false
+  let total = 0
+  for (const [kind, amount] of Object.entries(data.losses)) {
+    if (!Object.hasOwn(injuryLabels, kind) || !nonNegative(amount)) return false
+    total += amount
+  }
+  return Number.isFinite(total) && total <= data.initial + data.healed + 1e-6 &&
+    optional(data.finalLoss, amount => archived && gauge(amount) && amount > 0 && amount <= total + 1e-6)
 }
 
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
@@ -343,6 +357,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       nonNegative(memory.timestamp) && optional(memory.source, source => source === 'reported') &&
       optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
+  if (!optional(person.healthHistory, value => validHealthHistory(value))) return false
   if (!optional(person.refuges, entries => list(entries, place => record(place) && inside(place) &&
       refugeKinds.some(k => k === place.kind) && (place.against === 'cold' || place.against === 'heat') &&
       between(place.at, 0, elapsedSeconds) && between(place.air, -100, 100) &&
@@ -409,6 +424,7 @@ function validArchiveEntry(entry: unknown, at: number): entry is ArchivedIndivid
     positiveInteger(entry.generation) && validParents(entry.parentIds, entry.id) &&
     optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
       between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
+      optional(death.healthHistory, data => entry.species === 'human' && validHealthHistory(data, true)) &&
       list(death.logs, text, 10) && optional(death.decisions, entries => entry.species === 'human' && list(entries, text, 6)))
 }
 

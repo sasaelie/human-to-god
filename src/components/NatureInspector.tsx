@@ -1,3 +1,4 @@
+import { DamageSummary } from './DamageSummary'
 import { useId, type ReactNode } from 'react'
 import { Bone, Leaf, PawPrint } from 'lucide-react'
 import type { Animal, FamilyRecord, Remains, Resource, World } from '../types/simulation'
@@ -167,6 +168,7 @@ export function NatureInspector({ subject, calendar, family, onClose, onInspect 
               {subject.record.death.age !== undefined && <div><dt>Âge au décès</dt><dd>{formatIndividualAge(subject.record.death.age)}</dd></div>}
               <div><dt>Date du décès</dt><dd>{formatIslandDate(subject.record.death.at, calendar)}</dd></div>
             </dl>
+            <DamageSummary history={subject.record.death.healthHistory} />
             <ol className="obs-journal">{subject.record.death.logs.slice().reverse().map((entry, i) => <li key={i}>{entry}</li>)}</ol>
           </> : <p>Cette ancienne archive ne précise pas la cause du décès.</p>}
         </section>}

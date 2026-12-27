@@ -78,7 +78,7 @@ export interface Knowledge {
   fluency?: number
 }
 
-export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person'
+export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person' | 'cold' | 'heat'
 export interface WordAssociation {
   word: string
   concept: WordConcept
@@ -123,6 +123,7 @@ export interface Human extends Entity {
   name: string
   /** Set by the lethal action, until physiology removes the person at the end of the tick. */
   fatalInjury?: string
+  healthHistory?: import('./damage').HealthHistory
   age: number
   /** Chronological age at the first Illumination, including zero for an illuminated newborn. */
   illuminatedAtAge?: number
@@ -339,6 +340,7 @@ export interface FamilyRecord {
   /** Recorded deaths retain their cause and final journal. Some older animals have no recorded age. */
   readonly death?: {
     readonly cause: string
+    readonly healthHistory?: import('./damage').HealthHistory
     readonly at: number
     readonly age?: number
     readonly logs: readonly string[]

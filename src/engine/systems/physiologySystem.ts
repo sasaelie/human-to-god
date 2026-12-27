@@ -1,7 +1,7 @@
 import type { Human, Position, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
-import { applyInjury, injuryDuring, type LifeInjuries } from '../bodyHealth'
+import { applyIntervalInjury, injuryBetween, injuryDuring, restoreHealth, type LifeInjuries } from '../bodyHealth'
 import { clockForWalk, type BodyPath } from '../bodyMotion'
 import { breatheCaveAir } from '../caveSmoke'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
@@ -63,15 +63,14 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
   human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
   const injury = starvationTime * PHYSIOLOGY.starvationDamagePerSecond +
     dehydrationTime * HYDRATION.dehydrationDamagePerSecond + exposure.healthLoss + smokeLoss
-  if (defer && injury > 0) {
+  if (injury > 0) {
     const until = after + seconds
-    const { doses } = effects ??= { doses: [] }
-    if (starvationTime > 0) doses.push(injuryDuring('de faim', PHYSIOLOGY.starvationDamagePerSecond, until - starvationTime, until))
-    if (dehydrationTime > 0) doses.push(injuryDuring('de soif', HYDRATION.dehydrationDamagePerSecond, until - dehydrationTime, until))
-    if (exposure.healthLoss > 0) doses.push(injuryDuring(exposure.cold > 0 ? 'de froid' : 'de chaleur', exposure.healthLoss / seconds, after, until))
-    if (smokeLoss > 0) doses.push(injuryDuring('des suites de l’inhalation de fumée', smokeLoss / seconds, after, until))
-  } else if (injury > 0) {
-    applyInjury(human, injury)
+    const doses = defer ? (effects ??= { doses: [] }).doses : []
+    if (starvationTime > 0) doses.push(injuryDuring('de faim', PHYSIOLOGY.starvationDamagePerSecond, until - starvationTime, until, 'hunger'))
+    if (dehydrationTime > 0) doses.push(injuryDuring('de soif', HYDRATION.dehydrationDamagePerSecond, until - dehydrationTime, until, 'thirst'))
+    if (exposure.healthLoss > 0) doses.push(injuryDuring(exposure.cold > 0 ? 'de froid' : 'de chaleur', exposure.healthLoss / seconds, after, until, exposure.cold > 0 ? 'cold' : 'heat'))
+    if (smokeLoss > 0) doses.push(injuryDuring('des suites de l’inhalation de fumée', smokeLoss / seconds, after, until, 'smoke'))
+    if (!defer) applyIntervalInjury(human, doses, injuryBetween(doses, human.health, after, until), after)
   }
   if (!defer && human.health === 0) {
     const causes: string[] = []
@@ -97,8 +96,8 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
 }
 
 function restoreAfterRest(human: Human, amount: number): void {
-  human.health += amount
-  if (amount > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + amount
+  const gained = restoreHealth(human, amount)
+  if (gained > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + gained
 }
 
 export function settleRecovery(life: ReadonlyMap<Human, LifeInjuries>, bites: readonly WildlifeBite[]): void {

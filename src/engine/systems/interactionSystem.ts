@@ -404,7 +404,7 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
     const load = priorThirst + HYDRATION.saltLoad
     human.thirst = Math.min(100, load)
     const excess = Math.max(0, load - 100)
-    applyInjury(human, excess * HYDRATION.saltOverflowDamagePerPoint)
+    applyInjury(human, excess * HYDRATION.saltOverflowDamagePerPoint, 'salt')
     if (human.health === 0) human.fatalInjury = 'à la déshydratation après avoir bu de l’eau salée'
   }
 

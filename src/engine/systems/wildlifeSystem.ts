@@ -305,7 +305,7 @@ export function resolveWildlifeContacts(world: World, dt: number, pending: reado
         bites.push(bite)
         continue
       }
-      const damage = applyInjury(target, WILDLIFE.biteDamage)
+      const damage = applyInjury(target, WILDLIFE.biteDamage, 'bite')
       const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage, at, predatorPosition: source, victimPosition: spot }
       if (target.health === 0) {
         bite.fatal = true

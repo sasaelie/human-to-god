@@ -2,7 +2,7 @@ import type { Animal, Human, Position, World } from '../types/simulation'
 import type { BurningTip } from './hearth'
 import { rememberAnimalBurn } from './animalFire'
 import { remember } from './brain/cognitiveMemory'
-import { applyInjury, injuryBetween, injuryDuring, type TimedInjury } from './bodyHealth'
+import { applyIntervalInjury, injuryBetween, injuryDuring, type TimedInjury } from './bodyHealth'
 import { healthPointsLost, logInjury } from './islandJournal'
 import { leaveRemains } from './remains'
 import { walkTime } from './systems/humanMovement'
@@ -147,7 +147,7 @@ function contactFor(world: World, step: ContactStep, start: Start, bins?: Map<nu
     const intensity = Math.max(hearth, wildfire, tip)
     if (intensity > 1e-8 && edge.time > previous) {
       const source = intensity === wildfire ? 'wildfire' : intensity === hearth ? 'hearth' : 'torch'
-      doses.push(injuryDuring(causes[source], intensity * damagePerSecond, previous, edge.time))
+      doses.push(injuryDuring(causes[source], intensity * damagePerSecond, previous, edge.time, source))
     }
     if (edge.source === 'hearth') hearth += edge.change
     else if (edge.source === 'wildfire') wildfire += edge.change
@@ -196,7 +196,7 @@ export function finishFireStep(world: World, step: ContactStep): void {
       const { dose, at, cause } = injuryBetween(contact.doses, body.health ?? 100, 0, step.dt)
       const first = contact.doses[0]
       const spot = positionAt(contact.path, cause ? at : (first.start + first.end) / 2)
-      const damage = applyInjury(body, dose)
+      const damage = applyIntervalInjury(body, contact.doses, { dose, at }, 0)
       recordBurn(world, body, damage, spot, world.elapsedSeconds + at)
       if (body.health !== 0) continue
       Object.assign(body, spot)

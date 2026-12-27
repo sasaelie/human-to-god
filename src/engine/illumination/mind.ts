@@ -18,6 +18,13 @@ export interface Landmark extends Position {
 export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship', 'exploration', 'survey', 'shelter', 'experiment'] as const
 export type Pursuit = typeof pursuits[number]
 
+const workNames = { hut: 'la cabane', canoe: 'la pirogue', workshop: 'la fabrication d’un outil',
+  hearth: 'le foyer', shelter: 'la mise à couvert', experiment: 'mon essai' } as const
+type WorkName = keyof typeof workNames
+export function isWorkName(value: unknown): value is WorkName {
+  return typeof value === 'string' && Object.hasOwn(workNames, value)
+}
+
 export interface IlluminationMind {
   terrain?: ExplorationMemory
   checkedSites?: SurvivalIntent['rejected']
@@ -35,6 +42,7 @@ export interface IlluminationMind {
   thought?: string
   history?: string[]
   suspended?: true
+  work?: { name: WorkName; paused?: true; cell?: number }
 }
 
 export interface Intention {
@@ -58,6 +66,33 @@ export interface Intention {
 
 export type ReportIntention = (intention: Intention) => void
 
+/** Describe a change only when the old task was actually being performed.
+ * The interruption reason comes from the chosen action's own explanation. */
+function changeOfWork(mind: IlluminationMind, view: AgentPerception, intention: Intention | undefined, decision: AgentDecision) {
+  const prior = mind.work
+  const name = intention?.camp ? 'hearth' : intention?.survival ? undefined : intention?.pursuit
+  if (name === 'hearth' && decision.type === 'eatMeat') {
+    delete mind.work
+    return
+  }
+  if (isWorkName(name)) {
+    const cell = intention?.camp?.cell
+    mind.work = { name, ...(cell !== undefined && { cell }) }
+    if (prior?.paused && prior.name === name && prior.cell === cell) return 'Je reprends ' + workNames[name] + '. '
+    return
+  }
+  if (prior?.name === 'hearth' && view.restHere?.protected &&
+      view.campCooking?.sites.some(s => s.cell === prior.cell && s.adjacent && s.fire?.hearth)) {
+    delete mind.work
+    return
+  }
+  if (prior && !prior.paused && (intention?.interrupted || intention?.survival || decision.type === 'sleep')) {
+    prior.paused = true
+    return 'Je laisse de côté ' + workNames[prior.name] + '. '
+  }
+  if (intention?.pursuit && !intention.survival && !intention.interrupted) delete mind.work
+}
+
 export function recordIntention(human: Human, view: AgentPerception, decision: AgentDecision, intention: Intention | undefined, explanation: string): void {
   if (!view.illuminated) return
   const mind = human.illuminationMind ??= {}
@@ -69,7 +104,9 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
   const travelling = outcome?.kind === 'move' && outcome.state === 'walking' ||
     outcome?.kind === 'work' && outcome.state === 'pending'
   const committed = outcome ? actionProgressed(outcome) || travelling : possible
-  if (committed && mind.suspended && !intention?.interrupted) {
+  const change = committed && changeOfWork(mind, view, intention, decision)
+  if (change) thought = change + thought
+  else if (committed && mind.suspended && !intention?.interrupted) {
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
   }

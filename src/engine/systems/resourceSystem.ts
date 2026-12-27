@@ -236,7 +236,7 @@ export function eatBerryPortion(human: Human, kind: BerryKind): void {
     human.hunger = Math.max(0, human.hunger - RESOURCES.safeHungerRelief)
     human.energy = Math.min(100, human.energy + RESOURCES.safeEnergyGain)
   } else {
-    applyInjury(human, RESOURCES.toxicDamage)
+    applyInjury(human, RESOURCES.toxicDamage, 'poison')
     if (human.health === 0) human.fatalInjury = 'à l’ingestion d’une baie toxique'
     human.slowRemaining = Math.max(human.slowRemaining, RESOURCES.toxicSlowSeconds)
   }

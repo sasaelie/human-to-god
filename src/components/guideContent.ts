@@ -187,7 +187,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Comprendre les paroles',
         items: [
           { label: 'Déchiffrer un mot', icon: MessageCircle, text: 'Ouvrez Paroles dans la fiche d’un humain. Lisez ses mots et observez ce qui s’est produit quand il les a employés. Choisissez Proposer un sens puis Vérifier mon hypothèse. Mon lexique conserve les mots compris pour les reconnaître ailleurs dans l’archipel.' },
-          { label: 'Langue du joueur', icon: BookOpenText, text: 'L’Illumination donne aussi les mots français qui désignent l’eau, la nourriture, la douleur, le repos et une personne. Un Illuminé peut adresser un mot à un voisin éveillé, par exemple pour parler de l’eau quand il a soif. Ces mots peuvent circuler entre habitants et être utilisés dans les prières.' },
+          { label: 'Langue du joueur', icon: BookOpenText, text: 'L’Illumination donne aussi les mots français qui désignent l’eau, la nourriture, la douleur, le repos, une personne, le froid et la chaleur. Un Illuminé peut adresser un mot à un voisin éveillé, par exemple pour parler de l’eau quand il a soif. Ces mots peuvent circuler entre habitants et être utilisés dans les prières.' },
           { label: 'Répondre à une prière', icon: Sparkles, text: 'Le filtre Prières du journal de l’île permet d’ouvrir les paroles d’un croyant. Sa dernière prière exprime un besoin dans son vocabulaire. Répondez avec un mot qu’il connaît. Pour agir sur son environnement, utilisez vos pouvoirs sur la carte.' },
         ],
       },
@@ -243,7 +243,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Sauvegarder', icon: Save, text: 'La sauvegarde automatique se déclenche toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date de la dernière sauvegarde sur cet appareil, enregistrer tout de suite ou réessayer après une erreur.' },
           { label: 'Continuer après une absence', icon: House, text: 'L’île se met en pause au retour à l’accueil, à la fermeture du jeu ou quand l’onglet passe en arrière-plan. Continuer ouvre la carte à l’instant sauvegardé. Touchez Reprendre pour relancer la vitesse précédente, ou choisissez une autre vitesse.' },
           { label: 'Anciennes sauvegardes', icon: House, text: 'La durée d’une ancienne absence est fixée à la première ouverture de la sauvegarde. Continuer propose alors deux choix. Reprendre en pause conserve l’île à l’instant sauvegardé. Rejouer l’ancienne absence simule cette période à la vitesse enregistrée, puis ouvre la carte en pause. Pendant le calcul, Jouer maintenant en pause conserve les événements déjà rejoués.' },
-          { label: 'Nouvelle partie', icon: Plus, text: 'Depuis Partie ou l’accueil, choisissez Nouvelle partie. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
+          { label: 'Nouvelle partie', icon: Plus, text: 'Sur l’accueil ou dans Partie, choisissez la date de départ de la nouvelle partie. La température, le vent et les précipitations annoncés correspondent au début de la simulation. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
           { label: 'Guide de jeu', icon: CircleHelp, text: 'Rouvrez ce guide depuis le point d’interrogation en haut de l’écran ou depuis la légende.' },
         ],
       },
