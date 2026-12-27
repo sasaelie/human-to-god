@@ -7,7 +7,7 @@ import { safetyReserve, travelTimeToProvision } from './knownProvisions'
 import { routeTo } from './routes'
 import type { SurvivalChoice } from './survival'
 
-interface Recovery { decision: AgentDecision; thought: string }
+interface Recovery { decision: AgentDecision; thought: string; sustained: boolean }
 
 function provisionBenefit(view: AgentPerception, survival?: SurvivalChoice) {
   if (!survival || !survival.complete || survival.intent.searching || survival.intent.evidence !== 'seen') return
@@ -49,7 +49,7 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
   const tired = view.energy < PHYSIOLOGY.fatigueThreshold || body.sleepPressure || view.isSleeping && view.energy < 65
   if (here.protected && here.relievesStrain && (recovering && strain >= 25 || tired)) {
     const sleep = tired || view.energy < 75
-    return { decision: sleep ? { type: 'sleep' } : { type: 'idle', reason: 'thermalRelief' },
+    return { sustained: true, decision: sleep ? { type: 'sleep' } : { type: 'idle', reason: 'thermalRelief' },
       thought: sleep ? 'Ici, je suis protégé. Je reprends des forces avant de repartir.' :
         'Mon corps récupère à couvert. Je reste ici encore un moment.' }
   }
@@ -68,7 +68,7 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
     if (!path?.complete || path.distance < 0.1 || path.dangerSeconds) continue
     const walk = walkingDuration(body, path.seconds)
     const remaining = budget(walk)
-    const sustained = site.relievesStrain && (site.protected || site.improvesStrain)
+    const sustained = !!(site.relievesStrain && (site.protected || site.improvesStrain))
     const urgentTravel = action?.type === 'move' && (survival?.urgent || fixed)
     // A passing step can only earn one step of relief. A genuine recovery
     // requires a credible stopping site and time left before resuming the trip.
@@ -86,7 +86,7 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
     const gain = benefit - progressCost
     if (gain <= bestGain) continue
     bestGain = gain
-    best = { decision: { type: 'move', reason: 'anticipateExposure', direction: path.direction, waypoint: path.waypoint },
+    best = { sustained, decision: { type: 'move', reason: 'anticipateExposure', direction: path.direction, waypoint: path.waypoint },
       thought: site.protected ? 'Je peux atteindre un abri et récupérer avant de repartir.' :
         'Je rejoins un endroit où mon corps sera moins exposé.' }
   }

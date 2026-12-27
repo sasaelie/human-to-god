@@ -27,6 +27,14 @@ export function bodySignals(view: Body) {
 
 export type BodySignals = ReturnType<typeof bodySignals>
 
+/** Time for a detour that can actually remedy the exposure. Reserve a way back
+ * to food and water, and re-evaluate from the next observation after every step. */
+export function workWindow(state: BodySignals, returnFood: number, returnWater: number): number {
+  const untilInjury = state.thermalLoss > 0 ? state.signs.health / state.thermalLoss : Infinity
+  return Math.max(0, Math.min(state.foodTime - returnFood, state.waterTime - returnWater,
+    state.energyTime, untilInjury) - DECISION_SECONDS)
+}
+
 /** Independent damage sources add up, including when a reserve runs out during a journey. */
 export function injuryForecast(state: BodySignals, duration: number) {
   const starvation = Math.max(0, duration - state.foodTime) * PHYSIOLOGY.starvationDamagePerSecond

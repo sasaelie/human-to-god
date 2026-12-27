@@ -103,6 +103,14 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
     }
   }
   const recovery = !canFinish && chooseRecovery(view, state, survival)
+  // An alarm can make a task more useful. A real refuge is faster than
+  // construction, a marginally less windy step need not undo the work.
+  if ((!recovery || !recovery.sustained) && !canFinish && canPauseSupplies && load <= -THERMAL_STRAIN_DAMAGE &&
+      !state.deprived && !state.exhausted && !state.sleepPressure && !view.restHere?.relievesStrain) {
+    const heat = chooseCampCooking(view, survival, state)
+    if (heat) return select(heat.decision, { thought: heat.thought, camp: heat.camp,
+      interrupted: true, survival: survival?.intent })
+  }
   if (recovery) return select(recovery.decision, { thought: recovery.thought, interrupted: true, survival: survival?.intent })
   if (strain >= THERMAL_STRAIN_DAMAGE && canPauseSupplies && !canFinish) {
     if (!travelling && !survival?.urgent && view.anticipatedRelief && view.anticipatedRelief.improvesStrain !== false) {

@@ -152,3 +152,45 @@ test('un ingrédient qui redevient visible ne détourne pas un trajet alimentair
   assert.ok(chooseCampCooking({ ...view, lastAction: { ...previous, state: 'blocked' } }, trip))
   assert.ok(chooseCampCooking({ ...view, lastAction: previous }, undefined))
 })
+
+test('quand le froid blesse, apporter le bois après les pierres prépare un répit réel', () => {
+  const w = clearing(), h = w.humans[0], { stones, wood } = ingredients(w)
+  w.remains = []
+  w.weatherControl = 'wet'
+  Object.assign(h, { thermalLoad: -72, wetness: 100, hunger: 31, thirst: 31 })
+  stones[1].location = { kind: 'carried', humanId: h.id }
+  wood.location = { kind: 'ground', x: 8.5, y: 7.5 }
+  const game = illuminate(w)
+  game.advance(1)
+  assert.deepEqual(stones[1].location, stones[0].location)
+  game.advance(10)
+  assert.ok(w.fires?.some(f => f.hearth && f.fuel > 0))
+  assert.ok(!w.objects!.includes(wood))
+  assert.ok((h.thermalLoad ?? -100) > -55)
+  assert.ok(h.health > 94)
+  assert.ok(isValidWorld(JSON.parse(JSON.stringify(w))))
+})
+
+test('le besoin de chaleur ne crée aucune pierre, ne détourne ni d’une boisson urgente ni du danger', () => {
+  for (const obstacle of ['stone', 'water', 'fire']) {
+    const w = clearing(), h = w.humans[0], { stones } = ingredients(w)
+    w.remains = []
+    Object.assign(h, { thermalLoad: -66, wetness: 100 })
+    stones[1].location = { kind: 'carried', humanId: h.id }
+    if (obstacle === 'stone') delete stones[0].parts[0].fireStone
+    if (obstacle === 'water') {
+      h.thirst = 97
+      w.hydrologyVersion = 2
+      w.tiles[4 * w.width + 3].freshwater = 'spring'
+    }
+    if (obstacle === 'fire') w.fires = [{ cell: 4 * w.width + 4, fuel: 1, intensity: 1 }]
+    const game = illuminate(w)
+    game.advance(1)
+    assert.notDeepEqual(stones[1].location, stones[0].location)
+    if (obstacle === 'stone') {
+      game.advance(10)
+      assert.ok(!w.fires?.some(f => f.hearth))
+    } else if (obstacle === 'water') assert.ok((h.thirst ?? 100) < 70)
+    else assert.ok(Math.floor(h.x) !== 4 || Math.floor(h.y) !== 4)
+  }
+})
