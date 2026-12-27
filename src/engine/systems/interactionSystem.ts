@@ -291,6 +291,9 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   if (reliefFromWear > 0 && human.wornTrial) {
     if (!human.wornTrial.learned) {
       human.wornTrial.learned = true
+      const trialAt = human.wornTrial.at
+      const trace = human.decisionTrail?.find(item => item.at === trialAt)
+      if (trace) trace.relief = reliefFromWear
       const previousWarmth = human.hideWarmth ?? unknownRest
       human.hideWarmth = reinforced(world, human, brain, previousWarmth, {
         action: 'wornExposure', kind: 'wear', coldRelief: reliefFromWear, position: { x: human.x, y: human.y },

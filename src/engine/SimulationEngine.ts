@@ -3,6 +3,7 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
 import { refreshHuts } from './illumination/huts'
 import { updateCanoes } from './illumination/canoes'
@@ -74,6 +75,10 @@ function recordClimateChange(world: World, previousTime: number): void {
   }
 }
 
+export interface LearningOptions {
+  trace?: boolean
+}
+
 export class SimulationEngine {
   private remainder = 0
   private multiplier: SimulationSpeed = 1
@@ -108,6 +113,7 @@ export class SimulationEngine {
     readonly world: World,
     private readonly brain: AgentBrain = new NeuralLearningBrain(),
     clock?: SimulationClock,
+    private readonly learning: Readonly<LearningOptions> = {},
   ) {
     this.random = new SeededRandom(world.randomState)
     if (clock) {
@@ -185,6 +191,7 @@ export class SimulationEngine {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
+        finishTrace(human)
         learnFromRest(this.world, human, this.brain, emit)
         considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
@@ -200,6 +207,7 @@ export class SimulationEngine {
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
+        if (this.learning.trace !== false) recordTrace(human, view, decision, explanation, intention)
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)
         recordLocationSightings(human, view, workedPiece(this.world, human, view))

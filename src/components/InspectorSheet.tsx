@@ -13,6 +13,7 @@ import {
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
 import { effectiveCuriosity } from '../engine/brain/cognition'
+import { evidenceLabels, traceResult } from '../engine/brain/decisionTrace'
 import { memoryWindows, neuralMemoryCounts } from '../engine/brain/neuralMemory'
 import { gestureLabels } from '../engine/brain/materialLearning'
 import { implementNames, isImplementKind } from '../engine/implementUse'
@@ -342,6 +343,14 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      {!!human.decisionTrail?.length && <section>
+        <h3>Du choix au résultat</h3>
+        {human.decisionTrail.slice().reverse().map(trace => <p className="obs-memory-example" key={trace.at}>
+          <strong>{evidenceLabels[trace.source]} · il y a {coordinate.format(Math.max(0, at - trace.at))} s</strong>
+          {trace.intent} {traceResult(human, trace)}
+          {trace.relief !== undefined && <> Le froid a ensuite diminué sous la peau.</>}
+        </p>)}
+      </section>}
       <SensoryLessons human={human} />
       {human.apparitionMemory && <section>
         <h3>Rencontres avec les apparitions</h3>
