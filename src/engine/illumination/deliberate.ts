@@ -111,7 +111,8 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
     if (heat) return select(heat.decision, { thought: heat.thought, camp: heat.camp,
       interrupted: true, survival: survival?.intent })
   }
-  if (recovery) return select(recovery.decision, { thought: recovery.thought, interrupted: true, survival: survival?.intent })
+  if (recovery) return select(recovery.decision, { thought: recovery.thought, interrupted: true,
+    refugeTrip: recovery.trip, survival: survival?.intent })
   if (strain >= THERMAL_STRAIN_DAMAGE && canPauseSupplies && !canFinish) {
     if (!travelling && !survival?.urgent && view.anticipatedRelief && view.anticipatedRelief.improvesStrain !== false) {
       const thought = load < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :

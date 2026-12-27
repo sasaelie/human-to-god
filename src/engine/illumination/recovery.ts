@@ -1,14 +1,15 @@
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { finishShortRest, walkingDuration, type BodySignals } from '../brain/bodySignals'
 import { availablePause, outlook } from '../brain/outlook'
-import { recallStrength } from '../brain/refugeMemory'
+import { recallStrength, sameRefuge } from '../brain/refugeMemory'
+import type { RefugeTrip } from './mind'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
 import { restHorizon, THERMAL_STRAIN_DAMAGE, type RestSite } from '../exposure'
 import { safetyReserve, travelTimeToProvision } from './knownProvisions'
 import { observesCell, routeTo } from './routes'
 import type { SurvivalChoice } from './survival'
 
-interface Recovery { decision: AgentDecision; thought: string; sustained: boolean }
+interface Recovery { decision: AgentDecision; thought: string; sustained: boolean; trip?: RefugeTrip }
 
 function possibleStops(view: AgentPerception, here: NonNullable<AgentPerception['restHere']>) {
   const sites: (RestSite & { recall?: number })[] = [...(view.restSites ?? [])]
@@ -97,11 +98,16 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
     const benefit = site.equilibrium === undefined
       ? site.healthSaved * duration / restHorizon - body.thermalLoss * walk : onward.loss - waiting.loss
     // Do not chase tiny changes in the wind while following real leads.
-    const progressCost = fixed ? 0.5 * (2 * walk + duration) : DECISION_SECONDS * 0.15
+    const trip: RefugeTrip | undefined = sustained ? { x: site.x, y: site.y, distance: path.distance,
+      against: (view.thermalLoad ?? 0) < 0 ? 'cold' : 'heat' } : undefined
+    const prior = view.illuminationMind?.refugeTrip
+    const approaching = trip && prior && prior.against === trip.against && sameRefuge(prior, trip) &&
+      path.distance + 0.05 < prior.distance && view.lastAction?.kind === 'move' && view.lastAction.distance > 0
+    const progressCost = fixed && !approaching ? 0.5 * (2 * walk + duration) : DECISION_SECONDS * 0.15
     const gain = benefit * (site.recall ?? 1) - progressCost
     if (gain <= bestGain) continue
     bestGain = gain
-    best = { sustained, decision: { type: 'move', reason: site.recall ? 'thermalRecall' : 'anticipateExposure',
+    best = { sustained, trip, decision: { type: 'move', reason: site.recall ? 'thermalRecall' : 'anticipateExposure',
       direction: path.direction, waypoint: path.waypoint },
       thought: site.recall ? 'Je retourne vérifier si le lieu où je me sentais mieux peut encore me protéger.' :
         site.protected ? 'Je peux atteindre un abri et récupérer avant de repartir.' :

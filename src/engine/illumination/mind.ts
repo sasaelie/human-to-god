@@ -15,6 +15,13 @@ export interface Landmark extends Position {
   at: number
 }
 
+/** Last actual recovery leg. Its preference expires on the very next
+ * assessment unless the remaining accessible path has shortened. */
+export interface RefugeTrip extends Position {
+  against: 'cold' | 'heat'
+  distance: number
+}
+
 export const pursuits = ['workshop', 'hut', 'canoe', 'conversation', 'courtship', 'exploration', 'survey', 'shelter', 'experiment'] as const
 export type Pursuit = typeof pursuits[number]
 
@@ -42,6 +49,7 @@ export interface IlluminationMind {
   thought?: string
   history?: string[]
   suspended?: true
+  refugeTrip?: RefugeTrip
   work?: { name: WorkName; paused?: true; cell?: number }
 }
 
@@ -62,6 +70,7 @@ export interface Intention {
   survival?: SurvivalIntent
   project?: ShelterProject
   interrupted?: boolean
+  refugeTrip?: RefugeTrip
 }
 
 export type ReportIntention = (intention: Intention) => void
@@ -110,12 +119,16 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     if (intention?.survival && intention.survival.need === mind.survival?.need) thought = 'Je reprends ma recherche. ' + thought
     else if (intention?.project && mind.project) thought = 'Je reprends mon projet. ' + thought
   }
-  if (intention?.interrupted && (intention.survival || mind.survival || mind.project)) mind.suspended = true
+  if (intention?.interrupted && (mind.survival || mind.project)) mind.suspended = true
   else if (committed && !intention?.interrupted) delete mind.suspended
+  if (intention?.refugeTrip && committed && decision.type === 'move') mind.refugeTrip = { ...intention.refugeTrip }
+  else delete mind.refugeTrip
   const feedback = describeActionOutcome(outcome)
   if (!committed && intention && !feedback) thought = 'Je dois réévaluer mon action. ' + thought
   if (intention?.survival) {
-    mind.survival = intention.survival
+    // Seeing a possible new target while taking shelter is not the same as
+    // pursuing it. Preserve the interrupted goal, but still log negative evidence.
+    if (committed && !intention.interrupted) mind.survival = intention.survival
     if (intention.survival.rejected?.length) mind.checkedSites = intention.survival.rejected
     else delete mind.checkedSites
   }

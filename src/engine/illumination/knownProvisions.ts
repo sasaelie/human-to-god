@@ -65,7 +65,7 @@ function supplySeenAt(view: AgentPerception, need: Need, site: Readonly<Position
 }
 
 function checkedSites(view: AgentPerception, previous?: Readonly<SurvivalIntent>): CheckedSite[] {
-  const prior = previous?.rejected ?? view.illuminationMind?.checkedSites ?? []
+  const prior = view.illuminationMind?.checkedSites ?? previous?.rejected ?? []
   const sites = prior.filter(site => view.time - site.at < RESOURCES.regrowthSeconds)
   function check(need: Need, site: Position) {
     if (!sites.some(s => s.need === need && distance(site, s) < 1) && disprovedResource(view, need, site))

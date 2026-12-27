@@ -9,6 +9,8 @@ import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { recallStrength, maxRefuges } from '../src/engine/brain/refugeMemory'
 import { rememberTerrain } from '../src/engine/illumination/explorationMemory'
 import { chooseRecovery } from '../src/engine/illumination/recovery'
+import { recordIntention } from '../src/engine/illumination/mind'
+import type { SurvivalChoice } from '../src/engine/illumination/survival'
 import { bodySignals } from '../src/engine/brain/bodySignals'
 import { isValidWorld } from '../src/storage/validateWorld'
 
@@ -108,4 +110,41 @@ test('souvenirs bornés et validés, une ancienne sauvegarde sans ce champ reste
   assert.equal(isValidWorld(w), false)
   h.refuges = [{ ...sample, confidence: Infinity }]
   assert.equal(isValidWorld(w), false)
+})
+
+test('une piste envisagée pendant un détour ne remplace pas le trajet réellement entrepris', () => {
+  const { w, h } = setup()
+  h.illuminationMind = { survival: { since: 0, need: 'water', destination: { id: 'rive', x: 15, y: 7 } } }
+  h.x = 13
+  const v = perceive(w, h)
+  const leg = { x: 7.5, y: 7.5, distance: 5.5, against: 'cold' } as const
+  const direction = { x: -1, y: 0 }
+  h.activity = 'acting'
+  recordIntention(h, v, { type: 'move', reason: 'anticipateExposure', direction }, {
+    interrupted: true, thought: 'Je vais à couvert.', refugeTrip: leg,
+    survival: { since: 0, need: 'food', destination: { id: 'proie', x: 18, y: 7 } },
+  }, '')
+  assert.equal(h.illuminationMind.survival?.destination?.id, 'rive')
+  assert.deepEqual(h.illuminationMind.refugeTrip, leg)
+  recordIntention(h, perceive(w, h), { type: 'idle' }, { thought: 'Je suis arrivé.' }, '')
+  assert.equal(h.illuminationMind.refugeTrip, undefined)
+})
+
+test('se rapprocher vraiment de la grotte compte face à une piste facultative, sans forcer une attente ni ignorer une urgence', () => {
+  const { w, h } = setup()
+  Object.assign(h, { x: 12.5, thermalLoad: -72, wetness: 100, hunger: 80, thirst: 40 })
+  const v = perceive(w, h)
+  const body = bodySignals(v)
+  const first = chooseRecovery(v, body)
+  assert.ok(first?.trip)
+  const water: SurvivalChoice = { intent: { need: 'water', since: 0, evidence: 'seen', destination: { id: 'rive', x: 24, y: 7 } },
+    arrivalSeconds: 8, complete: true, urgent: false, reason: 'Je vais boire.',
+    decision: { type: 'move', direction: { x: 1, y: 0 }, reason: 'approach' } }
+  const walk = { at: 0, kind: 'move', state: 'walking', direction: { x: -1, y: 0 },
+    position: { x: h.x + 1, y: h.y }, distance: 1 } as const
+  const approaching = { ...v, lastAction: walk, illuminationMind: { refugeTrip: { ...first.trip, distance: first.trip.distance + 1 } } }
+  assert.ok(chooseRecovery(approaching, body, water)?.trip)
+  assert.equal(chooseRecovery({ ...approaching, lastAction: { ...walk, distance: 0, state: 'blocked' } }, body, water)?.trip, undefined)
+  assert.equal(chooseRecovery(approaching, body, { ...water, urgent: true }), undefined)
+  assert.equal(chooseRecovery({ ...approaching, restSites: [], refuges: [] }, body, water), undefined)
 })

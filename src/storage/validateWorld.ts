@@ -224,6 +224,7 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
       !optional(value.visited, items => list(items, place, 16)) ||
       !optional(value.occupation, o => record(o) && pursuits.some(kind => kind === o.focus) && at(o.since) &&
         record(o.attempted) && Object.entries(o.attempted).every(([key, time]) => pursuits.some(kind => kind === key) && at(time))) ||
+      !optional(value.refugeTrip, t => record(t) && inside(t) && nonNegative(t.distance) && (t.against === 'cold' || t.against === 'heat')) ||
       !optional(value.suspended, s => s === true) || !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
       !optional(value.landmarks, l => list(l, p => record(p) && inside(p) && need(p.kind) && at(p.at), 12))) return false
   return optional(value.survival, s => record(s) && need(s.need) && at(s.since) && optional(s.lastLevel, gauge) &&
