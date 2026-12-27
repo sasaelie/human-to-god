@@ -1,5 +1,6 @@
 import { alternativeRetreat, recordRetreat } from '../src/engine/brain/retreat'
 import { WILDLIFE } from '../src/engine/constants'
+import { travelClock } from '../src/engine/bodyMotion'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
@@ -260,6 +261,72 @@ test('un témoin réserve son alerte à quelqu’un qui n’a pas déjà vu la m
   assert.equal(outside.cooperation?.warning?.fromId, scout.id)
   assert.equal(outside.cooperation?.witnesses, undefined)
   assert.equal(outside.knowledge.predator.confidence, 0)
+})
+
+test('la victime vue hors de portée de voix reste identifiée quand elle se rapproche, même dans une foule', () => {
+  for (const crowd of [0, 10]) {
+    const world = clearing()
+    const scout = resident(world, 'Jo', 3.1)
+    for (let i = 0; i < crowd; i++) resident(world, 'Témoin ' + i, 5, 7 + 0.3 * i)
+    const victim = resident(world, 'Lia', 9.7)
+    const stranger = resident(world, 'Tao', 1)
+    bite(world)
+    const witnesses = scout.cooperation?.witnesses
+    assert.ok(witnesses && witnesses.includes(victim.id))
+    assert.ok(witnesses.length <= 8)
+    victim.x = 8.5
+    world.elapsedSeconds = 1
+    applyDecision(world, scout, { type: 'warnPeer', targetId: victim.id }, local, low)
+    assert.equal(victim.cooperation?.warning, undefined)
+    if (!crowd) {
+      const alert = local.decide(perceive(world, scout), low)
+      assert.deepEqual(alert, { type: 'warnPeer', targetId: stranger.id })
+    }
+  }
+})
+
+test('avoir vu une ancienne morsure ne donne aucun crédit rétroactif à une alerte reçue plus tard', () => {
+  const world = clearing()
+  const victim = resident(world, 'Lia', 9.7)
+  const left = resident(world, 'Jo', 4)
+  const right = resident(world, 'Tao', 15)
+  bite(world)
+  assert.ok(right.cooperation?.sighting)
+  assert.ok(!left.cooperation?.witnesses?.includes(right.id))
+  world.elapsedSeconds = 1
+  right.x = 8
+  applyDecision(world, left, { type: 'warnPeer', targetId: right.id }, local, low)
+  assert.ok(right.cooperation.warning)
+  const before = structuredClone(right.cooperation)
+  assert.equal(before.warning?.confirmed, undefined)
+  assert.equal(before.ties, undefined)
+  world.elapsedSeconds = 3.1
+  const motion = world.animals[0].motion
+  assert.ok(motion)
+  motion.biteCooldown = 0
+  victim.x = 9.6
+  bite(world)
+  assert.ok(right.cooperation.warning.confirmed)
+  assert.equal(right.cooperation.ties?.[0]?.id, left.id)
+})
+
+test('le témoin apprend la position et l’instant du contact pendant la marche, avant la fin du pas', () => {
+  const world = clearing()
+  const victim = resident(world, 'Lia', 9.7)
+  const leaving = resident(world, 'Jo', 2.64)
+  const arriving = resident(world, 'Tao', 2.74)
+  const paths = new Map([
+    [leaving, { from: { x: 2.74, y: 8.5 }, to: { x: 2.64, y: 8.5 }, clock: travelClock(0.05) }],
+    [arriving, { from: { x: 2.64, y: 8.5 }, to: { x: 2.74, y: 8.5 }, clock: travelClock(0.05) }],
+  ])
+  const wolf = world.animals[0]
+  const contact = { predatorId: wolf.id, humanId: victim.id, at: 0.01, damage: 25,
+    predatorPosition: { x: 9.54, y: 8.5 }, victimPosition: { x: 9.69, y: 8.5 } }
+  observeWolfBites(world, [contact], local, undefined, paths)
+  assert.equal(arriving.cooperation, undefined)
+  assert.equal(leaving.cooperation?.sighting?.at, contact.at)
+  assert.equal(leaving.cooperation?.sighting?.x, contact.predatorPosition.x)
+  assert.ok(world.journal?.some(e => e.humanId === leaving.id && e.at === contact.at))
 })
 
 test('après deux fuites sans gagner de distance, tenter une autre direction reste lié au poursuivant observé', () => {

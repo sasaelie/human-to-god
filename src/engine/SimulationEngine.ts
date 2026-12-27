@@ -328,7 +328,7 @@ export class SimulationEngine {
       }) : []
       if (later.length) {
         learnFromBites(this.world, later, this.brain, emit, climate.temperature)
-        observeWolfBites(this.world, later, this.brain, emit)
+        observeWolfBites(this.world, later, this.brain, emit, paths)
         archivePredationDeaths(this.world, later, humanLife)
       }
       settleRecovery(humanLife, later)
