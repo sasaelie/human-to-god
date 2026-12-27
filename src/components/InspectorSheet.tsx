@@ -22,7 +22,8 @@ import { gestureLabels } from '../engine/brain/materialLearning'
 import { implementNames, isImplementKind } from '../engine/implementUse'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
 import type { MaterialAction } from '../types/materials'
-import type { NeuralKind } from '../types/neural'
+import type { NeuralKind, SleepMemory } from '../types/neural'
+import { sleepThresholds } from '../engine/brain/sleepLearning'
 import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { PHYSIOLOGY } from '../engine/constants'
@@ -319,6 +320,35 @@ function SensoryLessons({ human }: { human: Human }) {
   </section>
 }
 
+function SleepPanel({ memory, at }: { memory?: SleepMemory; at: number }) {
+  const title = <h3>Apprentissage pendant le sommeil</h3>
+  if (!memory) return <section>{title}
+    <p>Après trois secondes de sommeil continu, cet humain peut revoir un souvenir personnel. Il peut en revoir jusqu’à trois par période de sommeil.</p>
+  </section>
+  const { last, session } = memory
+  const since = (time: number) => coordinate.format(Math.max(0, at - time))
+  const next = session && sleepThresholds[session.rounds]
+  const close = last && decimal.format(last.before) === decimal.format(last.after)
+  return (
+    <section>
+      {title}
+      {session && <p>Sommeil continu · {since(session.since)} s
+        {next && <> · Prochaine occasion à {next} s</>}
+      </p>}
+      <dl className="obs-memory-horizons">
+        <div><dt>Expériences revues</dt><dd><strong className="obs-number">{memory.episodes}</strong></dd></div>
+        <div><dt>Étapes de trajet réévaluées</dt><dd><strong className="obs-number">{memory.routes}</strong></dd></div>
+      </dl>
+      {last ? <p className="obs-memory-example">
+        <strong>{experienceLabel(last.kind)} · souvenir revu il y a {since(last.at)} s</strong>
+        Expérience vécue il y a {since(last.experiencedAt)} s.<br />
+        {close ? <>Estimation {last.after > last.before ? 'en hausse' : 'en baisse'} de moins de 0,01.</>
+          : <>Effet attendu dans ces conditions · {decimal.format(last.before)} → {decimal.format(last.after)} (de −1 à +1).</>}
+      </p> : <p>Aucune expérience réexaminée pour l’instant. Il faut un souvenir personnel encore disponible.</p>}
+    </section>
+  )
+}
+
 function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number; contacts: Record<string, string>; pilot?: SmolPilot }) {
   const memory = human.neuralMemory
   const windows = memoryWindows(human.illuminatedAtAge !== undefined)
@@ -347,17 +377,7 @@ function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number;
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
-      <section>
-        <h3>Apprentissage pendant le sommeil</h3>
-        {!human.consolidation ? <p>Au prochain sommeil, cet humain pourra revoir jusqu’à trois expériences encore en mémoire. La première demande trois secondes de sommeil continu.</p> : <>
-        {human.consolidation.session && <p>Sommeil continu · {coordinate.format(at - human.consolidation.session.since)} s</p>}
-        <p>Expériences revues · {human.consolidation.episodes} · Étapes de trajet réévaluées · {human.consolidation.routes}</p>
-        {human.consolidation.last ? <p className="obs-memory-example">
-          <strong>{experienceLabel(human.consolidation.last.kind)} · il y a {coordinate.format(at - human.consolidation.last.at)} s</strong>
-          Effet estimé dans la situation vécue, de {decimal.format(human.consolidation.last.before)} à {decimal.format(human.consolidation.last.after)} sur une échelle de −1 à +1.
-        </p> : <p>Après trois secondes de sommeil sans interruption, la personne peut revoir une expérience encore en mémoire.</p>}
-        </>}
-      </section>
+      <SleepPanel memory={human.consolidation} at={at} />
       {!!human.planning?.rows.length && <section>
         <h3>Anticipation des trajets</h3>
         <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
