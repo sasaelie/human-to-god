@@ -365,6 +365,26 @@ function findRoute(view: AgentPerception, target: Readonly<Position>, reach: num
     if (route || !allowFrontier) return route
     missingLink = true
   }
+  // A local estimate may end inside the field of view only if it can continue beyond it.
+  // Each step decreases squared distance to the lead. Cache shared branches of the search.
+  let extensions: Uint8Array | undefined
+  function opensBeyondSight(pos: Position): boolean {
+    if (!nav || !remembered) return true
+    for (const [dx, dy] of cardinal) {
+      if (dx * (target.x - pos.x) + dy * (target.y - pos.y) <= 0.5) continue
+      const next = { x: pos.x + dx, y: pos.y + dy }
+      const cell = indexOf(nav, next)
+      if (cell < 0 || nav.cells[cell] === unseen) {
+        const ground = remembered(Math.floor(next.x), Math.floor(next.y))
+        if (ground === unseen || (!missingLink && ground === open)) return true
+      } else if (!missingLink && nav.cells[cell] === open && cell !== origin) {
+        extensions ??= new Uint8Array(nav.cells.length)
+        if (!extensions[cell]) extensions[cell] = opensBeyondSight(next) ? 1 : 2
+        if (extensions[cell] === 1) return true
+      }
+    }
+    return false
+  }
   let best = Infinity, chosen = -1, end: Position | undefined, onward = 0
   for (const node of tree.reached) {
     const pos = node === origin ? { x: view.x, y: view.y } : centerOf(nav,node)
@@ -375,14 +395,7 @@ function findRoute(view: AgentPerception, target: Readonly<Position>, reach: num
       if (estimate >= best) continue
       // A partial route must lead beyond sight. An already surveyed cul-de-sac is not progress
       // just because it is closer to a rumoured resource on the far side of the water.
-      if (remembered && !cardinal.some(([dx, dy]) => {
-        if (dx * (target.x - pos.x) + dy * (target.y - pos.y) <= 0) return false
-        const next = { x: pos.x + dx, y: pos.y + dy }
-        const cell = indexOf(nav, next)
-        if (cell >= 0 && nav.cells[cell] !== unseen) return false
-        const ground = remembered(Math.floor(next.x), Math.floor(next.y))
-        return ground === unseen || (!missingLink && ground === open)
-      })) continue
+      if (remembered && !opensBeyondSight(pos)) continue
       // Approximate only the unseen leg. The endpoint and first movement are on observed, connected ground.
       best = estimate; chosen = node; end = pos; onward = remaining
       continue

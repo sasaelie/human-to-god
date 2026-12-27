@@ -43,7 +43,7 @@ La réévaluation s’inspire de Dyna-Q+. Elle réutilise des transitions effect
 
 1. Ouvrir la préversion avec `?seed=920&layout=landscape` et commencer une nouvelle partie dans cet emplacement de test.
 2. Sélectionner Naïa, près du centre de l’île principale, puis passer à ×10. Ne donner aucune révélation.
-3. Mettre en pause à 0 h le deuxième jour et ouvrir **Fiche → Mémoire**. À la 113ᵉ seconde simulée, Naïa goûte des baies ambrées. À la 117ᵉ, elle la réexamine pendant son sommeil. L’effet prévu dans cette situation passe de 0,69 à 0,71. Les baies sont consommées une seule fois et le souvenir garde sa date.
+3. Mettre en pause vers 10 h le premier jour et ouvrir **Fiche → Mémoire**. À la 14ᵉ seconde simulée, Naïa a une expérience de l’eau douce. À la 42ᵉ, elle la réexamine pendant son sommeil. L’effet prévu dans cette situation passe de 0,69 à 0,73. L’eau consommée et l’âge du souvenir ne changent pas.
 4. Le test `tests/sleepLearning.test.ts` compare aussi deux versions du même individu après un repas. Les signaux corporels, les connaissances explicites et les observations restent identiques. Une fois les souvenirs courts et moyens expirés, les poids ajustés pendant le sommeil peuvent encore faire basculer une décision serrée entre boire et manger.
 
 ### Limites du modèle de langage
