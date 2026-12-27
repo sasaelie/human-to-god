@@ -4,7 +4,7 @@ import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SmolPilot } from '../src/lab/pilot'
 import { labCache } from '../src/lab/assets'
-import { assetRequest, fetchAsset, InstallationError, verifiedBytes } from '../src/lab/localAssets'
+import { assetRequest, downloadAsset, fetchAsset, InstallationError, verifiedBytes } from '../src/lab/localAssets'
 import type { Request, ResponseMessage } from '../src/lab/messages'
 
 function pilotIsland(t: TestContext) {
@@ -127,6 +127,23 @@ test('un refus du serveur est identifié sur la fiche et un nouvel essai réinit
   assert.equal(pilot.snapshot().error, undefined)
   mock.mock.mockImplementation(async () => new Response('ok', { headers: { 'content-type': 'application/wasm' } }))
   assert.equal(await (await fetchAsset(request, 'wasm')).text(), 'ok')
+})
+
+test('une coupure précoce déclenche un seul nouvel essai, sans répéter un refus ni un gros transfert', async t => {
+  const asset = assetRequest('weights', '/assets/runtime.wasm', 'https://preview.example/assets/worker.js')
+  const request = () => downloadAsset(asset, 'weights', () => {})
+  const connection = t.mock.method(globalThis, 'fetch', async (): Promise<Response> => { throw new TypeError('coupure') })
+  await assert.rejects(request(), /coupure/)
+  assert.equal(connection.mock.callCount(), 2)
+  connection.mock.mockImplementation(async () => new Response(null, { status: 403 }))
+  await assert.rejects(request(), InstallationError)
+  assert.equal(connection.mock.callCount(), 3)
+  connection.mock.mockImplementation(async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(3_000_000)) },
+    pull(controller) { controller.error(new TypeError('interruption')) },
+  })))
+  await assert.rejects(request(), /interruption/)
+  assert.equal(connection.mock.callCount(), 4)
 })
 
 test('fichier tronqué, corrompu ou surdimensionné rejeté avant toute utilisation du modèle', async () => {

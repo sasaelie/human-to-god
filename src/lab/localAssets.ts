@@ -2,6 +2,7 @@ import { downloadSize, files, labCache, modelRoot, type Part } from './assets'
 import type { LabError } from './messages'
 
 export class InvalidAsset extends Error {}
+const maxRetryBytes = 2_500_000
 
 export class InstallationError extends Error {
   constructor(readonly reason: LabError, readonly part?: Part) { super(reason) }
@@ -24,6 +25,7 @@ export async function fetchAsset(request: Request, part: Part): Promise<Response
       response.status === 401 || response.status === 403 || response.headers.get('content-type')?.startsWith('text/html'))) {
     throw new InstallationError('access', part)
   }
+  if (response.status === 408 || response.status >= 500) throw new TypeError('Service indisponible')
   if (!response.ok) throw new InstallationError('download', part)
   return response
 }
@@ -55,6 +57,24 @@ export async function verifiedBytes(response: Response, expected: { size: number
   return data.buffer
 }
 
+/** A transient failure may be retried once, before a costly transfer. Keep permission,
+ * integrity and storage failures distinct and never restart a large download silently. */
+export async function downloadAsset(request: Request, part: Part, notify: (bytes: number) => void): Promise<ArrayBuffer> {
+  let received = 0
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const source = await fetchAsset(request, part)
+      return await verifiedBytes(source, files[part], bytes => {
+        received = bytes
+        notify(bytes)
+      })
+    } catch (error) {
+      if (attempt > 0 || received > maxRetryBytes || !(error instanceof TypeError)) throw error
+      await new Promise(resolve => setTimeout(resolve, 750))
+    }
+  }
+}
+
 export async function loadAssets(wasmUrl: string, progress: (percent: number) => void) {
   const cache = await caches.open(labCache).catch(() => { throw new InstallationError('storage') })
   let previous = -1, received = 0
@@ -76,8 +96,7 @@ export async function loadAssets(wasmUrl: string, progress: (percent: number) =>
     }
     let buffer: ArrayBuffer
     try {
-      const source = cached ?? await fetchAsset(resource, part)
-      buffer = await verifiedBytes(source, descriptor, update)
+      buffer = cached ? await verifiedBytes(cached, descriptor, update) : await downloadAsset(resource, part, update)
     } catch (error) {
       if (cached) await cache.delete(key)
       if (error instanceof InstallationError) throw error

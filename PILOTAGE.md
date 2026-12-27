@@ -68,4 +68,6 @@ Dans un autre terminal, avec Chromium installé pour Playwright, `node scripts/c
 
 En 0.23.0, l’installation omettait la session de partage lors de la demande du moteur WebAssembly. Vercel redirigeait cette requête vers la connexion. En 0.23.1, seul le moteur servi par le site du jeu peut utiliser sa session. Les fichiers externes restent chargés sans cookies ni référent. Le contrôle de taille et d’empreinte s’applique aussi aux fichiers déjà en cache.
 
+Une coupure réseau au début du transfert peut déclencher une seconde tentative après 750 ms. Cette reprise automatique est limitée aux 2,5 premiers Mo de chaque fichier. Si une erreur persiste, la fiche précise le fichier concerné. Le prochain chargement réutilise les fichiers complets et vérifiés.
+
 Pour vérifier une préversion, fournir son lien de partage valide dans la variable d’environnement temporaire `SMOL_PREVIEW_URL` et exécuter `BROWSER=webkit SMOL_DOWNLOAD=1 node scripts/check-control.mjs`. Ne pas enregistrer le lien dans le dépôt. Un test limité à l’ouverture de la fiche ne détecte pas un refus d’accès au moteur.
