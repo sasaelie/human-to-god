@@ -1,7 +1,7 @@
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
 import { CALL_RANGE, DISPLAY_RANGE, alreadyAlerted, recent } from '../brain/collectiveChoice'
-import { WILDLIFE } from '../constants'
+import { CONTACT_LIMIT, WILDLIFE } from '../constants'
 import { alternativeRetreat } from '../brain/retreat'
 import type { KnownRoute } from './routes'
 
@@ -24,7 +24,7 @@ export function threatPressure(view: AgentPerception, predator: PerceivedEntity,
   const approach = range > 0 && heading !== undefined
     ? (Math.cos(heading) * dx + Math.sin(heading) * dy) / range : 0
   const horizon = 6 + 4 * approach
-  const pressure = range <= WILDLIFE.contactRange ? 1 : unit((horizon - range) / (horizon - WILDLIFE.contactRange))
+  const pressure = range <= CONTACT_LIMIT.wildlife ? 1 : unit((horizon - range) / (horizon - WILDLIFE.contactRange))
   // A barrier seen from the observer does not also stand between the wolf and its other possible victims.
   return predator.directPathBlocked && observer.x === view.x && observer.y === view.y ? pressure * 0.08 : pressure
 }

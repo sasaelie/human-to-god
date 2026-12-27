@@ -4,7 +4,7 @@ import { preparationDelay } from '../brain/outlook'
 import { foragingClues } from '../brain/foragingMemory'
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { DECISION_SECONDS, HYDRATION, RESOURCES, WILDLIFE } from '../constants'
+import { CONTACT_LIMIT, DECISION_SECONDS, HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { materialReach } from '../materials'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { SECONDS_PER_DAY } from '../worldUnits'
@@ -85,7 +85,7 @@ function updateHunt(view: AgentPerception, previous?: Readonly<SurvivalIntent>):
   if (!prior) return
   const quarry = view.nearby.find(subject => subject.kind === 'prey' && subject.id === prior.id)
   if (prior.retryAt !== undefined) {
-    if (view.time < prior.retryAt && !(quarry?.inReach && prior.distance > WILDLIFE.contactRange)) return { ...prior }
+    if (view.time < prior.retryAt && !(quarry?.inReach && prior.distance > CONTACT_LIMIT.wildlife)) return { ...prior }
     return
   }
   if (!quarry || previous?.destination?.id !== prior.id) return

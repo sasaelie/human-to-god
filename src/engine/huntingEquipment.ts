@@ -1,7 +1,7 @@
 import { acceptsStock, functionalImplement, useImplement, workingImplement } from './implementUse'
 import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
-import { WILDLIFE } from './constants'
+import { CONTACT_LIMIT } from './constants'
 import { applyInjury } from './bodyHealth'
 import { materialKinds, type ImplementPractice, type MaterialKind, type MaterialObject, type MaterialOpportunity, type MaterialPart } from '../types/materials'
 import type { Animal, Human, World } from '../types/simulation'
@@ -217,7 +217,7 @@ export function huntWolfWithImplement(world: World, human: Human, wolfId: string
   if (!world.humans.includes(human) || human.health <= 0 || human.energy < 2 ||
       workingImplement(world, human, 'huntingStaff')?.id !== staffId) return
   const wolf = world.animals.find(a => a.id === wolfId && a.species === 'wolf' && (a.health ?? 100) > 0)
-  if (!wolf || Math.hypot(wolf.x - human.x, wolf.y - human.y) > WILDLIFE.contactRange ||
+  if (!wolf || Math.hypot(wolf.x - human.x, wolf.y - human.y) > CONTACT_LIMIT.wildlife ||
       !canSeeAcrossRelief(world, human, wolf)) return
   const island = world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x)]?.island
   if (!island || traversableFraction(world, human, wolf, tile =>

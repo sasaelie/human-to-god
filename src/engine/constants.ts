@@ -72,5 +72,15 @@ export const WILDLIFE = {
   huntFood: 60,
 } as const
 
+// Movement still aims at the exact physical radius. When checking arrival,
+// subtracting world positions can put two JS runtimes on opposite sides of
+// the same edge. This tolerance in cells is far below the movement cutoff.
+const contactRoundoff = 1e-11
+export const CONTACT_LIMIT = {
+  wildlife: WILDLIFE.contactRange + contactRoundoff,
+  water: HYDRATION.drinkRadius + contactRoundoff,
+  berry: RESOURCES.eatRadius + contactRoundoff,
+} as const
+
 /** Seconds of uninterrupted sleep before successive memory reviews. */
 export const sleepThresholds = [3, 7, 11] as const

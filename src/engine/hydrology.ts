@@ -1,5 +1,5 @@
 import { worldCaves } from './caves'
-import { HYDRATION } from './constants'
+import { CONTACT_LIMIT, HYDRATION } from './constants'
 import { isFlooded } from './disasterTerrain'
 import type { IslandId, Position, Tile, WaterKind, World } from '../types/simulation'
 import { approachContact, traversableFraction } from './terrainMovement'
@@ -284,7 +284,7 @@ function observeDrinkSite(world: World, position: Position, site: DrinkSite, can
   const bank = { x: position.x + dx * edge, y: position.y + dy * edge }
   if (traversableFraction(world, position, bank, canApproach) !== 1) return { ...site, directPathBlocked: true }
   const range = Math.hypot(dx, dy)
-  if (range <= HYDRATION.drinkRadius) return site
+  if (range <= CONTACT_LIMIT.water) return site
   return { ...site, contact: approachContact(position, site, HYDRATION.drinkRadius) }
 }
 
@@ -320,7 +320,7 @@ export function nearbyDrinkSites(world: World, position: Position, radius: numbe
   const banks = allFresh ? new Map<number, RankedSite>() : undefined
   const contacts: DrinkSite[] = []
   const bankColumns = Math.ceil(world.width / bankSize)
-  const drinkRangeSquared = HYDRATION.drinkRadius ** 2
+  const drinkRangeSquared = CONTACT_LIMIT.water ** 2
   const limit = radius * radius
   const consider = (site: DrinkSite) => {
     const dx = site.x - position.x, dy = site.y - position.y, squared = dx * dx + dy * dy

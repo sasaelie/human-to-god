@@ -34,7 +34,7 @@ import { ordinaryNavigationRadius, perceiveNavigation, routeTo } from '../illumi
 import { observeOrdinaryExploration } from '../ordinaryExploration'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { canEnterCave } from '../caves'
-import { HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
+import { CONTACT_LIMIT, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
 import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
@@ -89,11 +89,11 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   if (target.kind === 'prey' || target.kind === 'predator') {
     // Land animals can only make physical contact across dry land on their island.
     const island = world.tiles[Math.floor(target.y) * world.width + Math.floor(target.x)].island
-    inReach = direct && distance <= WILDLIFE.contactRange && island !== null &&
+    inReach = direct && distance <= CONTACT_LIMIT.wildlife && island !== null &&
       traversableFraction(world, human, target, tile => tile.island === island &&
         tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') === 1
   } else {
-    inReach = direct && distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
+    inReach = direct && distance <= (target.kind === 'human' ? socialRadius : CONTACT_LIMIT.berry)
   }
   const contact = direct && !inReach && 'regrowthRemaining' in target ? approachContact(human, target, RESOURCES.eatRadius) : undefined
   const blocked = !direct || contact && (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact))
@@ -148,7 +148,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const visit = (entity: LocalEntity, order: number) => {
     if ('regrowthRemaining' in entity) {
       const dx = human.x - entity.x, dy = human.y - entity.y
-      if (Math.abs(dx) <= RESOURCES.eatRadius && Math.abs(dy) <= RESOURCES.eatRadius) localShrubs.push(entity)
+      if (Math.abs(dx) <= CONTACT_LIMIT.berry && Math.abs(dy) <= CONTACT_LIMIT.berry) localShrubs.push(entity)
       if (dx * dx + dy * dy <= SIGHT_RADIUS * SIGHT_RADIUS) shrubCandidates.push(entity)
     }
     const match = observe(world, human, entity, order, index)
@@ -171,7 +171,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     const closedApproach = site.contact && (!canEnterCave(world, human, site.contact) || !canEnterHut(world, human, site.contact))
     observations.push({
       distance, order: Number.MAX_SAFE_INTEGER,
-      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= HYDRATION.drinkRadius, distance,
+      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= CONTACT_LIMIT.water, distance,
         ...(closedApproach && { contact: undefined, directPathBlocked: true }) },
     })
   }
@@ -441,7 +441,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, purpose
     if (!cells) return
     const [, kind, x, y] = cells
     if (kind !== 'fresh_water' && kind !== 'salt_water') return
-    const radius = purpose === 'contact' ? HYDRATION.drinkRadius : SIGHT_RADIUS
+    const radius = purpose === 'contact' ? CONTACT_LIMIT.water : SIGHT_RADIUS
     const site = drinkSiteAt(world, human, kind, Number(x), Number(y), radius)
     return site && !(purpose && site.directPathBlocked) ? site : undefined
   }
@@ -560,7 +560,7 @@ export function applyDecision(
       const source = findVisibleTarget(world, human, decision.targetId, 'approach')
       if (!source) return
       if (!('id' in source) || 'regrowthRemaining' in source) {
-        const contact = 'regrowthRemaining' in source && Math.hypot(source.x - human.x, source.y - human.y) > RESOURCES.eatRadius
+        const contact = 'regrowthRemaining' in source && Math.hypot(source.x - human.x, source.y - human.y) > CONTACT_LIMIT.berry
           ? approachContact(human, source, RESOURCES.eatRadius) : !('id' in source) ? source.contact : undefined
         if (!contact) return
         const dx = contact.x - human.x, dy = contact.y - human.y
