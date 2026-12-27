@@ -446,4 +446,4 @@ L’étape 1 génère l’archipel dans le sens de l’écran à l’ouverture a
 - Un humain peut changer de direction après des tentatives de fuite inefficaces. Une tentative de défense exige un objet utilisable. Les alertes tiennent compte des témoins. Deux invitations réciproques peuvent se maintenir pendant le rapprochement. Le danger, la fatigue ou le retrait d’une personne restent décisifs.
 - Le journal sépare les pertes de santé cumulées, les soins et la dernière atteinte. Une ancienne partie reprend le relevé à la première variation observée. La prière dépend des mots compris et du risque perçu.
 
-Les conditions, limites et tests figurent dans [Corps, besoins et décisions](PHYSIOLOGIE.md).
+Les conditions, limites et tests figurent dans [Corps, besoins et décisions](PHYSIOLOGIE.md). Les [parties comparées](docs/observations-0.25.0.md) documentent la survie de chaque fondateur, les régressions et les conditions de reproduction de ces observations.

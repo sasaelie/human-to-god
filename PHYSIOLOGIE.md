@@ -91,3 +91,17 @@ Pour contrôler l’ensemble sur d’autres cartes, lancer `node scripts/compare
 ### Portée et calcul numérique
 
 La marche vise le rayon de contact défini par les lois du monde. Pour comparer une distance à cette limite, la perception et l’exécution tolèrent un écart de 10⁻¹¹ case sur l’eau, les baies et les contacts avec la faune. La marge compense l’arrondi de coordonnées après déplacement. Elle est inférieure au seuil d’arrêt de la marche de 10⁻⁸ case. La ligne de passage, les obstacles, la disponibilité de la ressource et le coût du geste restent contrôlés.
+
+### Du contact au choix d'une réponse
+
+Une morsure a un lieu, un instant et une victime. Pendant une marche, le moteur recalcule où se trouvent les témoins à cet instant. Voir la scène et pouvoir encore s’appeler sont deux conditions différentes. Une personne peut avoir été témoin sans être assez proche pour donner l’alerte. La victime fait partie des personnes déjà au courant. Un avertissement ne peut être confirmé par le fait antérieur qui l’a motivé.
+
+Si une protection absorbe la morsure, son porteur peut réagir au choc sans subir de blessure. Pendant huit secondes au maximum, le signal baisse progressivement et concerne uniquement l’individu reconnu. Il ne révèle pas les coordonnées du prédateur hors de vue. La peur apprise d’une espèce dépend toujours des expériences de la personne. Le choix de fuir, la possibilité de se défendre, la disponibilité pour une rencontre et l’évaluation de la tentative de fuite utilisent la même distinction.
+
+Pour estimer si le repli fonctionne, la première question est de savoir si l’assaillant peut encore mordre. Un pas bloqué ou deux replis insuffisants permettent d’essayer une autre direction praticable. Tant que le même poursuivant est observé, l’humain peut conserver cette direction si la distance se dégrade moins vite. Les obstacles et la vitesse des deux corps restent déterminants. Une nouvelle tentative n’assure pas la survie.
+
+Les vérifications sur les états de jeu conservés et les limites observées figurent dans [le suivi des fondateurs](docs/observations-0.25.0.md).
+
+### Une recherche encore possible malgré la fatigue
+
+La recherche libre intervient après les réponses aux dangers immédiats, les protections, les provisions accessibles et le repos justifié. Elle reste possible en cas de privation critique pour les deux réserves. Passer sous 35 points d’énergie réduit la vitesse de marche. La recherche de nourriture reste disponible au même titre que celle d’eau. La connaissance d’une piste, le risque du trajet et la capacité physique à exécuter le geste restent propres à la personne. Les tests de `vitalDecisions` couvrent les deux côtés du seuil ainsi que le retour au repos après rétablissement des réserves.
