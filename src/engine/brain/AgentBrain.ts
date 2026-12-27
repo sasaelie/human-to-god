@@ -77,7 +77,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number; improvesStrain?: boolean }
   readonly recoveringInPlace?: boolean
   readonly restSites?: readonly import('../exposure').RestSite[]
-  readonly restHere?: { readonly sleepRate: number; readonly damageRate: number; readonly relievesStrain: boolean }
+  readonly restHere?: Readonly<import('../exposure').RestObservation>
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]

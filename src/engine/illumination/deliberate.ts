@@ -5,6 +5,7 @@ import { gestureEffort } from '../materials'
 import { CALL_RANGE } from '../brain/collectiveChoice'
 import { describeThought } from '../brain/describeThought'
 import { bodySignals, canRestForEffort, injuryForecast, restBeforeWork, walkingDuration } from '../brain/bodySignals'
+import { chooseRecovery } from './recovery'
 import { chooseProtection } from './protection'
 import { chooseEndeavour, offer } from './endeavours'
 import { chooseCampCooking } from './campCooking'
@@ -101,28 +102,9 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
         thought: 'Cette peau est à portée. Je reprends juste assez de forces pour me couvrir.' })
     }
   }
+  const recovery = !canFinish && chooseRecovery(view, state, survival)
+  if (recovery) return select(recovery.decision, { thought: recovery.thought, interrupted: true, survival: survival?.intent })
   if (strain >= THERMAL_STRAIN_DAMAGE && canPauseSupplies && !canFinish) {
-    let refuge: ReturnType<typeof routeTo>
-    let bestGain = 0
-    for (const site of view.restSites ?? []) {
-      // Price a stay only when the person could actually stop to recover here.
-      // A little less wind in the next cell cannot keep reversing a supply trip.
-      const passing = travelling ? (survival.urgent || !site.relievesStrain) :
-        !survival && site.improvesStrain === false && !site.relievesStrain
-      const saved = passing ? site.immediateHealthSaved ?? 0 : site.healthSaved
-      if (saved <= 0) continue
-      const path = routeTo(view, site)
-      if (!path?.complete || path.distance < 0.1 || path.dangerSeconds) continue
-      const travelDamage = injuryForecast(state, walkingDuration(state, path.seconds)).total
-      const gain = saved - travelDamage
-      if (travelDamage < view.health && gain > bestGain) {
-        refuge = path
-        bestGain = gain
-      }
-    }
-    if (refuge) return select({ type: 'move', reason: 'anticipateExposure', direction: refuge.direction, waypoint: refuge.waypoint },
-      { thought: 'Je rejoins un endroit où mon corps sera moins exposé.', interrupted: true, survival: survival?.intent })
-
     if (!travelling && !survival?.urgent && view.anticipatedRelief && view.anticipatedRelief.improvesStrain !== false) {
       const thought = load < 0 ? 'Le froid me fait du mal. Je gagne un endroit moins exposé.' :
         'La chaleur me fait du mal. Je gagne un endroit moins exposé.'

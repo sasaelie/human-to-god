@@ -117,23 +117,63 @@ export interface RestSite extends Position {
   relievesStrain?: boolean
   improvesStrain?: boolean
   sleepRate: number
+  /** Estimated load under the perceived conditions, independent of how cold the visitor already is. */
+  equilibrium?: number
+  protected?: boolean
+  smokeRate?: number
+}
+
+export interface RestObservation {
+  sleepRate: number
+  damageRate: number
+  relievesStrain: boolean
+  equilibrium?: number
+  travelEquilibrium?: number
+  protected?: boolean
+  smokeRate?: number
+}
+
+export const restHorizon = 15 * DECISION_SECONDS
+
+/** Identical heat exchange and threshold crossings for the body and its forecast. */
+export function thermalInterval(previous: number, target: number, seconds: number) {
+  if (seconds <= 0) return { end: previous, heat: 0, cold: 0, healthLoss: 0, decay: 1 }
+  const decay = Math.exp(-exchangeRate * seconds)
+  const end = target + (previous - target) * decay
+  const mean = target + (previous - target) * (1 - decay) / (exchangeRate * seconds)
+  const positiveMean = previous * end < 0
+    ? loadAbove(previous, end, target, seconds, 0) / seconds : Math.max(0, mean)
+  const heat = positiveMean / 100, cold = Math.max(0, positiveMean - mean) / 100
+  const dose = loadAbove(previous, end, target, seconds, THERMAL_STRAIN_DAMAGE) +
+    loadAbove(-previous, -end, -target, seconds, THERMAL_STRAIN_DAMAGE)
+  const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * MAX_THERMAL_DAMAGE_PER_SECOND
+  return { end, heat, cold, healthLoss, decay }
 }
 
 /** Compare staying exposed with a nearby visible place to rest under the current weather. */
 export function observeRestSites(world: World, human: Human, directions: readonly Position[]) {
-  if (Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
+  const strain = Math.abs(human.thermalLoad ?? 0)
+  if (strain < 18 && !human.illuminationMind?.suspended && human.activity !== 'sleeping') return
   const climate = climateOf(world)
-  const interval = 15 * DECISION_SECONDS
+  const interval = restHorizon
+  const protectedAt = (point: Position) => !!shelteredCave(world, { id: human.id, x: point.x, y: point.y }) ||
+    !!shelteredHut(world, point, human.id) || nearHearth(world, point)
   function rest(point: Position, duration = interval) {
     const body: Human = { ...human, x: point.x, y: point.y, activity: 'sleeping', moveDirection: undefined }
     const exposure = updateBodyExposure(world, body, climate, duration)
-    const healthLoss = exposure.healthLoss + breatheCaveAir(world, body, duration)
+    const smoke = breatheCaveAir(world, body, duration)
+    const healthLoss = exposure.healthLoss + smoke
     const sleepRate = sleepEnergyRate(body, exposure.restEfficiency)
-    return { healthLoss, sleepRate, gain: Math.min(100 - body.energy, duration * sleepRate),
+    return { healthLoss, sleepRate, gain: Math.min(100 - body.energy, duration * sleepRate), smokeRate: smoke / duration,
+      equilibrium: thermalTarget(exposure.ambientExchange + insulation(body)),
       relievesStrain: Math.abs(body.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE,
       improvesStrain: Math.abs(body.thermalLoad ?? 0) + 1 < Math.abs(human.thermalLoad ?? 0) }
   }
   const current = rest(human)
+  const protectedHere = protectedAt(human)
+  if (strain < 18 && !protectedHere) return
+  const walking = updateBodyExposure(world, { ...human }, climate, interval, true)
+  const travelEquilibrium = thermalTarget(walking.ambientExchange + insulation(human))
   let immediateLoss: number | undefined
   const sites: RestSite[] = []
   function consider(point: Position) {
@@ -141,7 +181,7 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     if (distance < 0.1 || distance > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, point) ||
         !canEnterCave(world, human, point) || !canEnterHut(world, human, point)) return
     const cell = Math.floor(point.y) * world.width + Math.floor(point.x)
-    if (world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ||
+    if (isImmersedGround(world, cell) || world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ||
         caveSmokeAt(world, point.x, point.y, human) > 0.14) return
     const alternative = rest(point)
     const energyGain = alternative.gain - current.gain
@@ -151,13 +191,17 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     const immediateHealthSaved = healthSaved <= 0 ? 0 :
       (immediateLoss ??= rest(human, DECISION_SECONDS).healthLoss) - rest(point, DECISION_SECONDS).healthLoss
     sites.push({ x: point.x, y: point.y, energyGain, healthSaved, immediateHealthSaved, sleepRate: alternative.sleepRate,
+      equilibrium: alternative.equilibrium, protected: protectedAt(point), smokeRate: alternative.smokeRate,
       relievesStrain: alternative.relievesStrain, improvesStrain: alternative.improvesStrain })
   }
-  for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
+  if (strain >= THERMAL_STRAIN_DAMAGE) {
+    for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
+  }
   for (const cave of worldCaves(world)) consider(cave)
   for (const hut of world.huts ?? []) consider(hut)
   return { restSites: sites.length ? sites : undefined,
-    restHere: { sleepRate: current.sleepRate, damageRate: current.healthLoss / interval, relievesStrain: current.relievesStrain } }
+    restHere: { sleepRate: current.sleepRate, damageRate: current.healthLoss / interval, relievesStrain: current.relievesStrain,
+      protected: protectedHere, equilibrium: current.equilibrium, travelEquilibrium, smokeRate: current.smokeRate } }
 }
 
 /** Project the effect of current, visible conditions on a copy of the person's body. */
@@ -247,6 +291,8 @@ export function thermalTarget(exchange: number): number {
   return Math.max(-100, Math.min(100, 4.5 * Math.max(0, exchange - 28) - 3.1 * Math.max(0, 12 - exchange)))
 }
 
+const insulation = (human: Human): number => human.hide ? 3.5 : 0
+
 /** The load is a compressed game index. It lags behind local conditions even after moving indoors. */
 export function updateBodyExposure(world: World, human: Human, climate: WeatherConditions, seconds: number,
   walking = human.activity === 'acting' && !!human.moveDirection, fire?: FireHeat | null, from = 0): BodyExposure {
@@ -279,7 +325,7 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   // Wind and a wet body amplify cold loss. Humid heat limits evaporative cooling.
   const windLoss = Math.min(1, wind / 36) * (5 * coldAir + 2 * hotAir)
   const wetLoss = meanWetness / 100 * (6 * coldAir + 4 * (1 - humidity))
-  const clothing = human.hide ? 3.5 : 0
+  const clothing = insulation(human)
   const work = walking ? 2 : 0
   const warmth = flameWarmthAt(world, human, fire, seconds, from)
   const exchange = air + sunlight + work + 5 * humidity * hotAir
@@ -290,16 +336,8 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const ambientExchange = exchange + warmth + Math.max(0, 12 - exchange - hearthWarmth) * warmSeconds / seconds
   const target = thermalTarget(ambientExchange + clothing)
   const previous = human.thermalLoad ?? 0
-  const decay = Math.exp(-exchangeRate * seconds)
-  human.thermalLoad = target + (previous - target) * decay
-  const mean = target + (previous - target) * (1 - decay) / (exchangeRate * seconds)
-  // A traveller warming up still spent part of this interval cold. Both needs can rise.
-  const positiveMean = previous * human.thermalLoad < 0
-    ? loadAbove(previous, human.thermalLoad, target, seconds, 0) / seconds : Math.max(0, mean)
-  const heat = positiveMean / 100, cold = Math.max(0, positiveMean - mean) / 100
-  const dose = loadAbove(previous, human.thermalLoad, target, seconds, THERMAL_STRAIN_DAMAGE) +
-    loadAbove(-previous, -human.thermalLoad, -target, seconds, THERMAL_STRAIN_DAMAGE)
-  const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * MAX_THERMAL_DAMAGE_PER_SECOND
+  const { end, heat, cold, healthLoss, decay } = thermalInterval(previous, target, seconds)
+  human.thermalLoad = end
   const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
   return { ambientExchange, retention: decay, restEfficiency, heat, cold, healthLoss }
 }

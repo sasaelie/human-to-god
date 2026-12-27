@@ -128,3 +128,4 @@ import './vitalDecisions.test'
 
 import './smolCache.test'
 import './smolBudget.test'
+import './recoveryChoice.test'
