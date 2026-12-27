@@ -121,6 +121,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly locationSightings?: readonly Readonly<LocationSighting>[]
   readonly visibleResources?: readonly Readonly<LocationObservation>[]
   readonly spatialMemory: readonly Readonly<SpatialMemory>[]
+  readonly refuges?: readonly Readonly<import('./refugeMemory').RefugeMemory>[]
   readonly nearby: readonly PerceivedEntity[]
   readonly walkableDirections: readonly Readonly<Position>[]
 }

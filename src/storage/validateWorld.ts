@@ -1,4 +1,5 @@
 import { validSleepMemory } from '../engine/brain/sleepLearning'
+import { maxRefuges, refugeIssues, refugeKinds } from '../engine/brain/refugeMemory'
 import { validProjectMemory } from '../engine/brain/projectMemory'
 import { validPlanning } from '../engine/brain/dynaPlanning'
 import { validPassages } from '../engine/brain/routeLearning'
@@ -341,6 +342,12 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       nonNegative(memory.timestamp) && optional(memory.source, source => source === 'reported') &&
       optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
+  if (!optional(person.refuges, entries => list(entries, place => record(place) && inside(place) &&
+      refugeKinds.some(k => k === place.kind) && (place.against === 'cold' || place.against === 'heat') &&
+      between(place.at, 0, elapsedSeconds) && between(place.air, -100, 100) &&
+      between(place.equilibrium, -100, 100) && between(place.confidence, 0, 1) &&
+      between(place.relief, 0, 100) && optional(place.issue, issue => refugeIssues.some(k => k === issue)) &&
+      optional(place.restedAt, at => between(at, 0, elapsedSeconds)), maxRefuges))) return false
   if (!list(person.logs, text, 10)) return false
 
   const activity = person.activity

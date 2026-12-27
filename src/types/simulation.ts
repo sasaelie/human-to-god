@@ -167,6 +167,7 @@ export interface Human extends Entity {
   resourceSightings?: ResourceSighting[]
   locationSightings?: LocationSighting[]
   spatialMemory: SpatialMemory[]
+  refuges?: import('../engine/brain/refugeMemory').RefugeMemory[]
   logs: string[]
   /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */
   nextDecisionAt?: number

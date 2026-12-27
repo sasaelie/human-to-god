@@ -426,6 +426,19 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
         })}
       </section>}
       <ObservedResources key={human.id} human={human} at={at} />
+      {human.refuges?.length ? <section><h3>Refuges éprouvés</h3>
+        <ul className="obs-places">{human.refuges.map((refuge, index) => {
+          const label = { cave: 'Grotte', hut: 'Cabane', hearth: 'Bord du feu', cover: 'Couvert' }[refuge.kind]
+          const issue = refuge.issue && { fire: 'En feu', smoke: 'Fumée', flood: 'Inondé', occupied: 'Complet',
+            gone: 'Abri disparu', worse: 'Inconfort accru' }[refuge.issue]
+          return <li key={index}><MapPin size={18} aria-hidden="true" />
+            <div><strong>{label} · {refuge.against === 'cold' ? 'froid' : 'chaleur'} −{coordinate.format(refuge.relief)}</strong>
+              <span className="obs-number">x {coordinate.format(refuge.x)} · y {coordinate.format(refuge.y)}</span>
+            </div>
+            <small>{issue ?? (refuge.restedAt !== undefined ? 'Repos utile' : 'Soulagement')}<br />{percent(refuge.confidence)} de confiance</small>
+          </li>
+        })}</ul>
+      </section> : null}
       <section><h3>Lieux mémorisés</h3><Places memories={human.spatialMemory} /></section>
     </div>
   )

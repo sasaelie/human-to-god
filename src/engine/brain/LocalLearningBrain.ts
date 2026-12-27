@@ -9,6 +9,7 @@ import { DECISION_SECONDS, HIDE_EXTRACTION_ENERGY, HYDRATION, PHYSIOLOGY, RESOUR
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { chooseOrdinarySurvey } from '../ordinaryExploration'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
+import { recallStrength, sameRefuge } from './refugeMemory'
 import { walkTime } from '../systems/humanMovement'
 import { bodySignals, needPressure, restBeforeWork, type BodySignals } from './bodySignals'
 import { sensoryOptions } from './sensoryLearning'
@@ -443,8 +444,24 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
   const recentSetback = view.spatialMemory.some(place =>
     place.kind === strain && view.time - place.timestamp <= 4 && distance(view, place) < 0.8)
   const options: ToolOption[] = []
+  for (const refuge of view.refuges ?? []) {
+    // A fresh thermal trace already has its own learned utility. Do not
+    // double-count one experience as two independent votes.
+    if (view.spatialMemory.some(place => place.kind === relief && sameRefuge(place, refuge))) continue
+    const evidence = recallStrength(view, refuge)
+    if (evidence < 0.15) continue
+    const route = ordinaryRouteTo(view, refuge)
+    if (!route?.complete || route.dangerSeconds) continue
+    const atRest = route.distance < 0.45
+    if (atRest && recentSetback) continue
+    options.push({ decision: atRest ? { type: 'idle', reason: 'thermalRelief' } :
+      { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'thermalRecall' },
+      score: 1.7 * pressure * evidence / (1 + route.seconds * 0.09), trialWeight: 0 })
+  }
   for (const place of view.spatialMemory) {
     if (place.kind !== relief && place.kind !== strain) continue
+    if (place.kind === relief && view.refuges?.some(memory =>
+      memory.issue && memory.against === (load < 0 ? 'cold' : 'heat') && sameRefuge(memory, place))) continue
     const range = distance(view, place)
     const currentAir = view.neuralContext?.temperature
     const similarity = place.observedAir === undefined || currentAir === undefined ? 1

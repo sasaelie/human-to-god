@@ -1,3 +1,4 @@
+import type { RefugeMemory } from './brain/refugeMemory'
 import { SECONDS_PER_DAY } from './worldUnits'
 import { canEnterCave, caveAt, caveClimateTemperature, shelteredCave, worldCaves } from './caves'
 import { nearHearth, torchHeatAt } from './hearth'
@@ -150,6 +151,14 @@ export function thermalInterval(previous: number, target: number, seconds: numbe
   return { end, heat, cold, healthLoss, decay }
 }
 
+export function hazardAtRefuge(world: World, human: Human, spot: Position): RefugeMemory['issue'] {
+  const cell = Math.floor(spot.y) * world.width + Math.floor(spot.x)
+  if (isImmersedGround(world, cell)) return 'flood'
+  if (world.fires?.some(f => f.cell === cell && f.fuel > 0 && f.intensity > 0)) return 'fire'
+  if (!canEnterCave(world, human, spot) || !canEnterHut(world, human, spot)) return 'occupied'
+  if (caveSmokeAt(world, spot.x, spot.y) > 0.14) return 'smoke'
+}
+
 /** Compare staying exposed with a nearby visible place to rest under the current weather. */
 export function observeRestSites(world: World, human: Human, directions: readonly Position[]) {
   const strain = Math.abs(human.thermalLoad ?? 0)
@@ -179,10 +188,7 @@ export function observeRestSites(world: World, human: Human, directions: readonl
   function consider(point: Position) {
     const distance = Math.hypot(point.x - human.x, point.y - human.y)
     if (distance < 0.1 || distance > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, point) ||
-        !canEnterCave(world, human, point) || !canEnterHut(world, human, point)) return
-    const cell = Math.floor(point.y) * world.width + Math.floor(point.x)
-    if (isImmersedGround(world, cell) || world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ||
-        caveSmokeAt(world, point.x, point.y, human) > 0.14) return
+        hazardAtRefuge(world, human, point)) return
     const alternative = rest(point)
     const energyGain = alternative.gain - current.gain
     const healthSaved = current.healthLoss - alternative.healthLoss
@@ -197,6 +203,7 @@ export function observeRestSites(world: World, human: Human, directions: readonl
   if (strain >= THERMAL_STRAIN_DAMAGE) {
     for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
   }
+  for (const remembered of human.refuges ?? []) if (!remembered.issue) consider(remembered)
   for (const cave of worldCaves(world)) consider(cave)
   for (const hut of world.huts ?? []) consider(hut)
   return { restSites: sites.length ? sites : undefined,
