@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { DECISION_SECONDS, HYDRATION, TICK_SECONDS } from '../src/engine/constants'
+import { chooseSurvival } from '../src/engine/illumination/survival'
 import { deliberate } from '../src/engine/illumination/deliberate'
 import { rememberTerrain, terrainCell } from '../src/engine/illumination/explorationMemory'
 import { explorationRoute, type IlluminationNavigation } from '../src/engine/illumination/routes'
@@ -129,4 +130,24 @@ test('un détour thermique ne peut compter un long repos fictif pendant une rech
   assert.ok(decision?.type === 'move' && decision.reason === 'explore')
   const withoutUrgency = deliberate({ ...view, thirst: 0 })
   assert.ok(withoutUrgency?.type === 'move' && withoutUrgency.reason === 'anticipateExposure')
+})
+
+test('un détour coûteux pour une faim légère ne supplante pas une déshydratation qui abîme déjà le corps', () => {
+  const { world, person } = clearing(65, 3, { x: 32.5, y: 1.5 })
+  Object.assign(person, { hunger: 25, thirst: 100, energy: 0, thermalLoad: -70 })
+  person.spatialMemory.push({ x: 18.5, y: 1.5, kind: 'food', strength: 1, timestamp: 0 })
+  const view = { ...perceive(world, person), travelSpeed: 0.2 }
+  assert.ok(explorationRoute(view))
+  const previous = { need: 'food' as const, lastLevel: 24, since: 0, evidence: 'remembered' as const,
+    destination: { x: 18.5, y: 1.5 } }
+  for (const prior of [undefined, previous]) {
+    const decision = chooseSurvival(view, prior)
+    assert.equal(decision?.intent.need, 'water')
+    assert.ok(decision?.intent.searching)
+    assert.ok(decision?.decision.type === 'move' && decision.decision.reason === 'explore')
+  }
+  // With the thirst relieved, the same remembered food can be worth the trip.
+  const hydrated = chooseSurvival({ ...view, thirst: 0 }, previous)
+  assert.equal(hydrated?.intent.need, 'food')
+  assert.equal(hydrated?.decision.type, 'move')
 })

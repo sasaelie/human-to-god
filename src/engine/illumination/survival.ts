@@ -64,36 +64,25 @@ function morePressing(first: Assessment, second: Assessment): Assessment {
   }
   if (canPauseFor(first, second)) return first
   if (canPauseFor(second, first)) return second
-  if (first.option && second.option) {
-    // Both orders can retrace the known outward paths through the current position.
-    // Compare the damage up to both arrivals, not how much farther the abandoned goal now lies.
-    const timeA = first.option.seconds, timeB = second.option.seconds
+  if (first.option || second.option) {
+    // When both places are known, allow for returning through the current position. Otherwise,
+    // price just one round of searching. It never makes an unknown resource a reserve.
+    const timeA = first.option?.seconds ?? searchAllowance, timeB = second.option?.seconds ?? searchAllowance
+    const both = first.option && second.option
     const between = Math.max(DECISION_SECONDS, timeA + timeB - DECISION_SECONDS)
     const damage = (at: number, a: Assessment) => Math.max(0, at - a.remaining) *
       (a.need === 'water' ? HYDRATION.dehydrationDamagePerSecond : PHYSIOLOGY.starvationDamagePerSecond)
-    const aFirst = damage(timeA, first) + damage(timeA + between, second)
-    const bFirst = damage(timeB, second) + damage(timeB + between, first)
-    // When both orders are safe, finish the chosen leg. A meaningful change in risk can interrupt it.
+    const aFirst = damage(timeA, first) + damage(timeA + (both ? between : timeB), second)
+    const bFirst = damage(timeB, second) + damage(timeB + (both ? between : timeA), first)
     const tolerance = DECISION_SECONDS * PHYSIOLOGY.starvationDamagePerSecond
     if (Math.abs(aFirst - bFirst) > tolerance) return aFirst < bFirst ? first : second
+    // Equal predicted harm favours a real lead over a blind search. A closer approach cannot
+    // undo an ongoing journey just because it is now feasible.
+    if (!first.option || !second.option) return first.option ? first : second
     if (first.continuing !== second.continuing) return first.continuing ? first : second
     if (first.option.ready !== second.option.ready) return first.option.ready ? first : second
     return first.remaining <= second.remaining ? first : second
   }
-  // Once an urgent destination is reachable, improving the arrival estimate must not send the
-  // traveller back into a blind search. A new alternative, obstruction or threat reopens the choice.
-  const keepLeg = (a: Assessment) => a.continuing && a.option?.complete &&
-    a.option.riskCost === 0 && a.margin <= safetyReserve
-  if (!second.option && keepLeg(first)) return first
-  if (!first.option && keepLeg(second)) return second
-  if (first.margin <= 0 && second.margin <= 0) {
-    if (!first.option && second.option) return second
-    if (!second.option && first.option) return first
-  }
-  // A known reachable meal need not be abandoned for a blind search for water (and vice versa).
-  // Allow the detour only when the other budget covers it and an initial search afterwards.
-  if (first.option && !second.option && first.option.seconds + safetyReserve < second.remaining) return first
-  if (second.option && !first.option && second.option.seconds + safetyReserve < first.remaining) return second
   // Compare time to damage, not the numerical size of gauges that fill at different rates.
   const priority = (a: Assessment) => a.margin - (a.continuing ? DECISION_SECONDS : 0)
   return priority(first) <= priority(second) ? first : second

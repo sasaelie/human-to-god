@@ -38,7 +38,7 @@ export interface IlluminationMind {
 }
 
 export interface Intention {
-  /** Ephemeral alternatives. Never copied to the person's own mind or journal. */
+  /** Ephemeral offers. Only the two project labels may remain in the personal decision trail. */
   comparison?: import('./projectObservation').ProjectPair
   woodTrip?: WoodTrip
   hutTrip?: HutTrip
