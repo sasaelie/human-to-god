@@ -1,12 +1,12 @@
 import {
-  BookOpenText, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Droplets, Eye, Feather, Fingerprint, Flame, Focus,
-  FolderOpen, GitFork, Hand, Heart, Hexagon, House, Keyboard, Layers3, Map, MapPin, MessageCircle, Pause, PawPrint, Sprout, Trees,
+  BookOpenText, BrainCircuit, ChartNoAxesCombined, CircleHelp, CloudRain, CloudSun, Compass, Dna, Droplet, Droplets, Eye, Feather, Fingerprint, Flame, Focus,
+  FolderOpen, GitFork, Hand, Heart, Hexagon, House, Keyboard, Layers3, Map, MapPin, MessageCircle, Moon, Pause, PawPrint, Sprout, Trees,
   Plus, Save, ScanEye, Shield, ShoppingBasket, Sparkles, Thermometer, UsersRound, Wheat, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { MapPower } from '../engine/godPowers'
 import { fauna } from '../engine/fauna'
 import { animalSpecies } from '../types/simulation'
-import { HYDRATION } from '../engine/constants'
+import { HYDRATION, RESOURCES, WILDLIFE } from '../engine/constants'
 import { mapPowerTools } from './GodDock'
 import { mapBiomes, mapEntities, mapGroundStates, mapLandmarks, mapMaterials, mapSensorySigns, mapSignals, mapWaters } from './MapLegend'
 
@@ -59,20 +59,20 @@ const entityTips = {
   Ange: 'La silhouette claire aux ailes déployées reste au lieu d’apparition. Une flèche dorée montre la direction du signe. Inspectez-la pour retrouver les coordonnées du lieu indiqué et sa durée restante.',
   'Apparition inquiétante': 'La silhouette sombre au manteau pointu peut effrayer ceux qui la perçoivent. Inspectez-la pour voir combien de temps elle restera.',
   Humain: 'Les humains apparaissent sans vêtement. Une peau portée couvre le corps. La silhouette change avec l’âge biologique et les cheveux blanchissent en vieillissant.',
-  Proie: 'Lapins, cerfs, bouquetins et castors se nourrissent dans leurs habitats respectifs et fuient les menaces proches. Une chasse humaine réussie réduit la faim de 60 points.',
+  Proie: `Lapins, cerfs, bouquetins et castors se nourrissent dans leurs habitats respectifs et fuient les menaces proches. Une chasse réussie rend à l’humain jusqu’à ${WILDLIFE.huntFood} points de nutrition.`,
   Prédateur: 'Un loup affamé peut poursuivre une proie ou un humain. Un Illuminé équipé d’un bâton de chasse peut tenter de chasser un loup. Une morsure peut coûter 25 points de santé. Le renard chasse le lapin et craint les humains.',
-  'Baie ambre': 'Une baie mûre réduit la faim de 35 points et rend 10 points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.',
-  'Baie pourpre': 'Une baie pourpre fait perdre 30 points de santé et ralentit temporairement la marche.',
+  'Baie ambre': `Une baie mûre rend jusqu’à ${RESOURCES.safeHungerRelief} points de nutrition et ${RESOURCES.safeEnergyGain} points d’énergie. Après la cueillette, les fruits repoussent sur le buisson.`,
+  'Baie pourpre': `Une baie pourpre fait perdre ${RESOURCES.toxicDamage} points de santé et ralentit temporairement la marche.`,
   Dépouille: 'À sa mort, un humain ou un animal reste au sol. Sa dépouille se décompose jusqu’aux os. Le froid ralentit cette évolution et la pause l’arrête.',
   'Peau animale': 'Avant le stade des os, la fourrure brun clair près d’une dépouille animale indique une peau à prélever. Un habitant qui se couvre peut ressentir moins de froid et s’en souvenir ailleurs. Si la peau intercepte une morsure de loup, elle se déchire.',
   Ossements: 'La fiche d’un squelette indique le nombre d’os encore détachables. Chaque prélèvement réduit ce nombre. Les os détachés gardent leur origine.',
 } satisfies Record<typeof mapEntities[number]['title'], string>
 
 const waterTips = {
-  'Source d’eau douce': `L’eau jaillit en un point. Une gorgée d’eau douce réduit la soif de ${HYDRATION.freshRelief} points, dans la limite de la jauge.`,
+  'Source d’eau douce': `L’eau jaillit en un point. Une gorgée d’eau douce rend jusqu’à ${HYDRATION.freshRelief} points d’hydratation.`,
   'Lac d’eau douce': 'La rive du lac donne accès à l’eau douce. Un humain peut se souvenir de ce lieu après y avoir bu.',
   'Rivière d’eau douce': 'Un humain peut boire depuis la berge. S’il entre dans la rivière pour la traverser, son corps se mouille.',
-  'Mer salée': `Boire de l’eau de mer augmente la soif de ${HYDRATION.saltLoad} points et peut blesser un humain déjà déshydraté.`,
+  'Mer salée': `Boire de l’eau de mer coûte jusqu’à ${HYDRATION.saltLoad} points d’hydratation et peut blesser un humain déjà déshydraté.`,
 } satisfies Record<typeof mapWaters[number]['title'], string>
 
 export const guideSections: readonly GuideSection[] = [
@@ -87,7 +87,7 @@ export const guideSections: readonly GuideSection[] = [
       {
         title: 'Agir depuis une fiche',
         items: [
-          { label: 'Illumination', icon: Sparkles, color: '#fbbf49', text: 'Dans la fiche d’un humain, touchez Illumination. Une seule révélation lui donne les savoirs de l’île et renforce ses capacités. Sa curiosité augmente sans modifier son ADN. Il peut comparer des lieux à explorer et tester des gestes avec les matières disponibles. Une fois le temps relancé, ouvrez Savoirs pour lire son objectif et Journal pour suivre ses détours et ses changements de décision. Son halo doré persiste. Son corps garde l’âge qu’il avait lors du don pendant 200 ans, même si les années passent. Il reste exposé aux blessures et aux privations.' },
+          { label: 'Illumination', icon: Sparkles, color: '#fbbf49', text: 'Dans la fiche d’un humain, touchez Illumination. Une seule révélation lui donne les savoirs de l’île et renforce ses capacités. Sa curiosité augmente sans modifier son ADN. Il peut comparer des lieux à explorer et tester des gestes avec les matières disponibles. Rouvrez Fiche pour découvrir Conscience, suivre ses projets et activer SmolLM2 si vous le souhaitez. Son halo doré persiste. Son corps garde l’âge qu’il avait lors du don pendant 200 ans, même si les années passent. Il reste exposé aux blessures et aux privations.' },
           { label: 'Connaissances révélées', icon: BookOpenText, text: 'L’humain illuminé reconnaît les aliments, l’eau potable, les dangers et les usages des matériaux. Il doit trouver les ressources, faire les gestes et évaluer leurs résultats. Les autres habitants peuvent apprendre de lui ou faire leurs propres découvertes.' },
         ],
       },
@@ -148,19 +148,19 @@ export const guideSections: readonly GuideSection[] = [
   },
   {
     id: 'observer', label: 'Observer', icon: ScanEye,
-    intro: 'Ouvrez la fiche d’un humain avant et après une rencontre. Son journal permet de relier une expérience aux changements dans ses savoirs.',
+    intro: 'Les quatre jauges humaines se lisent dans le même sens. Plus elles sont remplies, mieux l’humain se porte. Un triangle signale une réserve critique ou vide. Ouvrez sa fiche pour suivre les effets sur son corps et ses décisions.',
     groups: [
       {
         title: 'Lire la fiche individuelle',
         items: [
-          { label: 'Santé', icon: Heart, color: '#9dcc9b', text: 'Le cœur indique les points de vie. Une morsure ou des baies toxiques les font baisser. À zéro, l’humain meurt.' },
-          { label: 'Faim', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la faim. Elle augmente avec le temps. À 100, l’humain commence à perdre de la santé.' },
-          { label: 'Soif', icon: Droplet, color: '#8bdfcd', text: 'La soif monte avec le temps et plus vite par forte chaleur. À 100, la déshydratation abîme la santé. Un humain peut découvrir en buvant les effets de l’eau douce et de l’eau salée.' },
+          { label: 'Santé', icon: Heart, color: '#9dcc9b', text: 'Le cœur indique les points de vie. Une morsure ou une privation prolongée peut faire baisser la santé. Un humain bien nourri, hydraté et à l’abri peut récupérer en dormant. À zéro de santé, il meurt.' },
+          { label: 'Nutrition', icon: Wheat, color: '#e3b96d', text: 'L’épi indique la réserve de nourriture du corps. Quand elle baisse, la faim augmente. Le froid et les efforts la font baisser plus vite. Une fois la réserve vide, la santé diminue.' },
+          { label: 'Hydratation', icon: Droplet, color: '#8bdfcd', text: 'La goutte indique la réserve d’eau du corps. La chaleur et les efforts accélèrent les pertes. À zéro, la déshydratation abîme la santé. Boire de l’eau douce remplit la jauge, boire de l’eau salée la vide davantage.' },
+          { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces disponibles pour agir. Le sommeil rend de l’énergie. Les blessures, la faim et la soif intenses ralentissent la récupération et réduisent les capacités physiques.' },
           { label: 'Froid et chaleur', icon: Thermometer, text: 'Dans Climat, comparez la température de l’air sur place avec l’état du corps. Le froid ou la chaleur peuvent persister après un déplacement. Dans Mémoire, les lieux thermiques correspondent à un changement éprouvé par cet individu.' },
-          { label: 'Humidité corporelle', icon: Droplets, color: '#8bdfcd', text: 'Cette valeur indique à quel point l’humain est mouillé. La pluie, la neige et la traversée d’un haut-fond ou d’une rivière la font monter. La neige mouille plus lentement que la pluie. Sur terre, par temps sec, la chaleur et le vent accélèrent le séchage.' },
+          { label: 'Corps mouillé', icon: Droplets, color: '#8bdfcd', text: 'Ce pourcentage mesure l’eau sur la peau. La pluie, la neige et la traversée d’un haut-fond ou d’une rivière le font monter sans étancher la soif. La neige mouille plus lentement que la pluie. Sur terre, par temps sec, la chaleur et le vent accélèrent le séchage.' },
           { label: 'Couvert des arbres', icon: Trees, text: 'Près du tronc d’un arbre adulte vivant, le feuillage atténue les précipitations et le vent. Le pourcentage de couvert diminue vers le bord du feuillage. Par temps frais, le sommeil rend moins d’énergie. Le vent et un corps mouillé accentuent cet effet.' },
-          { label: 'Énergie', icon: Zap, color: '#7dc8dc', text: 'L’éclair bleu indique les forces restantes. Agir coûte de l’énergie et dormir en redonne.' },
-          { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'Avec une fibre végétale en main ou à portée, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Une portion agit sur sa faim ou sa santé quand il la mange.' },
+          { label: 'Panier et cueillette', icon: ShoppingBasket, text: 'Avec une fibre végétale en main ou à portée, un humain peut essayer de tresser un panier. Sa fiche indique ce qu’il sait de la vannerie et la baie qu’il transporte. Quand il la mange, une baie ambre lui rend de la nutrition et de l’énergie, une baie pourpre nuit à sa santé.' },
           { label: 'Protection d’écorce', icon: Shield, text: 'Avec une branche en main ou à portée, un humain peut essayer de fabriquer une protection d’écorce. Une fois portée, elle arrête une morsure de loup puis se brise. Les humains peuvent se transmettre cette technique comme la vannerie.' },
           { label: 'Savoirs', icon: Eye, text: 'La valeur indique si cet humain juge un sujet bénéfique ou dangereux. La confiance indique à quel point il s’y fie. Les effets associés précisent quel besoin a été soulagé selon son expérience ou un témoignage. La maîtrise indique son habileté à produire un objet. Une révélation ou un conseil peut changer ses choix. Ses propres essais lui permettent de corriger un jugement.' },
           { label: 'Exploration', icon: MapPin, text: 'Un habitant explore les bords de sa carte personnelle. Un Illuminé peut s’aventurer plus loin même quand il connaît déjà des lieux pour boire et manger. Sa curiosité, ses réserves et les dangers perçus influencent son départ. Dans Fiche → Mémoire, ouvrez Ressources aperçues pour voir où et quand il a repéré une ressource. Filtrez les observations par famille.' },
@@ -172,6 +172,12 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Voir naître un enfant', icon: UsersRound, text: 'En pause, placez deux humains côte à côte sur la même prairie, puis passez à ×1. Les adultes créés par ce pouvoir commencent nourris et reposés. Vérifiez le sexe et la parenté dans leurs fiches Famille, puis observez si chacun choisit de rejoindre l’autre lorsque les conditions restent favorables. Ouvrez Journal de l’île → Naissances, puis Voir la fiche de l’enfant pour retrouver ses parents. Chez un adulte, l’onglet Famille indique les conditions de reproduction.' },
           { label: 'ADN', icon: Dna, text: 'Comparez vitesse, curiosité, prudence, force et sociabilité. Un enfant hérite de ces traits avec de petites mutations. Il commence sans savoirs ni souvenirs, et son réseau neuronal n’a encore rien appris.' },
           { label: 'Mémoire', icon: MapPin, text: 'Retrouvez jusqu’à douze lieux où cet humain a trouvé à manger, bu de l’eau douce ou rencontré un danger. La force d’un souvenir diminue avec le temps.' },
+          { label: 'Conscience', icon: BrainCircuit, text: 'Rouvrez la fiche d’un illuminé pour voir son objectif, qui a retenu son dernier projet, le premier geste et le bilan différé. Une leçon peut être réévaluée en dormant. Les résultats restent propres à cette personne.' },
+          { label: 'SmolLM2', icon: Compass, text: 'Dans Conscience, choisissez Charger et confier les projets pour laisser le modèle choisir entre deux projets réalisables. Charger et observer donne seulement son avis. La première installation utilise jusqu’à 155 Mo. Une fois prêt, fermez la fiche et jouez à ×1. Le cerveau local gère les urgences et reprend la main si la situation change. Un seul illuminé peut participer à la fois. Pour en changer, arrêtez la session. Revenir à l’accueil ou quitter l’application arrête le modèle. Effacer le modèle conserve la sauvegarde et les souvenirs.' },
+          { label: 'Du choix au résultat', icon: Compass, text: 'Dans Fiche puis Mémoire, relisez les quatre dernières décisions. Chaque ligne distingue le souvenir ou l’indice disponible du résultat du geste. Quand un illuminé hésite entre deux projets, les deux possibilités y figurent.' },
+          { label: 'Manque de sommeil', icon: Moon, text: 'Rester éveillé longtemps crée un besoin de sommeil, même si les repas ont rendu de l’énergie. Quand l’alerte apparaît, le repos passe devant les projets facultatifs. Un danger ou un besoin urgent peut réveiller l’habitant.' },
+          { label: 'Apprentissage pendant le sommeil', icon: Moon, text: 'Après 3, 7 et 11 secondes simulées de sommeil continu, un humain peut réexaminer une expérience qu’il a vécue. Sa préférence peut évoluer. Ses jauges suivent les effets réels du repos. La pause arrête le décompte et le réveil l’interrompt.' },
+          { label: 'Trajets', icon: MapPin, text: 'Chaque humain se rappelle les passages déjà essayés. À distance et risque similaires, un trajet qui lui a permis de boire ou de manger peut orienter son prochain choix. Il vérifie encore sur place. Une livraison réussie peut guider un prochain transport au même endroit pour la cabane, le foyer ou la pirogue.' },
           { label: 'Mémoire des expériences', icon: BookOpenText, text: 'Dans Mémoire, le court terme garde jusqu’à huit expériences pendant 24 secondes simulées. Le moyen terme en retient jusqu’à seize pendant 300 secondes pour les réutiliser. Les expériences vécues après l’Illumination peuvent rester en mémoire jusqu’à 48 et 600 secondes respectivement. Elles influencent davantage son apprentissage. À long terme, son réseau conserve ce qu’il en a appris. Même après l’oubli d’un repas, son effet peut orienter un prochain choix.' },
           { label: 'Apprendre par l’essai', icon: Sprout, text: 'Chaque humain a son propre réseau neuronal sur votre appareil. Ses couches relient les conditions d’un essai à son résultat, par exemple l’énergie gagnée après avoir dormi sous un arbre. Seuls les résultats vécus entraînent ce réseau. Un humain peut se tromper ou réessayer parmi les possibilités du jeu. Les gestes appris peuvent servir à fabriquer un objet et à retrouver un abri.' },
           { label: 'Journal individuel', icon: Feather, text: 'L’onglet Savoirs indique la peau que porte l’habitant. Son journal garde la trace de ses gestes, du soulagement ressenti et des choix guidés par ses souvenirs. Après un décès, le journal de l’île et la fiche familiale conservent la cause et les dernières entrées de la personne.' },
@@ -181,7 +187,7 @@ export const guideSections: readonly GuideSection[] = [
         title: 'Comprendre les paroles',
         items: [
           { label: 'Déchiffrer un mot', icon: MessageCircle, text: 'Ouvrez Paroles dans la fiche d’un humain. Lisez ses mots et observez ce qui s’est produit quand il les a employés. Choisissez Proposer un sens puis Vérifier mon hypothèse. Mon lexique conserve les mots compris pour les reconnaître ailleurs dans l’archipel.' },
-          { label: 'Langue du joueur', icon: BookOpenText, text: 'L’Illumination donne aussi les mots français qui désignent l’eau, la nourriture, la douleur, le repos et une personne. Un Illuminé peut adresser un mot à un voisin éveillé, par exemple pour parler de l’eau quand il a soif. Ces mots peuvent circuler entre habitants et être utilisés dans les prières.' },
+          { label: 'Langue du joueur', icon: BookOpenText, text: 'L’Illumination donne aussi les mots français qui désignent l’eau, la nourriture, la douleur, le repos, une personne, le froid et la chaleur. Un Illuminé peut adresser un mot à un voisin éveillé, par exemple pour parler de l’eau quand il a soif. Ces mots peuvent circuler entre habitants et être utilisés dans les prières.' },
           { label: 'Répondre à une prière', icon: Sparkles, text: 'Le filtre Prières du journal de l’île permet d’ouvrir les paroles d’un croyant. Sa dernière prière exprime un besoin dans son vocabulaire. Répondez avec un mot qu’il connaît. Pour agir sur son environnement, utilisez vos pouvoirs sur la carte.' },
         ],
       },
@@ -237,7 +243,7 @@ export const guideSections: readonly GuideSection[] = [
           { label: 'Sauvegarder', icon: Save, text: 'La sauvegarde automatique se déclenche toutes les 30 secondes de temps réel au premier plan. Ouvrez Partie pour vérifier la date de la dernière sauvegarde sur cet appareil, enregistrer tout de suite ou réessayer après une erreur.' },
           { label: 'Continuer après une absence', icon: House, text: 'L’île se met en pause au retour à l’accueil, à la fermeture du jeu ou quand l’onglet passe en arrière-plan. Continuer ouvre la carte à l’instant sauvegardé. Touchez Reprendre pour relancer la vitesse précédente, ou choisissez une autre vitesse.' },
           { label: 'Anciennes sauvegardes', icon: House, text: 'La durée d’une ancienne absence est fixée à la première ouverture de la sauvegarde. Continuer propose alors deux choix. Reprendre en pause conserve l’île à l’instant sauvegardé. Rejouer l’ancienne absence simule cette période à la vitesse enregistrée, puis ouvre la carte en pause. Pendant le calcul, Jouer maintenant en pause conserve les événements déjà rejoués.' },
-          { label: 'Nouvelle partie', icon: Plus, text: 'Depuis Partie ou l’accueil, choisissez Nouvelle partie. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
+          { label: 'Nouvelle partie', icon: Plus, text: 'Sur l’accueil ou dans Partie, choisissez la date de départ de la nouvelle partie. La température, le vent et les précipitations annoncés correspondent au début de la simulation. Si une partie existe déjà, confirmez son remplacement pour recommencer.' },
           { label: 'Guide de jeu', icon: CircleHelp, text: 'Rouvrez ce guide depuis le point d’interrogation en haut de l’écran ou depuis la légende.' },
         ],
       },

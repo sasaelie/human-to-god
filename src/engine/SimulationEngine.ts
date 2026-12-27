@@ -3,7 +3,15 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { ProjectControl, type StrategyPort } from './illumination/strategy'
+import { settleProject, recordProject, projectHints } from './brain/projectMemory'
+import { settleSleep } from './brain/sleepLearning'
+import { recordRetreat } from './brain/retreat'
+import { deliveryEstimates, finishJourney, recordJourney } from './brain/dynaPlanning'
+import { recordPassage } from './brain/routeLearning'
+import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
+import { projectCase, closeProjectCase, type ProjectCase, type MeasuredChoice } from './illumination/projectObservation'
 import { refreshHuts } from './illumination/huts'
 import { updateCanoes } from './illumination/canoes'
 import { recordIntention, type Intention } from './illumination/mind'
@@ -74,11 +82,57 @@ function recordClimateChange(world: World, previousTime: number): void {
   }
 }
 
+export interface LearningOptions {
+  trace?: boolean
+  curiosity?: boolean
+  planning?: boolean
+  consolidation?: boolean
+}
+
 export class SimulationEngine {
   private remainder = 0
   private multiplier: SimulationSpeed = 1
   private lastRunningSpeed: RunningSpeed = 1
   private readonly random: SeededRandom
+
+  private control?: ProjectControl
+
+  /** Only the actively connected pilot can request a strategic choice, never a saved game. */
+  connectStrategy(id: string, port: StrategyPort): () => void {
+    if (this.control || !this.world.humans.some(p => p.id === id && p.illuminatedAtAge !== undefined && p.health > 0)) {
+      throw new Error('Cet humain ne peut pas être piloté.')
+    }
+    const session = this.control = new ProjectControl(id, port)
+    return () => {
+      session.stop()
+      if (this.control === session) delete this.control
+    }
+  }
+
+  /** A player may install the model while paused. Prepare one question from the
+   * current perception only. No ticks, random draws, plans or actions are committed. */
+  prepareStrategy(): void {
+    const control = this.control
+    if (!control || this.speed !== 0) return
+    const person = this.world.humans.find(p => p.id === control.id && p.illuminatedAtAge !== undefined && p.health > 0)
+    if (!person) return
+    const view = { ...perceive(this.world, person), compareProjects: true as const, strategy: {} }
+    const brain = new NeuralLearningBrain()
+    let plan: Intention | undefined
+    const decision = brain.decide(view, new SeededRandom(this.random.state).next, value => { plan = value })
+    control.offer(person, view, decision, plan)
+  }
+
+  private observer?: { id: string; pending?: ProjectCase; receive: (result: MeasuredChoice) => void }
+
+  /** A single observer, bound to this run. No answer is ever requested from it. */
+  observeProjects(id: string, receive: (result: MeasuredChoice) => void): () => void {
+    const eligible = this.world.humans.some(p => p.id === id && p.illuminatedAtAge !== undefined && p.health > 0)
+    if (!eligible) return () => {}
+    const listener = { id, receive }
+    this.observer = listener
+    return () => { if (this.observer === listener) delete this.observer }
+  }
 
   private readonly listeners = new Set<WorldEventSink>()
   private readonly publish: WorldEventSink = event => {
@@ -108,6 +162,7 @@ export class SimulationEngine {
     readonly world: World,
     private readonly brain: AgentBrain = new NeuralLearningBrain(),
     clock?: SimulationClock,
+    private readonly learning: Readonly<LearningOptions> = {},
   ) {
     this.random = new SeededRandom(world.randomState)
     if (clock) {
@@ -134,6 +189,7 @@ export class SimulationEngine {
 
   setSpeed(speed: SimulationSpeed): void {
     this.multiplier = speed
+    if (speed > 1) this.control?.invalidate()
     if (speed !== 0) this.lastRunningSpeed = speed
   }
 
@@ -185,21 +241,54 @@ export class SimulationEngine {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
+        const observer = this.observer?.id === human.id && human.illuminatedAtAge !== undefined ? this.observer : undefined
+        if (observer?.pending) {
+          const outcome = closeProjectCase(observer.pending, human.lastAction)
+          delete observer.pending
+          // Even a broken experiment must not halt or modify the simulation.
+          try { observer.receive(outcome) } catch { if (this.observer === observer) delete this.observer }
+        }
+        finishTrace(human)
         learnFromRest(this.world, human, this.brain, emit)
         considerPrayer(this.world, human)
         const context = senseContext(this.world, human, climate.temperature)
         learnFromExposure(this.world, human, this.brain, context, emit)
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
-        const view = perceive(this.world, human, context, perceptionIndex, signs)
+        const observed = perceive(this.world, human, context, perceptionIndex, signs)
+        if (human.projectMemory) settleProject(human, observed.time, observed)
+        const control = this.control?.id === human.id && this.speed === 1 && observed.illuminated ? this.control : undefined
+        const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
+        const deliveries = this.learning.planning === false ? undefined : deliveryEstimates(human, observed, this.world.width)
+        const compare = observed.illuminated
+        const view = compare || estimates || deliveries || (this.learning.curiosity === false && observed.passageCounts)
+          ? { ...observed, ...(compare && { compareProjects: true as const }),
+              ...(control && { strategy: { preference: control.preference(observed) } }),
+              routeEstimates: estimates, deliveryEstimates: deliveries,
+              passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
+          : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })
+        if (observer && intention?.comparison && !intention.interrupted && !intention.survival &&
+            intention.pursuit === intention.comparison[0].pursuit && decision.type === intention.comparison[0].action) {
+          observer.pending = projectCase(view, intention.comparison)
+        }
         if (decision.type === 'rally') displayRequested = true
         const explanation = describeThought(view, decision, intention?.thought)
         human.thought = { at: this.world.elapsedSeconds, text: explanation }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
+        recordRetreat(human, view, decision)
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
+        if (this.learning.planning !== false) recordJourney(human, view, decision, this.world.width)
+        if (this.learning.curiosity !== false) recordPassage(human, view, decision)
+        if (this.learning.trace !== false) recordTrace(human, view, decision, explanation, intention)
+        if (observer?.pending) {
+          const lessons = projectHints(human, observer.pending.question.options)
+          if (lessons.length) observer.pending.question.memories = lessons.map(item => ({ ...item }))
+        }
+        control?.offer(human, view, decision, intention)
+        if (view.illuminated) recordProject(human, view, decision, intention)
         recordIntention(human, view, decision, intention, explanation)
         recordOrdinaryExploration(human, view, decision, intention?.ordinarySurvey)
         recordLocationSightings(human, view, workedPiece(this.world, human, view))
@@ -239,7 +328,7 @@ export class SimulationEngine {
       }) : []
       if (later.length) {
         learnFromBites(this.world, later, this.brain, emit, climate.temperature)
-        observeWolfBites(this.world, later, this.brain, emit)
+        observeWolfBites(this.world, later, this.brain, emit, paths)
         archivePredationDeaths(this.world, later, humanLife)
       }
       settleRecovery(humanLife, later)
@@ -252,6 +341,11 @@ export class SimulationEngine {
       }
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds = endOfTick
+      if (this.learning.consolidation !== false) for (const human of this.world.humans) {
+        if (human.activity === 'sleeping' || human.consolidation?.session || human.consolidation?.nap?.active) {
+          settleSleep(human, before, endOfTick, this.brain, this.learning.planning !== false)
+        }
+      }
       refreshHuts(this.world, TICK_SECONDS, heat)
       resolveHumanBirths(this.world, this.random.next)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)

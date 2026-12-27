@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import type { AgentDecision } from '../src/engine/brain/AgentBrain'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
 import { prepareNeuralPrediction } from '../src/engine/brain/neuralMemory'
+import { recallStrength, thermalStopRadius } from '../src/engine/brain/refugeMemory'
+import { ordinaryRouteTo } from '../src/engine/illumination/routes'
 import type { WeatherConditions } from '../src/engine/climate'
 import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from '../src/engine/worldUnits'
 import { worldCaves } from '../src/engine/caves'
@@ -107,17 +109,30 @@ test('sans déplacement ni savoir imposés, les habitants de plusieurs cartes m�
     world.resources = []
     world.animals = []
     let arrived = false, felt = false
-    let sought: readonly Position[] = []
+    let sought: (Position & { radius: number })[] = []
     const neural = new NeuralLearningBrain()
     const engine = new SimulationEngine(world, {
       learn: neural.learn.bind(neural), observeOutcome: neural.observeOutcome,
       decide(view, random): AgentDecision {
-        arrived ||= sought.some(place => Math.hypot(view.x - place.x, view.y - place.y) < 1.25)
+        arrived ||= sought.some(place => Math.hypot(view.x - place.x, view.y - place.y) < place.radius)
         sought = []
         const choice = neural.decide(view, random)
         if (choice.type === 'move' && choice.reason === 'thermalRecall') {
           sought = view.spatialMemory.filter(place => place.kind === ((view.thermalLoad ?? 0) > 0 ? 'heatRelief' : 'coldRelief') &&
-            Math.hypot(view.x - place.x, view.y - place.y) >= 1.25)
+            Math.hypot(view.x - place.x, view.y - place.y) >= thermalStopRadius &&
+            (place.x - view.x) * choice.direction.x + (place.y - view.y) * choice.direction.y > 0)
+            .map(place => ({ ...place, radius: thermalStopRadius }))
+          // A short-lived impression can expire before the tested refuge does.
+          // Require a previously visited site and the actual leg of its route.
+          for (const site of view.refuges ?? []) {
+            if (site.at >= view.time || recallStrength(view, site) < 0.15) continue
+            const route = ordinaryRouteTo(view, site)
+            if (route?.complete && !route.dangerSeconds && route.distance >= 0.45 &&
+                choice.direction.x === route.direction.x && choice.direction.y === route.direction.y &&
+                choice.waypoint?.x === route.waypoint?.x && choice.waypoint?.y === route.waypoint?.y) {
+              sought.push({ ...site, radius: 0.45 })
+            }
+          }
           assert.ok(sought.length > 0)
         }
         felt ||= view.spatialMemory.some(place => place.kind === 'heatStress' || place.kind === 'coldStress')

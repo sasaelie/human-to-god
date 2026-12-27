@@ -1,7 +1,7 @@
 import { applyInjury } from '../bodyHealth'
 import type { BerryKind, Human, IslandId, Position, Resource, Tile, World } from '../../types/simulation'
 import { climateOf, SEASON_SECONDS, supportsFiberGrowth, type Climate } from '../climate'
-import { RESOURCES } from '../constants'
+import { CONTACT_LIMIT, RESOURCES } from '../constants'
 import { cellAt } from '../disasterTerrain'
 import { nextSerial } from '../entityIds'
 import { archiveDeath, individualLabel } from '../family'
@@ -224,7 +224,7 @@ function signalHarvest(world: World, harvested: Resource): void {
 export function harvestBerry(world: World, human: Human, resourceId: string): BerryKind | undefined {
   const plant = world.resources.find(candidate => candidate.id === resourceId)
   if (human.health <= 0 || !plant || !canHarvestBerry(world, plant)) return
-  if (Math.hypot(human.x - plant.x, human.y - plant.y) > RESOURCES.eatRadius ||
+  if (Math.hypot(human.x - plant.x, human.y - plant.y) > CONTACT_LIMIT.berry ||
       traversableFraction(world, human, plant) < 1) return
   plant.regrowthRemaining = RESOURCES.regrowthSeconds
   signalHarvest(world, plant)
@@ -236,7 +236,7 @@ export function eatBerryPortion(human: Human, kind: BerryKind): void {
     human.hunger = Math.max(0, human.hunger - RESOURCES.safeHungerRelief)
     human.energy = Math.min(100, human.energy + RESOURCES.safeEnergyGain)
   } else {
-    applyInjury(human, RESOURCES.toxicDamage)
+    applyInjury(human, RESOURCES.toxicDamage, 'poison')
     if (human.health === 0) human.fatalInjury = 'à l’ingestion d’une baie toxique'
     human.slowRemaining = Math.max(human.slowRemaining, RESOURCES.toxicSlowSeconds)
   }

@@ -8,6 +8,8 @@ export interface WolfSighting extends Position {
 
 export interface Cooperation {
   sighting?: WolfSighting
+  /** Neighbours seen at the same bite. Never sent along with an alarm. */
+  witnesses?: string[]
   warning?: WolfSighting & { fromId: string; confirmed?: true }
   ties?: { id: string; trust: number }[]
   nextCallAt?: number

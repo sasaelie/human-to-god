@@ -1,5 +1,7 @@
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { bodySignals, walkingDuration, workWindow, type BodySignals } from '../brain/bodySignals'
+import { DECISION_SECONDS } from '../constants'
 import { canHarvestMeat, cookingExposure, foodStage, meatCutEnergy, meatServingKg } from '../cooking'
 import { caveAt } from '../caves'
 import { cellAt } from '../disasterTerrain'
@@ -17,6 +19,8 @@ import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { refused, type WorkResult } from '../workResult'
 import { routeTo } from './routes'
+import { deliveryTarget, type DeliveryTarget } from '../brain/deliveries'
+import { safetyReserve, sameProvision, travelTimeToProvision } from './knownProvisions'
 import type { SurvivalChoice } from './survival'
 
 export interface SparkSite extends Position { id: string }
@@ -148,26 +152,67 @@ export function perceiveCampCooking(world: World, person: Human, view: AgentPerc
   return { ...sightingsOnly, sites, disposable: disposable?.id }
 }
 
+function canReachWarmth(view: AgentPerception, heating: BodySignals, seen: CampCookingView, site: Site,
+  stoneCount: number, hasWood: boolean, wood?: Supply): boolean {
+  // A cold observer cannot count on an unseen ingredient or on the fire
+  // appearing after the very first placement. Count each pickup and return.
+  const stones = seen.supplies.filter(s => s.kind === 'stone' && (s.held || s.cell !== site.cell))
+  const missing = Math.max(0, 2 - stoneCount)
+  if (!site.fire && (stones.length < missing || (!hasWood && !wood))) return false
+  const parts = site.fire ? [] : stones.slice(0, missing)
+  if (!site.fire && !hasWood && wood) parts.push(wood)
+  const speed = Math.max(0.1, view.travelSpeed ?? 1)
+  let walking = 0, gestures = 0
+  let start: Position = view
+  for (const part of parts) {
+    if (!part.held) {
+      if (part.mass > seen.freeKg && !seen.disposable && !parts.some(p => p.held)) return false
+      const path = routeTo(view, part, materialReach - 0.18)
+      if (!part.atHand && (!path?.complete || path.dangerSeconds)) return false
+      walking += start === view ? (part.atHand ? 0 : path?.seconds ?? Infinity) : distance(start, part) / speed
+      gestures++
+    }
+    walking += Math.max(0, distance(part.held ? start : part, site) - materialReach) / speed
+    gestures++
+    start = site
+  }
+  if (!parts.length && !site.adjacent) walking += distance(view, site) / speed
+  const back = distance(view, site) / speed
+  const budget = workWindow(heating, travelTimeToProvision(view, 'food') ?? safetyReserve,
+    travelTimeToProvision(view, 'water') ?? safetyReserve)
+  return walkingDuration(heating, walking + back) + (gestures + 1) * DECISION_SECONDS <= budget
+}
+
 /** All logistics have physical actions. Releasing the plan for an emergency leaves the pieces where they are. */
-export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoice): Choice | undefined {
+export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoice, heating?: BodySignals): Choice | undefined {
   const seen = view.campCooking
-  if (!view.illuminated || !seen || view.energy < 25 || (view.senses?.air?.pressure ?? 0) >= 0.16 ||
-      survival?.intent.need === 'water' || (survival?.decision.type === 'interact' && survival.intent.need === 'food') ||
-      survival?.decision.type === 'eatStored' || view.health < 40) return
+  if (!view.illuminated || !seen || (view.senses?.air?.pressure ?? 0) >= 0.16 || (view.smokeLoad ?? 0) >= 0.16 ||
+      (!heating && (view.energy < 25 || view.health < 40)) ||
+      (survival?.intent.need === 'water' && !(heating && survival.intent.searching)) ||
+      survival?.decision.type === 'interact' || survival?.decision.type === 'eatStored' || (heating && survival?.decision.type === 'eatMeat')) return
   // An old ingredient errand can survive a reload. Abandon it when delay would worsen an urgent deprivation.
-  if (survival?.urgent) return
+  if (survival?.urgent && !(heating && survival.intent.searching)) return
+  // A change of viewing angle can make an ingredient appear and disappear on
+  // alternate steps. Don't reverse an ongoing, still viable provisioning trip.
+  const trip = view.illuminationMind?.survival, leg = view.lastAction
+  const destination = survival?.intent.destination
+  if (survival?.decision.type === 'move' && destination && !survival.intent.searching &&
+      trip?.need === survival.intent.need && trip.destination && !view.illuminationMind?.suspended &&
+      !trip.searching && sameProvision(trip.destination, destination) &&
+      leg?.kind === 'move' && leg.distance > 0 && leg.state !== 'blocked' && leg.state !== 'refused') return
   const supplies = seen.supplies
   const staged = (site: Site, kind: SupplyKind) => supplies.filter(s => !s.held && s.cell === site.cell && s.kind === kind).length
   const previous = view.illuminationMind?.camp
   const remembered = previous?.cell
   const costs = humanMetabolicRates('acting', Math.max(0, (view.thermalLoad ?? 0) / 100), Math.max(0, -(view.thermalLoad ?? 0) / 100))
   const safeSeconds = Math.min((100 - (view.thirst ?? 0)) / costs.thirstRate, (100 - view.hunger) / costs.hungerRate)
-  function recallFlint(plan: CampPlan, point: Position, thought: string) {
-    const trip = routeTo(view, point, materialReach - 0.18)
+  function recallFlint(plan: CampPlan, point: Position, thought: string, delivering = false) {
+    const delivery = delivering ? deliveryTarget('hearth', point) : undefined
+    const trip = routeTo(view, point, materialReach - 0.18, delivery)
     if (!trip || !trip.distance || trip.seconds + cookingExposure + 2 >= safeSeconds) return
-    return { camp: plan, thought, decision: { type: 'move', reason: 'recall', direction: trip.direction, waypoint: trip.waypoint } } as const
+    return { camp: plan, thought, decision: { type: 'move', reason: 'recall', direction: trip.direction, waypoint: trip.waypoint, ...(delivery && { delivery }) } } as const
   }
-  if (previous?.fetchId && seen.rememberedCamp) {
+  if (!heating && previous?.fetchId && seen.rememberedCamp) {
     const supply = supplies.find(s => s.id === previous.fetchId && s.kind === 'stone')
     if (!supply?.held) {
       const spot = seen.flints.find(s => s.id === previous.fetchId)
@@ -176,24 +221,30 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
     } else {
       const hearth = seen.sites.find(s => s.cell === previous.cell)
       if (hearth?.adjacent) return { camp: { cell: previous.cell }, decision: { type: 'setHearthPiece', targetId: supply.id, cell: previous.cell }, thought: 'Je rapporte la pierre à feu au camp.' }
-      if (hearth || distance(view, seen.rememberedCamp) > SIGHT_RADIUS) return recallFlint(previous, seen.rememberedCamp, 'Je retourne au camp avec la pierre à feu.')
+      if (hearth || distance(view, seen.rememberedCamp) > SIGHT_RADIUS) return recallFlint(previous, seen.rememberedCamp, 'Je retourne au camp avec la pierre à feu.', true)
     }
   }
   function score(s: Site) {
     return (s.fire ? 100 : 0) + (s.cell === remembered ? 12 : 0) + 3 * Math.min(2, staged(s, 'stone')) - distance(view, s) * 0.2
   }
-  const candidate = [...seen.sites].sort((a, b) => score(b) - score(a)).find(s => s.adjacent || s.margin.some(p => routeTo(view, p, 0.15)?.complete))
+  const candidate = [...seen.sites].sort((a, b) => score(b) - score(a)).find(s => s.adjacent || s.margin.some(p => {
+    const path = routeTo(view, p, 0.15)
+    if (!path?.complete) return false
+    if (!s.fire?.hearth) return true
+    const travel = walkingDuration(heating ?? bodySignals(view), path.seconds)
+    return travel + DECISION_SECONDS <= s.fire.fuel / HEARTH_BURN_KG_PER_SECOND
+  }))
   if (!candidate) return
   const site: Site = candidate
   const camp = { cell: site.cell }
   const act = (decision: AgentDecision, thought: string): Choice => ({ decision, thought, camp })
-  const walk = (target: Position, reach: number, thought: string): Choice | undefined => {
-    const route = routeTo(view, target, reach)
-    if (route?.complete && route.distance > 0.001) return act({ type: 'move', reason: 'approach', direction: route.direction, waypoint: route.waypoint }, thought)
+  const walk = (target: Position, reach: number, thought: string, delivery?: DeliveryTarget): Choice | undefined => {
+    const route = routeTo(view, target, reach, delivery)
+    if (route?.complete && route.distance > 0.001) return act({ type: 'move', reason: 'approach', direction: route.direction, waypoint: route.waypoint, ...(delivery && { delivery }) }, thought)
   }
-  function approachSite(thought: string) {
+  function approachSite(thought: string, delivery?: DeliveryTarget) {
     for (const p of [...site.margin].sort((a,b) => distance(view,a) - distance(view,b))) {
-      const step = walk(p, 0.12, thought)
+      const step = walk(p, 0.12, thought, delivery)
       if (step) return step
     }
   }
@@ -205,23 +256,29 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
       { gesture: 'take', targetId: s.id } }, thought)
   }
   const cooked = supplies.find(s => s.kind === 'cooked' && (s.atHand || routeTo(view, s, materialReach - 0.2)?.complete))
-  if (cooked && view.hunger >= 20) return cooked.atHand ? act({ type: 'eatMeat', targetId: cooked.id }, 'Je mange la portion que je vois cuite.') :
+  if (!heating && cooked && view.hunger >= 20) return cooked.atHand ? act({ type: 'eatMeat', targetId: cooked.id }, 'Je mange la portion que je vois cuite.') :
     walk(cooked, materialReach - 0.18, 'Je rejoins la viande cuite pour la manger.')
   const raw = supplies.find(s => s.kind === 'raw' && (s.held || s.atHand || routeTo(view, s, materialReach - 0.2)?.complete))
   const body = supplies.find(s => s.kind === 'body' && (s.atHand || routeTo(view, s, materialReach - 0.2)?.complete))
   const cold = (view.thermalLoad ?? 0) <= -25
-  const wantsMeal = !!(raw || body) && view.hunger >= 20
+  const wantsMeal = !heating && !!(raw || body) && view.hunger >= 20
   if (!wantsMeal && !cold) return
+  // Once warm enough to resume foraging, crossing the comfort threshold
+  // on the first step away from the hearth is not a new emergency.
+  if (!heating && survival && site.fire && !wantsMeal && !site.adjacent) return
   // Budget enough time to tend the wood and cook before risking deprivation; the raw portion remains edible in an emergency.
   const needed = site.fire ? cookingExposure + 2 + distance(view, site) / Math.max(0.1, view.travelSpeed ?? 1) : cookingExposure + 10
-  if (safeSeconds < needed) return
+  if (!heating && safeSeconds < needed) return
   const stoneCount = staged(site, 'stone')
   const stone = supplies.find(s => s.kind === 'stone' && (s.held || s.cell !== site.cell) && (s.held || s.atHand || routeTo(view,s,materialReach - 0.2)?.complete))
   const wood = supplies.find(s => (s.kind === 'wood' || s.kind === 'tree') && (s.held || s.cell !== site.cell || s.kind === 'tree') &&
     (s.held || s.atHand || routeTo(view,s,materialReach - 0.2)?.complete))
+  if (heating && !canReachWarmth(view, heating, seen, site, stoneCount,
+      staged(site, 'wood') > 0, wood)) return
   function deliver(s: Supply, thought: string) {
     if (!s.held) return pickup(s, thought)
-    return site.adjacent ? act({ type: 'setHearthPiece', targetId: s.id, cell: site.cell }, thought) : approachSite(thought)
+    return site.adjacent ? act({ type: 'setHearthPiece', targetId: s.id, cell: site.cell }, thought) :
+      approachSite(thought, deliveryTarget('hearth', site))
   }
   if (!site.fire) {
     if (!wood && !staged(site, 'wood')) return

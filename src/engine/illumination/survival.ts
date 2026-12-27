@@ -1,9 +1,9 @@
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
-import { humanMetabolicRates } from '../humanMetabolism'
+import { bodySignals, canRestForEffort, type BodySignals } from '../brain/bodySignals'
 import { SECONDS_PER_DAY } from '../worldUnits'
-import { provisionOptions, safetyReserve, type Need, type Opportunity, type SurvivalIntent } from './knownProvisions'
+import { provisionOptions, pursuitAllowance, safetyReserve, sameProvision, type Need, type Opportunity, type SurvivalIntent } from './knownProvisions'
 import { explorationRoute, routeTo } from './routes'
 
 export { disprovedResource, type SurvivalIntent } from './knownProvisions'
@@ -24,6 +24,8 @@ interface Assessment {
   level: number
   remaining: number
   continuing: boolean
+  sameTrip: boolean
+  replenishedTime: number
   option?: Opportunity
   due: boolean
   margin: number
@@ -33,15 +35,12 @@ const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 const needName = { water: 'de l’eau douce', food: 'de la nourriture' } as const
 const searchAllowance = SECONDS_PER_DAY / 5
 
-function assess(view: AgentPerception, need: Need, option: Opportunity | undefined, other: Opportunity | undefined,
+function assess(view: AgentPerception, state: BodySignals, need: Need, option: Opportunity | undefined, other: Opportunity | undefined,
   excursionSeconds: number, previous?: Readonly<SurvivalIntent>): Assessment {
   const water = need === 'water'
   const level = water ? view.thirst ?? HYDRATION.initialThirst : view.hunger
   // Forecast the physical expense of walking in the conditions the traveller currently feels.
-  const load = (view.thermalLoad ?? 0) / 100
-  const rates = humanMetabolicRates('acting', Math.max(0, load), Math.max(0, -load))
-  const rate = water ? rates.thirstRate : rates.hungerRate
-  const remaining = (100 - level) / rate
+  const remaining = water ? state.waterTime : state.foodTime
   const travel = option?.seconds ?? searchAllowance
   const serving = water ? HYDRATION.freshRelief : RESOURCES.safeHungerRelief
   // Time for outward travel, obtaining the other resource or doing work, and return.
@@ -50,7 +49,26 @@ function assess(view: AgentPerception, need: Need, option: Opportunity | undefin
   const continuing = previous?.need === need && level >= serving * 0.45 && level + 1 >= (previous.lastLevel ?? level)
   const due = continuing || level >= serving * 0.45 && (option?.ready && level >= serving ||
     level >= 60 || margin <= safetyReserve + 2 * excursion || !option && margin <= searchAllowance)
-  return { need, level, remaining, continuing, option, due, margin }
+  const sameTrip = !!(continuing && !previous?.searching && option?.complete && option.mode === 'land' &&
+    sameProvision(previous?.destination, option.target))
+  const rate = water ? state.thirstRate : state.hungerRate
+  // Even a full serving cannot push this reserve above 100. Count only what
+  // the traveller could have left after reaching and using the other site.
+  const replenishedTime = Math.min(100 / rate, Math.max(0, margin) + serving / rate)
+  return { need, level, remaining, continuing, sameTrip, replenishedTime, option, due, margin }
+}
+
+/** A round trip may exceed the capacity of a full reserve. In that case,
+ * repeatedly turning back to top up will never make the trip feasible.
+ * Stay on a critical lead only if the other reserve covers its outward leg
+ * with a margin. Reconsider as soon as the conditions or target change. */
+function preserveLeg(goal: Assessment, detour: Assessment, between: number) {
+  if (!goal.sameTrip || !goal.option || !detour.option || detour.option.ready ||
+      goal.margin > safetyReserve || detour.remaining < goal.option.seconds + safetyReserve ||
+      detour.margin <= safetyReserve || goal.option.riskCost > 0) return false
+  const extraTravel = detour.option.seconds + between - goal.option.seconds
+  const timeGained = detour.replenishedTime - detour.margin
+  return timeGained <= extraTravel || detour.replenishedTime < 2 * between
 }
 
 function morePressing(first: Assessment, second: Assessment): Assessment {
@@ -64,30 +82,27 @@ function morePressing(first: Assessment, second: Assessment): Assessment {
   }
   if (canPauseFor(first, second)) return first
   if (canPauseFor(second, first)) return second
-  if (first.option && second.option) {
-    // Both orders can retrace the known outward paths through the current position.
-    // Compare the damage up to both arrivals, not how much farther the abandoned goal now lies.
-    const timeA = first.option.seconds, timeB = second.option.seconds
+  if (first.option || second.option) {
+    // When both places are known, allow for returning through the current position. Otherwise,
+    // price just one round of searching. It never makes an unknown resource a reserve.
+    const timeA = first.option?.seconds ?? searchAllowance, timeB = second.option?.seconds ?? searchAllowance
+    const both = first.option && second.option
     const between = Math.max(DECISION_SECONDS, timeA + timeB - DECISION_SECONDS)
+    if (preserveLeg(first, second, between)) return first
+    if (preserveLeg(second, first, between)) return second
     const damage = (at: number, a: Assessment) => Math.max(0, at - a.remaining) *
       (a.need === 'water' ? HYDRATION.dehydrationDamagePerSecond : PHYSIOLOGY.starvationDamagePerSecond)
-    const aFirst = damage(timeA, first) + damage(timeA + between, second)
-    const bFirst = damage(timeB, second) + damage(timeB + between, first)
-    // When both orders are safe, finish the chosen leg. A meaningful change in risk can interrupt it.
+    const aFirst = damage(timeA, first) + damage(timeA + (both ? between : timeB), second)
+    const bFirst = damage(timeB, second) + damage(timeB + (both ? between : timeA), first)
     const tolerance = DECISION_SECONDS * PHYSIOLOGY.starvationDamagePerSecond
     if (Math.abs(aFirst - bFirst) > tolerance) return aFirst < bFirst ? first : second
+    // Equal predicted harm favours a real lead over a blind search. A closer approach cannot
+    // undo an ongoing journey just because it is now feasible.
+    if (!first.option || !second.option) return first.option ? first : second
     if (first.continuing !== second.continuing) return first.continuing ? first : second
     if (first.option.ready !== second.option.ready) return first.option.ready ? first : second
     return first.remaining <= second.remaining ? first : second
   }
-  if (first.margin <= 0 && second.margin <= 0) {
-    if (!first.option && second.option) return second
-    if (!second.option && first.option) return first
-  }
-  // A known reachable meal need not be abandoned for a blind search for water (and vice versa).
-  // Allow the detour only when the other budget covers it and an initial search afterwards.
-  if (first.option && !second.option && first.option.seconds + safetyReserve < second.remaining) return first
-  if (second.option && !first.option && second.option.seconds + safetyReserve < first.remaining) return second
   // Compare time to damage, not the numerical size of gauges that fill at different rates.
   const priority = (a: Assessment) => a.margin - (a.continuing ? DECISION_SECONDS : 0)
   return priority(first) <= priority(second) ? first : second
@@ -98,8 +113,9 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
   if (!view.illuminated || !view.navigation) return
   if (view.hunger < RESOURCES.safeHungerRelief * 0.45 && (view.thirst ?? HYDRATION.initialThirst) < HYDRATION.freshRelief * 0.45) return
   const { checked, hunt, water: { best: water }, food: { best: food, huntReserve } } = provisionOptions(view, previous)
-  const hydration = assess(view, 'water', water, food, excursionSeconds, previous)
-  const nutrition = assess(view, 'food', food, water, excursionSeconds, previous)
+  const state = bodySignals(view)
+  const hydration = assess(view, state, 'water', water, food, excursionSeconds, previous)
+  const nutrition = assess(view, state, 'food', food, water, excursionSeconds, previous)
   let chosen = morePressing(hydration, nutrition)
   if (!chosen.due) return
   const search = !chosen.option && explorationRoute(view, previous?.need === chosen.need && previous.searching ? previous.destination : undefined)
@@ -115,8 +131,11 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
   const changedHunt = chosen.need === 'food' && hunt?.retryAt !== undefined ? 'La chasse n’aboutit pas. ' : ''
   // At zero energy the traveller can still walk, but can neither hunt nor cut food.
   // When there is no attainable meal, a short real rest makes those actions possible again.
-  const huntingReserve = huntReserve ?? (WILDLIFE.huntAttemptEnergy + 4 * DECISION_SECONDS * PHYSIOLOGY.actionEnergyPerSecond)
-  if (chosen.need === 'food' && !chosen.option && !view.onBurningGround &&
+  const huntingReserve = huntReserve ?? (WILDLIFE.huntAttemptEnergy + pursuitAllowance * PHYSIOLOGY.actionEnergyPerSecond)
+  // A distant, moving prey cannot justify waiting through a long, harmful recovery.
+  const briefWait = !view.restHere || view.restHere.relievesStrain || huntingReserve <= WILDLIFE.huntAttemptEnergy ||
+    huntingReserve <= view.energy + pursuitAllowance * view.restHere.sleepRate
+  if (chosen.need === 'food' && !chosen.option && briefWait && canRestForEffort(view, state, huntReserve) &&
       (view.energy < WILDLIFE.huntAttemptEnergy || ((huntReserve !== undefined || view.isSleeping) && view.energy < huntingReserve))) {
     intent.searching = true
     return { intent, urgent, decision: { type: 'sleep' }, reason: 'Je suis trop épuisé pour chasser. Je reprends des forces avant de continuer ma recherche.' }
@@ -162,6 +181,9 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
     intent.destination = { ...search.destination }
     return { intent, urgent, decision: { type: 'move', direction: search.direction, waypoint: search.waypoint, reason: 'explore' }, reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
   }
-  return { intent, urgent, decision: view.energy < PHYSIOLOGY.fatigueThreshold ? { type: 'sleep' } : { type: 'idle' },
-    reason: 'Je cherche ' + needName[chosen.need] + '. Je ne repère plus de nouvelle piste accessible pour le moment.' }
+  const canRecover = canRestForEffort(view, state) || (view.recoveringInPlace && !view.onBurningGround && (view.senses?.air?.pressure ?? 0) < 0.16)
+  const rest = view.energy < PHYSIOLOGY.fatigueThreshold && canRecover
+  return { intent, urgent, decision: rest ? { type: 'sleep' } : { type: 'idle' },
+    reason: 'Je cherche ' + needName[chosen.need] + '. ' + (rest ? 'Sans piste accessible, je reprends des forces ici.' :
+      'Je ne repère plus de nouvelle piste accessible pour le moment.') }
 }

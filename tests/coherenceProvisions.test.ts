@@ -50,7 +50,9 @@ test('rassasié ou affamé, un Illuminé reconnaît les mêmes portions fraîche
     human.hunger = 85
     const approaching = chooseSurvival(sight())
     assert.equal(approaching?.intent.destination?.id, piece.id)
-    assert.equal(approaching.arrivalSeconds, trip + DECISION_SECONDS)
+    const hungryTrip = travelTimeToProvision(sight(), 'food')
+    assert.ok(hungryTrip !== undefined && hungryTrip > trip, 'la carence ralentit le même trajet')
+    assert.equal(approaching.arrivalSeconds, hungryTrip + DECISION_SECONDS)
     piece.location = { kind: 'carried', humanId: human.id }
     assert.equal(travelTimeToProvision(sight(), 'food'), 0)
     const carried = chooseSurvival(sight())

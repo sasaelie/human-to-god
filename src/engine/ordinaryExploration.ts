@@ -1,11 +1,12 @@
 import type { Human, Position } from '../types/simulation'
 import type { AgentDecision, AgentPerception } from './brain/AgentBrain'
+import { sectorSize, surveyCost } from './brain/routeLearning'
 import { DECISION_SECONDS, PHYSIOLOGY, RESOURCES } from './constants'
 import { recalledTerrain, rememberTerrain, terrainCell, terrainKey, type ExplorationMemory } from './illumination/explorationMemory'
 import { chooseKnownFrontier, ordinaryRouteTo, type KnownRoute } from './illumination/routes'
 
 export const ordinaryTerrainPatches = 20
-export const surveySectorSize = 4
+export const surveySectorSize = sectorSize
 export const maxSurveySectors = 20
 export const maxFailedSurveys = 6
 const retryAfter = 12 * DECISION_SECONDS
@@ -89,15 +90,22 @@ export function chooseOrdinarySurvey(view: AgentPerception, heading: Position): 
   const visitors = new Map(memory.visits.map(visit => [sectorKey(visit), visit.at]))
   const stale = (point: Position) => memory.failed?.some(attempt => distance(point, attempt) < 0.8) ?? false
   const timeBudget = Math.max(2, (view.energy - 4) / PHYSIOLOGY.actionEnergyPerSecond)
-  const rank = (point: Position, novelty: number, cost: number) => {
-    const seenAt = visitors.get(sectorKey(point))
+  // The budget limits a discretionary excursion. It cannot turn the next
+  // walkable step into a wall when staying put will not restore a vital reserve.
+  // Only the next decision interval is executed, at the body's actual speed.
+  const critical = Math.max(view.hunger, view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed
+  const canStart = (path: KnownRoute) => Number.isFinite(path.seconds) &&
+    (path.seconds <= timeBudget || (critical && !path.dangerSeconds))
+  const rank = (point: Position, novelty: number, cost: number, step: Position) => {
+    // Occupying this sector says nothing about which of its exits was tried.
+    const seenAt = view.passageCounts && sectorKey(point) === sectorKey(view) ? undefined : visitors.get(sectorKey(point))
     const recent = seenAt === undefined ? 0 : Math.max(0, 1 - (view.time - seenAt) / retryAfter)
     const length = Math.max(1, distance(view, point))
     const alignment = (heading.x * (point.x - view.x) + heading.y * (point.y - view.y)) / length
-    return cost + recent * 2 - novelty * (0.25 + 0.95 * view.dna.curiosity) - alignment * 0.25
+    return cost + surveyCost(view, step, recent * 2, novelty * (0.25 + 0.95 * view.dna.curiosity)) - alignment * 0.25
   }
   const route = chooseKnownFrontier(view, memory.terrain, memory.destination, rank, stale)
-  if (route && route.seconds <= timeBudget) return route
+  if (route && canStart(route)) return route
 
   // A quiet circuit is useful after a while. Actual ripeness and availability are still sampled locally.
   const terrain = recalledTerrain(memory.terrain)
@@ -106,7 +114,7 @@ export function chooseOrdinarySurvey(view: AgentPerception, heading: Position): 
     if (view.time - visit.at < RESOURCES.regrowthSeconds || stale(visit) || distance(view, visit) < surveySectorSize ||
         terrain(Math.floor(visit.x), Math.floor(visit.y)) !== terrainCell.open) continue
     const recalled = ordinaryRouteTo(view, visit)
-    if (!recalled?.complete || recalled.seconds > timeBudget) continue
+    if (!recalled?.complete || !canStart(recalled)) continue
     const cost = recalled.seconds + (recalled.dangerSeconds ?? 0)
     if (cost < cheapest) { best = { ...recalled, revisit: true }; cheapest = cost }
   }

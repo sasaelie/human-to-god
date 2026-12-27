@@ -4,6 +4,7 @@ import type { World } from '../src/types/simulation'
 import type { WeatherConditions } from '../src/engine/climate'
 import { PHYSIOLOGY, TICK_SECONDS } from '../src/engine/constants'
 import { humanMetabolicRates } from '../src/engine/humanMetabolism'
+import { effectiveSpeed } from '../src/engine/humanLife'
 import { createFounder } from '../src/engine/mapGenerator'
 import { depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -131,11 +132,12 @@ test('la mort dans les flammes est datée et localisée après l’arrivée au p
   person.x = 2.98
   person.moveWaypoint = { x: 3.012, y: person.y }
   person.health = 0.24 // Lethal twenty milliseconds after entry, when this traveller has already stopped.
+  const speed = PHYSIOLOGY.walkSpeed * effectiveSpeed(person)
   fatal.fires = [{ cell: 3 * fatal.width + 3, hearth: true, intensity: 1, fuel: 2 }]
   new SimulationEngine(fatal).advance(TICK_SECONDS)
   near(fatal.remains![0].x, 3.012)
   const death = fatal.familyArchive?.find(p => p.id === person.id)?.death
   assert.ok(death)
   assert.match(death.cause, /brûlures/)
-  near(death.at, 0.02 / PHYSIOLOGY.walkSpeed + 0.02)
+  near(death.at, 0.02 / speed + 0.02)
 })

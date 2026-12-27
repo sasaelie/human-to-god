@@ -200,8 +200,8 @@ function copyContext({ time, hunger, energy, thirst, wetness, temperature, canop
   return context
 }
 
-const copyEpisode = ({ kind, reward, context, position, material, otherMaterial, illuminated }: NeuralEpisode): NeuralEpisode => ({
-  kind, reward, ...(illuminated && { illuminated }), context: copyContext(context), ...(position && { position: { x: position.x, y: position.y } }),
+const copyEpisode = ({ kind, reward, context, position, material, otherMaterial, illuminated, reviewedAt }: NeuralEpisode): NeuralEpisode => ({
+  kind, reward, ...(illuminated && { illuminated }), ...(reviewedAt !== undefined && { reviewedAt }), context: copyContext(context), ...(position && { position: { x: position.x, y: position.y } }),
   ...(material && { material }), ...(otherMaterial && { otherMaterial }),
 })
 
@@ -229,8 +229,8 @@ export function trainNeuralMemory(previous: NeuralMemory | undefined, context: N
   const now = Math.max(context.time, memory.recent.at(-1)?.context.time ?? 0, memory.retained.at(-1)?.context.time ?? 0)
   memory.recent = memory.recent.filter(item => ageOf(item, now) <= memoryWindows(item.illuminated).short)
   memory.retained = memory.retained.filter(item => ageOf(item, now) <= memoryWindows(item.illuminated).medium)
-  // Replay one earlier example per real experience. The clock and the world's random stream are untouched.
-  if (memory.retained.length) updateWeights(memory, memory.retained[memory.learned % memory.retained.length], 0.065)
+  // Sleep has its own budget. A second of physical recovery must not trigger an extra rehearsal.
+  if (experience.action !== 'rest' && memory.retained.length) updateWeights(memory, memory.retained[memory.learned % memory.retained.length], 0.065)
   updateWeights(memory, sample, illuminated ? 0.27 : 0.18)
   memory.learned = Math.min(Number.MAX_SAFE_INTEGER, memory.learned + 1)
   if (ageOf(sample, now) <= memoryWindows(illuminated).short) insertEpisode(memory.recent, sample, shortLimit)
@@ -276,13 +276,15 @@ function weights(value: unknown, size: number): boolean {
   return true
 }
 
-function episodes(value: unknown, limit: number, at: number, allowIlluminated: boolean, inside?: (point: Position) => boolean): boolean {
+function episodes(value: unknown, limit: number, at: number, allowIlluminated: boolean, inside?: (point: Position) => boolean, retained = false): boolean {
   if (!Array.isArray(value) || value.length > limit) return false
   let last = 0
   for (const item of value as unknown[]) {
     if (!record(item) || !kinds.some(kind => kind === item.kind) || !isNeuralContext(item.context, at) ||
       (item.illuminated !== undefined && (!allowIlluminated || item.illuminated !== true)) ||
       item.context.time < last || !between(item.reward, -1, 1)) return false
+    if (item.reviewedAt !== undefined && (!retained || item.kind === 'rest' ||
+        !between(item.reviewedAt, item.context.time, Math.min(at, item.context.time + memoryWindows(!!item.illuminated).medium)))) return false
     if ((item.material !== undefined || item.otherMaterial !== undefined) &&
         !materialPattern(item.kind, item.material, item.otherMaterial)) return false
     const point = item.position
@@ -296,8 +298,46 @@ function episodes(value: unknown, limit: number, at: number, allowIlluminated: b
 export function isNeuralMemory(value: unknown, at = Infinity, inside?: (point: Position) => boolean, allowIlluminated = true): value is NeuralMemory {
   return record(value) && value.version === 1 && between(value.learned, 0, Number.MAX_SAFE_INTEGER) &&
     Number.isInteger(value.learned) && episodes(value.recent, Math.min(shortLimit, value.learned), at, allowIlluminated, inside) &&
-    episodes(value.retained, Math.min(mediumLimit, value.learned), at, allowIlluminated, inside) && weights(value.inputWeights, hidden * inputStride) &&
+    episodes(value.retained, Math.min(mediumLimit, value.learned), at, allowIlluminated, inside, true) && weights(value.inputWeights, hidden * inputStride) &&
     (weights(value.outputWeights, kinds.length * outputStride) || [initialKinds, materialKinds, thermalKinds, mealKinds].some(legacy =>
       weights(value.outputWeights, legacy.length * outputStride) &&
       [...value.recent as NeuralEpisode[], ...value.retained as NeuralEpisode[]].every(sample => legacy.some(kind => kind === sample.kind))))
+}
+
+// A review may improve the fitted value for a context. It may never change the sample itself.
+export function longTermEstimate(memory: NeuralMemory, sample: NeuralEpisode): number {
+  return output(memory, activate(memory, features(sample.context)), kinds.indexOf(sample.kind) * outputStride)
+}
+
+export function eligibleEpisode(memory: NeuralMemory, since: number, now: number): number {
+  let index = -1, best = 0.015
+  const samples = memory.retained
+  for (let i = samples.length - 1; i >= 0; i--) {
+    const sample = samples[i], age = ageOf(sample, now)
+    const limit = memoryWindows(sample.illuminated).medium
+    if (sample.kind === 'rest' || sample.reviewedAt !== undefined || sample.context.time >= since ||
+        !accessible(age, limit)) continue
+    // An outcome superseded by a contrary result under similar conditions is not reinforced.
+    const input = features(sample.context)
+    if (samples.some((other, j) => j > i && sameSubject(other, sample) &&
+        sample.reward * other.reward < 0 && distanceSquared(input, other.context) < 0.3)) continue
+    const surprise = Math.abs(sample.reward - longTermEstimate(memory, sample))
+    const priority = surprise * (1 - 0.5 * age / limit)
+    if (priority > best) { best = priority; index = i }
+  }
+  return index
+}
+
+/** Weaker than a real trial. The caller supplies a private copy and only takes back the weights. */
+export function reactivateEpisode(memory: NeuralMemory, index: number): void {
+  const sample = memory.retained[index]
+  if (sample && sample.kind !== 'rest' && sample.reviewedAt === undefined) updateWeights(memory, sample, 0.085)
+}
+
+export function validWeightsOf(next: NeuralMemory, original: NeuralMemory): boolean {
+  return weights(next.inputWeights, original.inputWeights.length) && weights(next.outputWeights, original.outputWeights.length)
+}
+
+export function isNeuralKind(value: unknown): value is NeuralKind {
+  return kinds.some(kind => kind === value)
 }

@@ -4,6 +4,7 @@ import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 export const TICK_SECONDS = 1 / 20
 export const BONES_DECAY_START = 0.74
 export const DECISION_SECONDS = 1
+export const HIDE_EXTRACTION_ENERGY = 4
 
 export const PHYSIOLOGY = {
   // Daily needs for a temperate resting adult. Movement and sleep modulate them.
@@ -70,3 +71,16 @@ export const WILDLIFE = {
   huntSpeedWeight: 0.3,
   huntFood: 60,
 } as const
+
+// Movement still aims at the exact physical radius. When checking arrival,
+// subtracting world positions can put two JS runtimes on opposite sides of
+// the same edge. This tolerance in cells is far below the movement cutoff.
+const contactRoundoff = 1e-11
+export const CONTACT_LIMIT = {
+  wildlife: WILDLIFE.contactRange + contactRoundoff,
+  water: HYDRATION.drinkRadius + contactRoundoff,
+  berry: RESOURCES.eatRadius + contactRoundoff,
+} as const
+
+/** Seconds of uninterrupted sleep before successive memory reviews. */
+export const sleepThresholds = [3, 7, 11] as const

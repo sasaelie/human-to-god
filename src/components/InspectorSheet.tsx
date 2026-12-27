@@ -1,3 +1,7 @@
+import { DamageSummary } from './DamageSummary'
+import type { SmolPilot } from '../lab/pilot'
+import { ConsciousnessPanel } from '../lab/SmolPanel'
+import { projectLabel } from '../lab/choice'
 import { humanSex } from '../engine/humanSex'
 import { frightLevel } from '../engine/apparitionExperience'
 import type { GuideResponse } from '../types/apparitionMemory'
@@ -13,19 +17,21 @@ import {
 import type { GodResult } from '../engine/godPowers'
 import { readTeachingKnowledge, teachingCatalog, teachingKinds, type TeachingKind } from '../engine/teaching'
 import { effectiveCuriosity } from '../engine/brain/cognition'
+import { evidenceLabels, traceResult } from '../engine/brain/decisionTrace'
 import { memoryWindows, neuralMemoryCounts } from '../engine/brain/neuralMemory'
 import { gestureLabels } from '../engine/brain/materialLearning'
 import { implementNames, isImplementKind } from '../engine/implementUse'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/collectiveChoice'
 import type { MaterialAction } from '../types/materials'
-import type { NeuralKind } from '../types/neural'
-import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
+import type { NeuralKind, SleepMemory } from '../types/neural'
+import { sleepThresholds } from '../engine/brain/sleepLearning'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { PHYSIOLOGY } from '../engine/constants'
+import { THERMAL_STRAIN_DAMAGE, vitalAlerts } from '../engine/vitals'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { formatIslandDate, formatIslandDuration } from './worldDate'
 import { ObservedResources } from './ObservedResources'
-import { HumanVitals } from './HumanVitals'
+import { HumanVitals, readGauges } from './HumanVitals'
 import { FamilyPanel } from './FamilyPanel'
 import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
@@ -86,12 +92,13 @@ const memoryTopics = {
 
 interface DialogProps {
   variant: 'inspector' | 'stats' | 'island-journal' | 'weather'
+  profile?: 'human' | 'illuminated'
   titleId: string
   onClose(): void
   children: ReactNode
 }
 
-export function ObservationDialog({ variant, titleId, onClose, children }: DialogProps) {
+export function ObservationDialog({ variant, profile, titleId, onClose, children }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -112,6 +119,7 @@ export function ObservationDialog({ variant, titleId, onClose, children }: Dialo
   return (
     <dialog
       ref={dialogRef}
+      data-profile={profile}
       className={`obs-dialog obs-${variant}`}
       aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); onClose() }}
@@ -147,7 +155,7 @@ export function TraitProfile({ dna }: { dna: DNA }) {
 }
 
 const experiencedBenefits = [
-  ['hungerRelief', 'faim apaisée'], ['thirstRelief', 'soif apaisée'],
+  ['hungerRelief', 'nutrition améliorée'], ['thirstRelief', 'hydratation améliorée'],
   ['energyRelief', 'énergie retrouvée'], ['healthRelief', 'santé améliorée'],
 ] as const
 
@@ -315,6 +323,45 @@ function SensoryLessons({ human }: { human: Human }) {
   </section>
 }
 
+function SleepPanel({ memory, at }: { memory?: SleepMemory; at: number }) {
+  const title = <h3>Apprentissage pendant le sommeil</h3>
+  if (!memory) return <section>{title}
+    <p>Après trois secondes de sommeil continu, cet humain peut revoir un souvenir personnel. Il peut en revoir jusqu’à trois par période de sommeil.</p>
+  </section>
+  const { last, session, nap } = memory
+  const since = (time: number) => coordinate.format(Math.max(0, at - time))
+  const next = session && sleepThresholds[session.rounds]
+  const close = last && decimal.format(last.before) === decimal.format(last.after)
+  return (
+    <section>
+      {title}
+      {nap && <p className="obs-memory-example">
+        <strong>{nap.active ? 'Repos en cours' : 'Dernier repos'} · {coordinate.format(nap.until - nap.since)} s</strong>
+        Énergie +{coordinate.format(nap.gained)} · {coordinate.format(nap.longest)} s au maximum sans interruption.
+        {nap.interrupted === 'injury' ? ' Une perte de santé a interrompu le sommeil continu.' :
+          nap.interrupted === 'gap' ? ' Le suivi a été interrompu.' : null}
+        {nap.episodes + nap.routes + nap.projects > 0 ?
+          <> Révisions pendant ce repos · expériences {nap.episodes}, étapes {nap.routes}, projets {nap.projects}.</> :
+          nap.longest + 1e-8 < sleepThresholds[0] ? ' Il faut 3 s de suite pour tenter une révision.' :
+          ' Aucune expérience, route ou leçon de projet n’a été renforcée pendant ce repos.'}
+      </p>}
+      {session && <p>Sommeil continu · {since(session.since)} s
+        {next && <> · Prochaine occasion à {next} s</>}
+      </p>}
+      <dl className="obs-memory-horizons">
+        <div><dt>Expériences revues</dt><dd><strong className="obs-number">{memory.episodes}</strong></dd></div>
+        <div><dt>Étapes de trajet réévaluées</dt><dd><strong className="obs-number">{memory.routes}</strong></dd></div>
+      </dl>
+      {last ? <p className="obs-memory-example">
+        <strong>{experienceLabel(last.kind)} · souvenir revu il y a {since(last.at)} s</strong>
+        Expérience vécue il y a {since(last.experiencedAt)} s.<br />
+        {close ? <>Estimation {last.after > last.before ? 'en hausse' : 'en baisse'} de moins de 0,01.</>
+          : <>Effet attendu dans ces conditions · {decimal.format(last.before)} → {decimal.format(last.after)} (de −1 à +1).</>}
+      </p> : <p>Aucune expérience réexaminée pour l’instant. Il faut un souvenir personnel encore disponible.</p>}
+    </section>
+  )
+}
+
 function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
   const memory = human.neuralMemory
   const windows = memoryWindows(human.illuminatedAtAge !== undefined)
@@ -342,6 +389,25 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      <SleepPanel memory={human.consolidation} at={at} />
+      {!!human.planning?.rows.length && <section>
+        <h3>Anticipation des trajets</h3>
+        <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
+        <p>Un chemin qui a permis de boire ou de manger peut être préféré la prochaine fois. Il faut encore vérifier sur place.</p>
+        {human.planning.rows.some(row => row.delivery && row.reward > 0) &&
+          <p>Un trajet de livraison a été mémorisé. Il peut guider un prochain transport vers le même chantier.</p>}
+        {human.planning.resumeIndex !== undefined &&
+          <p>Le début du dernier trajet reste à réévaluer. Le sommeil peut aider à le faire.</p>}
+      </section>}
+      {!!human.decisionTrail?.length && <section>
+        <h3>Du choix au résultat</h3>
+        {human.decisionTrail.slice().reverse().map(trace => <p className="obs-memory-example" key={trace.at}>
+          <strong>{evidenceLabels[trace.source]} · il y a {coordinate.format(Math.max(0, at - trace.at))} s</strong>
+          {trace.choice && <>Projet retenu · {projectLabel[trace.choice[0]]}. Autre possibilité · {projectLabel[trace.choice[1]]}.<br /></>}
+          {trace.interrupted && <>Plan interrompu. </>}{trace.intent} {traceResult(human, trace)}
+          {trace.relief !== undefined && <> Le froid a ensuite diminué sous la peau.</>}
+        </p>)}
+      </section>}
       <SensoryLessons human={human} />
       {human.apparitionMemory && <section>
         <h3>Rencontres avec les apparitions</h3>
@@ -371,6 +437,19 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
         })}
       </section>}
       <ObservedResources key={human.id} human={human} at={at} />
+      {human.refuges?.length ? <section><h3>Refuges éprouvés</h3>
+        <ul className="obs-places">{human.refuges.map((refuge, index) => {
+          const label = { cave: 'Grotte', hut: 'Cabane', hearth: 'Bord du feu', cover: 'Couvert' }[refuge.kind]
+          const issue = refuge.issue && { fire: 'En feu', smoke: 'Fumée', flood: 'Inondé', occupied: 'Complet',
+            gone: 'Abri disparu', worse: 'Protection insuffisante' }[refuge.issue]
+          return <li key={index}><MapPin size={18} aria-hidden="true" />
+            <div><strong>{label} · {refuge.against === 'cold' ? 'froid' : 'chaleur'} −{coordinate.format(refuge.relief)}</strong>
+              <span className="obs-number">x {coordinate.format(refuge.x)} · y {coordinate.format(refuge.y)}</span>
+            </div>
+            <small>{issue ?? (refuge.restedAt !== undefined ? 'Repos utile' : 'Soulagement')}<br />{percent(refuge.confidence)} de confiance</small>
+          </li>
+        })}</ul>
+      </section> : null}
       <section><h3>Lieux mémorisés</h3><Places memories={human.spatialMemory} /></section>
     </div>
   )
@@ -405,7 +484,8 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
   const load = human.thermalLoad ?? 0
   const magnitude = Math.abs(load)
   const consequence = Math.round(magnitude) === 0 ? 'Son corps est à l’équilibre.' :
-    load < 0 ? 'Le froid augmente sa faim et le coût de ses efforts.' : 'La chaleur augmente ses besoins en eau.'
+    load < 0 ? 'Le froid accélère la baisse de sa nutrition et de son énergie.' :
+      'Le corps perd son eau et son énergie plus vite par forte chaleur.'
   return <section className="natural-details obs-thermal">
     <h3>Ce que ressent {human.name}</h3>
     <p>{consequence} {magnitude > THERMAL_STRAIN_DAMAGE && 'Cette exposition menace sa santé.'}</p>
@@ -425,8 +505,9 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
   </section>
 }
 
-const tabs = ['Savoirs', 'Climat', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
-type InspectorTab = (typeof tabs)[number]
+const ordinaryTabs = ['Savoirs', 'Climat', 'Objets', 'Paroles', 'ADN', 'Famille', 'Mémoire', 'Journal'] as const
+const illuminatedTabs = ['Conscience', ...ordinaryTabs] as const
+type InspectorTab = (typeof illuminatedTabs)[number]
 
 export interface HumanInspection {
   human: Human
@@ -444,6 +525,8 @@ export interface HumanInspection {
 }
 
 interface InspectorProps extends HumanInspection {
+  pilot?: SmolPilot
+  onPlay?(): void
   onInspectObject(id: string): void
   onSpeak: Speak
   onInspect(id: string): void
@@ -452,15 +535,32 @@ interface InspectorProps extends HumanInspection {
 }
 
 function InspectorContent({
-  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak,
+  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak, pilot, onPlay,
   canopyCover, objectCover, nearbyClimate, at, calendar, family, onInspect, onClose, onIlluminate,
 }: InspectorProps) {
   const id = useId()
-  const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? 'Savoirs')
-  const [notice, setNotice] = useState('')
   const illuminated = human.illuminatedAtAge !== undefined
+  const tabs: readonly InspectorTab[] = illuminated ? illuminatedTabs : ordinaryTabs
+  const [activeTab, setActiveTab] = useState<InspectorTab>(initialTab ?? tabs[0])
+  const [notice, setNotice] = useState('')
+  const tabList = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = tabList.current
+    const current = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+    if (!list || !current) return
+    const revealTab = () => {
+      const { left, right } = current.getBoundingClientRect()
+      const bounds = list.getBoundingClientRect()
+      if (left < bounds.left) list.scrollLeft += left - bounds.left
+      else if (right > bounds.right) list.scrollLeft += right - bounds.right
+    }
+    revealTab()
+    window.addEventListener('resize', revealTab)
+    return () => window.removeEventListener('resize', revealTab)
+  }, [activeTab, illuminated])
   const strain = Math.round(human.thermalLoad ?? 0)
   const sensation = strain < 0 ? 'Froid ressenti' : strain > 0 ? 'Chaleur ressentie' : 'Confort thermique'
+  const alerts = vitalAlerts(human).slice(0, 3)
   const firstGeneration = human.generation === 1 && human.parentIds === null
 
   function showJournal() {
@@ -481,25 +581,27 @@ function InspectorContent({
   }
 
   return (
-    <ObservationDialog variant="inspector" titleId={`${id}-title`} onClose={onClose}>
+    <ObservationDialog variant="inspector" profile={illuminated ? 'illuminated' : 'human'} titleId={`${id}-title`} onClose={onClose}>
       <header className="obs-head">
-        <span className="obs-seal"><Fingerprint aria-hidden="true" /></span>
-        <div className="obs-head-copy"><p className="obs-eyebrow">Fiche individuelle</p>
+        <span className="obs-seal">{illuminated ? <Sparkles aria-hidden /> : <Fingerprint aria-hidden />}</span>
+        <div className="obs-head-copy"><p className="obs-eyebrow">{illuminated ? 'Illumination reçue' : 'Fiche individuelle'}</p>
           <h2 id={`${id}-title`}>{human.name}</h2>
           <p className="obs-subtitle">{formatIndividualAge(human.age)} <span>·</span> Génération {human.generation}
             {/^human-\d+$/.test(human.id) && <> <span>·</span> n°{human.id.slice(6)}</>}
-            {illuminated && <> <span>·</span> Illumination reçue</>}
             {human.activity === 'sleeping' && <> <span>·</span> Endormi</>}
           </p>
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <HumanVitals human={human} />
-      <dl className="obs-exposure" aria-label="Exposition à la météo">
-        <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
-        <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
-      </dl>
-      <div className="obs-tabs" role="tablist" aria-label="Informations individuelles">
+      <HumanVitals readings={readGauges(human)} />
+      <section className="obs-exposure" aria-label="État du corps">
+        {alerts.length > 0 && <p className="obs-vital-alert" role="status">{alerts.join(' · ')}</p>}
+        <dl aria-label="Exposition à la météo">
+          <div><dt><Droplets aria-hidden="true" size={14} />Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
+          <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
+        </dl>
+      </section>
+      <div ref={tabList} className="obs-tabs" role="tablist" aria-label="Informations individuelles">
         {tabs.map((tab, index) => (
           <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
             aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
@@ -510,7 +612,8 @@ function InspectorContent({
         <section key={tab} tabIndex={0} role="tabpanel" id={`${id}-panel-${index}`}
           className="obs-scroll obs-tabpanel" hidden={tab !== activeTab} aria-labelledby={`${id}-tab-${index}`}>
           {tab === activeTab && (
-            tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
+            tab === 'Conscience' ? <ConsciousnessPanel human={human} at={at} pilot={pilot} onPlay={onPlay} /> :
+              tab === 'Savoirs' ? <KnowledgePanel human={human} at={at} /> :
               tab === 'Climat' ? <ThermalConditions human={human} nearbyClimate={nearbyClimate} canopyCover={canopyCover} objectCover={objectCover} /> :
               tab === 'Objets' ? <HumanObjects human={human} objects={carried} predictions={predictions} onOpen={onInspectObject} onJournal={showJournal} /> :
               tab === 'Paroles' ? <SpeechPanel human={human} wordbook={wordbook} at={at} onSpeak={onSpeak} onJournal={showJournal} /> :
@@ -541,11 +644,14 @@ function InspectorContent({
                 </section>}
                 <section className="natural-details"><h3>Reproduction</h3>
                   <dl><div><dt>Sexe</dt><dd>{humanSex(human) === 'female' ? 'Féminin' : 'Masculin'}</dd></div></dl>
-                  <p>Deux adultes de sexes différents, sans parenté proche et âgés d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou un abri sans place pour le nouveau-né peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
+                  <p>Deux adultes de sexes différents, sans parenté proche et âgés d’au moins {PHYSIOLOGY.adultAge} ans, doivent choisir de se rejoindre à {PHYSIOLOGY.reproductionRadius} cases de distance au plus.</p>
+                  <p>Chacun doit avoir plus de {PHYSIOLOGY.reproductionMinHealth} en santé, plus de {100 - PHYSIOLOGY.reproductionMaxHunger} en nutrition, plus de {100 - PHYSIOLOGY.reproductionMaxThirst} en hydratation et plus de {PHYSIOLOGY.reproductionMinEnergy} en énergie.</p>
+                  <p>Les privations, le froid, la chaleur, un danger ressenti ou un abri sans place pour le nouveau-né peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
               </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <>
+                <DamageSummary history={human.healthHistory} />
                 <DecisionHistory decisions={human.illuminationMind?.history} title="Décisions successives de l’Illuminé" />
                 {human.illuminationMind?.history?.length ? <h3>Événements récents</h3> : null}
                 <Journal logs={human.logs} />
@@ -553,13 +659,13 @@ function InspectorContent({
           )}
         </section>
       ))}
-      <footer className="obs-actions">
+      {!illuminated && <footer className="obs-actions">
         <span className="obs-notice" role="status">{notice}</span>
-        <button type="button" className="obs-primary" disabled={illuminated}
+        <button type="button" className="obs-primary"
           onClick={() => setNotice(onIlluminate().message)}>
-          <Sparkles aria-hidden="true" size={16} />{illuminated ? 'Illumination reçue' : 'Illumination'}
+          <Sparkles aria-hidden="true" size={16} />Illumination
         </button>
-      </footer>
+      </footer>}
     </ObservationDialog>
   )
 }

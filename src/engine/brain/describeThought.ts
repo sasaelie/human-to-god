@@ -4,6 +4,7 @@ import type { Human } from '../../types/simulation'
 import type { MaterialAction } from '../../types/materials'
 import type { ActionOutcome } from '../actionOutcome'
 import { materialNames } from '../materials'
+import { sleepThreshold } from '../vitals'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'les baies ambrées', berry_toxic: 'les baies pourpres',
@@ -111,6 +112,13 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
       if (decision.reason === 'explore') return plannedThought?.slice(0, 240) ?? 'Je vais voir ce qu’il y a par là.'
       const target = view.nearby.find(entity => entity.id === decision.targetId)
+      if (decision.reason === 'avoid' && decision.escapeTrial === 'continue') {
+        return 'Je maintiens mieux l’écart par ici. Je garde cette direction.'
+      }
+      if (decision.reason === 'avoid' && decision.escapeTrial === 'try') {
+        return 'Je n’arrive pas à distancer cet animal. Je tente une autre direction.'
+      }
+      if (decision.reason === 'avoid' && target?.impact) return 'Cet animal a brisé ma protection. Je prends mes distances.'
       if (decision.reason === 'avoid') return target ? `Je prends mes distances avec ${subjects[target.kind]}.`
         : 'Je m’éloigne de cet endroit qui m’inquiète.'
       if (!view.illuminated && decision.reason === 'approach' && (view.thirst ?? 0) >= 46 &&
@@ -141,7 +149,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
     }
     case 'warnPeer': return decision.predatorId ? 'Je vais signaler le loup que je vois à cette personne.' : 'Je vais montrer à cette personne où la morsure a eu lieu.'
     case 'rally': return 'Je vais essayer un geste commun avec les autres.'
-    case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
+    case 'sleep': return (view.sleepDebt ?? 0) >= sleepThreshold.start ? 'Je manque de sommeil. Je vais dormir ici.' :
+      view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
     case 'weave': return 'Je vais essayer de tresser ces fibres.'
     case 'makeGuard': return 'Je vais essayer de façonner cette écorce.'
     case 'takeHide': return decision.purpose ?

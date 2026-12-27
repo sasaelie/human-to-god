@@ -12,6 +12,7 @@ import type { CraftedImplementKind, MaterialAction, MaterialKind, MaterialOpport
 import type { ImplementPerception } from '../huntingEquipment'
 import type { MaterialPractice } from '../../types/materialPractice'
 import type { ActionOutcome } from '../actionOutcome'
+import type { DeliveryEstimate, DeliveryTarget } from './deliveries'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
@@ -21,6 +22,8 @@ export interface PerceivedEntity extends Readonly<Position> {
   readonly kin?: 'child' | 'parent' | 'sibling'
   readonly label?: string
   readonly motionHeading?: number
+  /** Recency of an impact that destroyed the observer's own protection. */
+  readonly impact?: number
   readonly rallyFor?: string
   readonly rallySupport?: { readonly leaderId: string; readonly predatorId: string }
   readonly sleeping?: boolean
@@ -58,6 +61,15 @@ export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
   readonly lastAction?: Readonly<ActionOutcome>
+  readonly retreat?: NonNullable<ReturnType<typeof import('./retreat').assessRetreat>>
+  readonly carrying?: boolean
+  readonly routeEstimates?: readonly number[]
+  readonly deliveryEstimates?: readonly DeliveryEstimate[]
+  /** A tentative goal, never a command. Recompute the available actions on this turn. */
+  readonly strategy?: { readonly preference?: import('../illumination/strategy').ProjectPreference }
+  /** Retain the actual alternative at a change of occupation. */
+  readonly compareProjects?: true
+  readonly passageCounts?: readonly number[]
   readonly exploration?: import('../ordinaryExploration').OrdinaryExploration
   readonly illuminated?: boolean
   readonly navigation?: IlluminationNavigation
@@ -65,9 +77,10 @@ export interface AgentPerception extends Readonly<Position> {
   readonly illuminationProject?: ProjectPerception
   readonly travelSpeed?: number
   readonly availableStrength?: number
-  readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number }
+  readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number; improvesStrain?: boolean }
   readonly recoveringInPlace?: boolean
   readonly restSites?: readonly import('../exposure').RestSite[]
+  readonly restHere?: Readonly<import('../exposure').RestObservation>
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
@@ -77,6 +90,8 @@ export interface AgentPerception extends Readonly<Position> {
   /** The person is standing in flames during this decision. */
   readonly onBurningGround?: boolean
   readonly thermalLoad?: number
+  readonly smokeLoad?: number
+  readonly sleepDebt?: number
   readonly thermalPrediction?: number
   readonly thirst?: number
   readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>
@@ -103,12 +118,14 @@ export interface AgentPerception extends Readonly<Position> {
   /** Detached local experience. Fright strength is already attenuated by elapsed time. */
   readonly apparitions?: Readonly<ApparitionMemory>
   readonly isSleeping?: boolean
+  readonly uninterruptedSleep?: number
   readonly heading?: Readonly<Position>
   readonly knowledge: Readonly<Record<KnowledgeKind, Readonly<Knowledge>>>
   readonly resourceSightings?: readonly Readonly<ResourceSighting>[]
   readonly locationSightings?: readonly Readonly<LocationSighting>[]
   readonly visibleResources?: readonly Readonly<LocationObservation>[]
   readonly spatialMemory: readonly Readonly<SpatialMemory>[]
+  readonly refuges?: readonly Readonly<import('./refugeMemory').RefugeMemory>[]
   readonly nearby: readonly PerceivedEntity[]
   readonly walkableDirections: readonly Readonly<Position>[]
 }
@@ -141,7 +158,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; waypoint?: Position; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
+  | { type: 'move'; direction: Position; waypoint?: Position; escapeTrial?: 'try' | 'continue'; delivery?: DeliveryTarget; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 
@@ -268,6 +285,8 @@ export type Experience = MealExperience | WornExperience | ThermalExperience | S
 export interface AgentBrain {
   decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision
   learn(previous: Readonly<Knowledge>, experience: Experience, illuminated?: boolean): Knowledge
+  /** Optional training on one already retained experience. Only validated weights can be returned. */
+  reactivate?(copy: NeuralMemory, index: number): void
   /** Called for an observed consequence. Divine revelations and testimony do not call this hook. */
   observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience, illuminated?: boolean): NeuralMemory
 }

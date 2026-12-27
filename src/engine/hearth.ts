@@ -9,6 +9,7 @@ import { initializeFireStones, materialPosition, turnWoodToCharcoal } from './ma
 // Hearth fuel is kilograms of deposited wood, up to 1 kg in the bed at a time.
 // More wood can remain on top, burning at its tip and available to pick up.
 export const HEARTH_BURN_KG_PER_SECOND = 0.006
+export const HEARTH_WARM_RADIUS = 1.6
 const torchBurn = 0.0025
 const handoffRate = 0.012
 const emberMass = 0.012
@@ -75,9 +76,9 @@ export function torchHeatAt(world: World, position: Position & { id?: string }):
 }
 
 export function nearHearth(world: World, position: Position): boolean {
-  return world.fires?.some(fire => fire.hearth && fire.intensity > 0 &&
+  return world.fires?.some(fire => fire.hearth && fire.fuel > 0 && fire.intensity > 0 &&
     (fire.cell % world.width + 0.5 - position.x) ** 2 +
-    (Math.floor(fire.cell / world.width) + 0.5 - position.y) ** 2 <= 1.6 ** 2) ?? false
+    (Math.floor(fire.cell / world.width) + 0.5 - position.y) ** 2 <= HEARTH_WARM_RADIUS ** 2) ?? false
 }
 
 export interface BurningTip extends Position {

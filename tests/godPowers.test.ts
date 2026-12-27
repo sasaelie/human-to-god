@@ -36,7 +36,7 @@ function at(engine: SimulationEngine, power: Exclude<MapPower, 'illuminate'>, po
   return engine.usePower({ power, point: { x: point.x, y: point.y }, radius: 0.25 })
 }
 
-test('l’Illumination transmet en un geste les savoirs et les cinq mots sans inventer des essais ni toucher les voisins', () => {
+test('l’Illumination transmet en un geste les savoirs et les sept mots sans inventer des essais ni toucher les voisins', () => {
   const world = generateWorld(seed), [human, peer] = world.humans
   const engine = new SimulationEngine(world, still)
   engine.setSpeed(0)

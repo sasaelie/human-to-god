@@ -1,7 +1,7 @@
 {
   "name": "human-to-god",
   "private": true,
-  "version": "0.21.0",
+  "version": "0.25.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,8 +13,10 @@
     "@fontsource/cormorant-garamond": "^5.2.0",
     "@fontsource/inter": "^5.2.0",
     "@fontsource/jetbrains-mono": "^5.2.0",
+    "@huggingface/tokenizers": "0.3.0",
     "idb": "^8.0.3",
     "lucide-react": "^0.552.0",
+    "onnxruntime-web": "1.31.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

@@ -1,3 +1,4 @@
+import { newCalendar } from './time'
 import { humanSex } from './humanSex'
 import { initializeChemistry } from './chemistry'
 import { initializeIslandPlants } from './islandPlants'
@@ -154,6 +155,7 @@ export function createFounder(id: string, name: string, position: Position, rand
 export function generateWorld(
   seed = Math.floor(Math.random() * 4294967296),
   layout: 'landscape' | 'portrait' = 'landscape',
+  startDay = 1,
 ): World {
   const worldSeed = seed >>> 0
   const generator = new SeededRandom(worldSeed)
@@ -233,7 +235,7 @@ export function generateWorld(
   const world: World = {
     seed: worldSeed, width, height, tiles,
     islands: landforms.map((island) => ({ id: island.id, name: island.name, ...orient(island) })),
-    humans, animals, resources, elapsedSeconds: 0, calendar: { version: 2, legacyUntil: 0 },
+    humans, animals, resources, elapsedSeconds: 0, calendar: newCalendar(startDay),
     maxGeneration: 1, nextHumanId: humans.length + 1, nextAnimalId: animals.length + 1,
     nextResourceId: resources.length + 1, randomState: generator.state,
   }

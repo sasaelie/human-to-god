@@ -79,6 +79,18 @@ test('la révélation permet de construire avec les matières disponibles dès l
   assert.equal(human.shelterLesson, undefined, 'la connaissance révélée précède ici tout ressenti personnel')
 })
 
+test('un toit déjà posé ne redevient pas une cible par arrondi, une amélioration mesurable reste possible', () => {
+  const world = camp(36), human = world.humans[0]
+  assert.ok(new SimulationEngine(world).usePower({ power: 'illuminate', humanId: human.id }).ok)
+  const view = perceive(world, human)
+  assert.ok(view.shelter && view.neuralContext)
+  const expected = view.shelter.expectedRelief
+  const context = view.neuralContext
+  const underCover = (canopyCover: number) => shelterChoice({ ...view, neuralContext: { ...context, canopyCover } })
+  assert.equal(underCover(expected - Number.EPSILON), undefined)
+  assert.equal(underCover(expected - 0.03)?.action.gesture, 'take')
+})
+
 test('un simple assemblage au sec ne donne aucune connaissance de sa protection contre la pluie', () => {
   const world = camp(9), human = world.humans[0], brain = new NeuralLearningBrain()
   world.weatherControl = 'dry'

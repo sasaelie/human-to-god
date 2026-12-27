@@ -55,9 +55,9 @@ export function recordIslandEvent(
 }
 
 /** Supplying the world also records this significant observation in the island's journal. */
-export function logHuman(human: Human, text: string, world?: World): void {
+export function logHuman(human: Human, text: string, world?: World, at?: number): void {
   if (!text) return
-  if (world) recordIslandEvent(world, 'human', `${human.name} ${text[0].toLocaleLowerCase('fr-FR')}${text.slice(1)}`, human.id)
+  if (world) recordIslandEvent(world, 'human', `${human.name} ${text[0].toLocaleLowerCase('fr-FR')}${text.slice(1)}`, human.id, at)
   if (human.logs.at(-1) === text) return
   human.logs.push(text)
   if (human.logs.length > 10) human.logs.splice(0, human.logs.length - 10)

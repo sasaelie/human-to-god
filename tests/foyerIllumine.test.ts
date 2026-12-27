@@ -2,7 +2,9 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { TICK_SECONDS } from '../src/engine/constants'
 import { foodStage } from '../src/engine/cooking'
-import { placeHearthPiece } from '../src/engine/illumination/campCooking'
+import { perceive } from '../src/engine/systems/interactionSystem'
+import type { SurvivalChoice } from '../src/engine/illumination/survival'
+import { chooseCampCooking, placeHearthPiece } from '../src/engine/illumination/campCooking'
 import { createFounder } from '../src/engine/mapGenerator'
 import { depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -126,4 +128,69 @@ test('la mémoire d’une pierre hors de vue permet de la rapporter au foyer et 
   assert.ok(person.mealKnowledge?.cooked?.hungerRelief)
   const carriedBack = resumed.world.objects?.find(o => o.id === flint.id)?.location
   assert.ok(carriedBack?.kind === 'ground' && carriedBack.x < 10)
+})
+
+test('un ingrédient qui redevient visible ne détourne pas un trajet alimentaire encore réalisable', () => {
+  const world = clearing(), h = world.humans[0]
+  ingredients(world)
+  illuminate(world)
+  const destination = { x: 10.5, y: 4.5, id: 'resource-1' }
+  const trip: SurvivalChoice = {
+    intent: { need: 'food', since: 0, destination }, urgent: false, reason: 'Retour au buisson',
+    decision: { type: 'move', reason: 'recall', direction: { x: 1, y: 0 }, waypoint: destination },
+  }
+  const view = { ...perceive(world, h), illuminationMind: { survival: trip.intent } }
+  assert.ok(chooseCampCooking(view, trip))
+  const previous = { kind: 'move', state: 'walking', direction: { x: 1, y: 0 },
+    at: 0, distance: 1, position: { x: h.x, y: h.y } } as const
+  assert.equal(chooseCampCooking({ ...view, lastAction: previous }, trip), undefined)
+  const memory = { ...trip.intent, destination: { x: 10.5, y: 4.5 } }
+  const returning = { ...view, lastAction: previous, illuminationMind: { survival: memory } }
+  assert.equal(chooseCampCooking(returning, trip), undefined, 'la baie remémorée redevient visible')
+  const other = { ...trip, intent: { ...trip.intent, destination: { ...destination, id: 'resource-2' } } }
+  assert.ok(chooseCampCooking({ ...view, lastAction: previous }, other), 'deux ressources identifiées restent distinctes')
+  assert.ok(chooseCampCooking({ ...view, lastAction: { ...previous, state: 'blocked' } }, trip))
+  assert.ok(chooseCampCooking({ ...view, lastAction: previous }, undefined))
+})
+
+test('quand le froid blesse, apporter le bois après les pierres prépare un répit réel', () => {
+  const w = clearing(), h = w.humans[0], { stones, wood } = ingredients(w)
+  w.remains = []
+  w.weatherControl = 'wet'
+  Object.assign(h, { thermalLoad: -72, wetness: 100, hunger: 31, thirst: 31 })
+  stones[1].location = { kind: 'carried', humanId: h.id }
+  wood.location = { kind: 'ground', x: 8.5, y: 7.5 }
+  const game = illuminate(w)
+  game.advance(1)
+  assert.deepEqual(stones[1].location, stones[0].location)
+  game.advance(10)
+  assert.ok(w.fires?.some(f => f.hearth && f.fuel > 0))
+  assert.ok(!w.objects!.includes(wood))
+  assert.ok((h.thermalLoad ?? -100) > -55)
+  assert.ok(h.health > 94)
+  assert.ok(isValidWorld(JSON.parse(JSON.stringify(w))))
+})
+
+test('le besoin de chaleur ne crée aucune pierre, ne détourne ni d’une boisson urgente ni du danger', () => {
+  for (const obstacle of ['stone', 'water', 'fire']) {
+    const w = clearing(), h = w.humans[0], { stones } = ingredients(w)
+    w.remains = []
+    Object.assign(h, { thermalLoad: -66, wetness: 100 })
+    stones[1].location = { kind: 'carried', humanId: h.id }
+    if (obstacle === 'stone') delete stones[0].parts[0].fireStone
+    if (obstacle === 'water') {
+      h.thirst = 97
+      w.hydrologyVersion = 2
+      w.tiles[4 * w.width + 3].freshwater = 'spring'
+    }
+    if (obstacle === 'fire') w.fires = [{ cell: 4 * w.width + 4, fuel: 1, intensity: 1 }]
+    const game = illuminate(w)
+    game.advance(1)
+    assert.notDeepEqual(stones[1].location, stones[0].location)
+    if (obstacle === 'stone') {
+      game.advance(10)
+      assert.ok(!w.fires?.some(f => f.hearth))
+    } else if (obstacle === 'water') assert.ok((h.thirst ?? 100) < 70)
+    else assert.ok(Math.floor(h.x) !== 4 || Math.floor(h.y) !== 4)
+  }
 })

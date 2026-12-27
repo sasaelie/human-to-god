@@ -17,6 +17,8 @@ export interface TrackTrial {
 }
 interface DatedSpot extends Position { at: number }
 export interface SensoryMemory {
+  /** One felt impact against equipment. No position or knowledge of a species. */
+  impact?: { actorId: string; at: number }
   trial?: TrackTrial
   tracks?: Partial<Record<PrintShape, Partial<Record<PrintCondition, number>>>>
   refuge?: DatedSpot & { trust: number }
@@ -31,7 +33,9 @@ export function validSensoryMemory(value: unknown, now: number, inside: (point: 
   const spot = (v: unknown) => obj(v) && typeof v.x === 'number' && typeof v.y === 'number' && inside({ x: v.x, y: v.y })
   const dated = (v: unknown) => obj(v) && spot(v) && bounded(v.at, 0, now)
   if (!obj(value)) return false
-  const { trial, tracks, refuge, breath } = value
+  const { impact, trial, tracks, refuge, breath } = value
+  if (impact !== undefined && (!obj(impact) || typeof impact.actorId !== 'string' || !impact.actorId ||
+      !bounded(impact.at, 0, now + 1e-9))) return false
   if (trial !== undefined) {
     if (!obj(trial) || !bounded(trial.at, 0, now) || !spot(trial.from) ||
       (trial.finished !== undefined && trial.finished !== true) || !obj(trial.mark) || !dated(trial.mark) ||

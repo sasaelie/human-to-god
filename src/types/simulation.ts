@@ -5,7 +5,7 @@ import type { AnimalTrack } from './tracks'
 import type { SensoryMemory } from './sensoryMemory'
 import type { ApparitionMemory } from './apparitionMemory'
 import type { Cooperation } from './cooperation'
-import type { NeuralContext, NeuralMemory } from './neural'
+import type { NeuralContext, NeuralMemory, SleepMemory } from './neural'
 import type { BrinePool } from './chemistry'
 import type { ImplementPractice, MaterialObject } from './materials'
 import type { ShelterLesson, ShelterTrial } from './shelterMemory'
@@ -78,7 +78,7 @@ export interface Knowledge {
   fluency?: number
 }
 
-export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person'
+export type WordConcept = 'water' | 'food' | 'pain' | 'rest' | 'person' | 'cold' | 'heat'
 export interface WordAssociation {
   word: string
   concept: WordConcept
@@ -123,6 +123,7 @@ export interface Human extends Entity {
   name: string
   /** Set by the lethal action, until physiology removes the person at the end of the tick. */
   fatalInjury?: string
+  healthHistory?: import('./damage').HealthHistory
   age: number
   /** Chronological age at the first Illumination, including zero for an illuminated newborn. */
   illuminatedAtAge?: number
@@ -130,6 +131,8 @@ export interface Human extends Entity {
   health: number
   hunger: number
   thirst?: number
+  /** Sleep pressure from 0 to 100. Absent in older worlds and initially zero. */
+  sleepDebt?: number
   /** Moisture on the body from 0 (dry) to 100 (soaked); missing in older worlds. */
   wetness?: number
   courtshipAttempt?: { targetId: string; startedAt: number; retryAt?: number }
@@ -146,6 +149,7 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
   neuralMemory?: NeuralMemory
+  consolidation?: SleepMemory
   materialKnowledge?: MaterialPractice[]
   implementMemory?: ImplementPractice[]
   shelterTrial?: ShelterTrial
@@ -153,13 +157,19 @@ export interface Human extends Entity {
   /** Latest intention and any direct feedback already available from its execution. */
   thought?: { at: number; text: string }
   lastAction?: ActionOutcome
+  planning?: import('../engine/brain/dynaPlanning').PlanningMemory
+  projectMemory?: import('../engine/brain/projectMemory').ProjectMemory
+  passages?: import('../engine/brain/routeLearning').Passage[]
+  decisionTrail?: import('../engine/brain/decisionTrace').DecisionTrace[]
   exploration?: import('../engine/ordinaryExploration').OrdinaryExploration
   cooperation?: Cooperation
+  retreat?: import('../engine/brain/retreat').RetreatTrial
   language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   resourceSightings?: ResourceSighting[]
   locationSightings?: LocationSighting[]
   spatialMemory: SpatialMemory[]
+  refuges?: import('../engine/brain/refugeMemory').RefugeMemory[]
   logs: string[]
   /** Simulated timestamps. Newborns start with no pending decision or social cooldown. */
   nextDecisionAt?: number
@@ -186,6 +196,7 @@ export interface Human extends Entity {
   mealKnowledge?: Partial<Record<'raw' | 'cooked', Knowledge>>
   restKnowledge?: Knowledge
   restStartEnergy?: number
+  restStartHealth?: number
   restingHealthGained?: number
   restStartContext?: NeuralContext
   /** The brain supplies the intent; physiology resolves effort, motion and sleep. */
@@ -331,6 +342,7 @@ export interface FamilyRecord {
   /** Recorded deaths retain their cause and final journal. Some older animals have no recorded age. */
   readonly death?: {
     readonly cause: string
+    readonly healthHistory?: import('./damage').HealthHistory
     readonly at: number
     readonly age?: number
     readonly logs: readonly string[]
@@ -404,8 +416,12 @@ export interface WaveGroundCell {
   snowCm: number
 }
 
+export interface NewWorldChoice { seed: number; day: number }
+
 export interface WorldCalendar {
   version: 2
+  /** One-based day of the first spring-to-winter cycle. Absent in older worlds. */
+  startDay?: number
   /** Last instant (engine seconds) on the older 50-second year. Zero for new worlds. */
   legacyUntil: number
 }

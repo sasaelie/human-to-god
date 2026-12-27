@@ -1,7 +1,7 @@
 import type { Animal, Position, World } from '../types/simulation'
 import { crossesLand, feedAnimal, islandAt, logAnimal, predatorSeeksGame, PREDATOR_FEEDING } from './animalSociety'
 import type { WeatherConditions } from './climate'
-import { WILDLIFE } from './constants'
+import { CONTACT_LIMIT } from './constants'
 import { canHarvestMeat, foodStage, meatServingKg, takeMeatServing, type MeatSource } from './cooking'
 import { isExposedGround } from './hydrology'
 import { cellAt, isFlooded } from './disasterTerrain'
@@ -143,7 +143,7 @@ export function scentResponse(world: World, animal: Animal, field: ScentField, i
   if (animal.kind !== 'predator' || !predatorSeeksGame(animal)) return
   const food = { strength: 0, dx: 0, dy: 0 }
   let accessible: MeatSource | undefined
-  let nearest = WILDLIFE.contactRange ** 2
+  let nearest = CONTACT_LIMIT.wildlife ** 2
   const island = islandAt(world, animal)
   for (const source of field.carrion) {
     const piece = 'parts' in source

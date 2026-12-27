@@ -1,7 +1,7 @@
 import { acceptsStock, functionalImplement, useImplement, workingImplement } from './implementUse'
 import { canSeeAcrossRelief } from './sight'
 import { traversableFraction } from './terrainMovement'
-import { WILDLIFE } from './constants'
+import { CONTACT_LIMIT } from './constants'
 import { applyInjury } from './bodyHealth'
 import { materialKinds, type ImplementPractice, type MaterialKind, type MaterialObject, type MaterialOpportunity, type MaterialPart } from '../types/materials'
 import type { Animal, Human, World } from '../types/simulation'
@@ -113,6 +113,8 @@ export interface ImplementPerception {
   /** Quality of the implement for catching prey, discernible to an illuminated builder. */
   quality?: number
   preparation?: MaterialOpportunity
+  /** One reachable, immediately usable pickup. No hypothetical assembly. */
+  defensivePickup?: MaterialOpportunity
 }
 
 type Vicinity = { held: MaterialObject[]; equipped?: MaterialObject[]; ground: { object: MaterialObject }[] }
@@ -130,6 +132,7 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
   if (human.illuminatedAtAge === undefined && !human.implementMemory?.length) return defense || hunting ? view : undefined
   let best = hunting?.implement ? 1 : hunting ? estimatedUse(human, hunting.parts, quality) : 0
   let preparation: MaterialOpportunity | undefined
+  let bestDefense = 0
   const prefer = (action: MaterialOpportunity, parts: MaterialPart[]) => {
     const candidateQuality = implementQuality(parts)
     if (candidateQuality === 0) return
@@ -146,6 +149,11 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
   const available: { action: MaterialOpportunity; piece: BindingPiece }[] = []
   for (const action of options) {
     const piece = previewMaterialPickup(action, vicinity.ground)
+    if (!defense && action.gesture === 'take' && piece) {
+      const quality = defensiveQuality(piece.parts)
+      const score = quality > 0 ? estimatedUse(human, piece.parts, quality) : 0
+      if (score > bestDefense) { bestDefense = score; view.defensivePickup = action }
+    }
     if (piece) available.push({ action, piece })
     if (action.gesture !== 'join') continue
     const a = vicinity.held.find(item => item.id === action.targetId), b = vicinity.held.find(item => item.id === action.otherId)
@@ -161,7 +169,7 @@ export function senseImplements(human: Human, options: MaterialOpportunity[], vi
       if (piece !== partner && expectsBinding(partner, piece)) prefer(action, [...partner.parts, ...piece.parts])
     }
   }
-  return defense || hunting || preparation ? { ...view, preparation } : undefined
+  return defense || hunting || preparation || view.defensivePickup ? { ...view, preparation } : undefined
 }
 
 /** The actor has chosen to pursue prey. Practice and usable material influence the same hunting roll. */
@@ -209,7 +217,7 @@ export function huntWolfWithImplement(world: World, human: Human, wolfId: string
   if (!world.humans.includes(human) || human.health <= 0 || human.energy < 2 ||
       workingImplement(world, human, 'huntingStaff')?.id !== staffId) return
   const wolf = world.animals.find(a => a.id === wolfId && a.species === 'wolf' && (a.health ?? 100) > 0)
-  if (!wolf || Math.hypot(wolf.x - human.x, wolf.y - human.y) > WILDLIFE.contactRange ||
+  if (!wolf || Math.hypot(wolf.x - human.x, wolf.y - human.y) > CONTACT_LIMIT.wildlife ||
       !canSeeAcrossRelief(world, human, wolf)) return
   const island = world.tiles[Math.floor(human.y) * world.width + Math.floor(human.x)]?.island
   if (!island || traversableFraction(world, human, wolf, tile =>

@@ -10,6 +10,12 @@ export function recent(at: number, now: number, lifespan: number): boolean {
   return at <= now + 1e-8 && now < at + lifespan
 }
 
+export function alreadyAlerted(state: AgentPerception['cooperation'], peerId: string, threatId: string, now: number): boolean {
+  const sight = state?.sighting, warning = state?.warning
+  return !!((sight?.predatorId === threatId && recent(sight.at, now, SIGHTING_SECONDS) && state?.witnesses?.includes(peerId)) ||
+    (warning?.predatorId === threatId && warning.fromId === peerId && recent(warning.at, now, WARNING_SECONDS)))
+}
+
 function range(view: AgentPerception, subject: PerceivedEntity): number {
   return subject.distance ?? Math.hypot(view.x - subject.x, view.y - subject.y)
 }
@@ -40,12 +46,13 @@ export function collectiveChoice(view: AgentPerception, escape: AgentDecision | 
   const state = view.cooperation
   const evidence = -view.knowledge.predator.value * view.knowledge.predator.confidence
   if (!(evidence > 0) && !state && !view.nearby.some(entity => entity.rallyFor)) return escape
-  const peer = view.nearby.find(entity => entity.kind === 'human' && !entity.sleeping && range(view, entity) <= CALL_RANGE)
-  if (!peer) return regroup(view, escape)
+  const peers = view.nearby.filter(entity => entity.kind === 'human' && !entity.sleeping && range(view, entity) <= CALL_RANGE)
+  if (!peers.length) return regroup(view, escape)
   const { sociability, curiosity, caution } = view.dna
   const sight = state?.sighting
   if (sight && evidence > 0 && recent(sight.at, view.time, SIGHTING_SECONDS) && (state?.nextCallAt ?? 0) <= view.time) {
-    if (random() < sociability * (0.25 + 0.65 * sight.strength)) return { type: 'warnPeer', targetId: peer.id }
+    const peer = peers.find(person => !alreadyAlerted(state, person.id, sight.predatorId, view.time))
+    if (peer && random() < sociability * (0.25 + 0.65 * sight.strength)) return { type: 'warnPeer', targetId: peer.id }
   }
   if (view.energy >= 2 && (state?.nextDisplayAt ?? 0) <= view.time) {
     const wolf = view.nearby.find(entity => entity.kind === 'predator' && !entity.directPathBlocked && range(view, entity) <= DISPLAY_RANGE)

@@ -1,3 +1,4 @@
+import { HIDE_EXTRACTION_ENERGY } from './constants'
 import type { BerryKind, Human, PredatorSpecies, World } from '../types/simulation'
 import type { CraftExperience, EntityExperience, ToolDecision } from './brain/AgentBrain'
 import { logHuman } from './brain/cognitiveMemory'
@@ -13,23 +14,23 @@ const weavingEffort = 6
 const guardEffort = 8
 const berryNames: Record<BerryKind, string> = { berry_safe: 'ambrée', berry_toxic: 'pourpre' }
 
-function logTool(world: World, human: Human, phrase: string): void {
+function logTool(world: World, human: Human, phrase: string, at?: number): void {
   logHuman(human, phrase.charAt(0).toUpperCase() + phrase.slice(1))
-  recordIslandEvent(world, 'human', `${human.name} ${phrase}`, human.id)
+  recordIslandEvent(world, 'human', `${human.name} ${phrase}`, human.id, at)
 }
 
 /** The outer bark guard takes the impact first; only the item actually struck is spent. */
-export function interceptBite(world: World, human: Human, attacker: PredatorSpecies = 'wolf'): boolean {
+export function interceptBite(world: World, human: Human, attacker: PredatorSpecies = 'wolf', at?: number): boolean {
   const name = animalNames[attacker].toLocaleLowerCase('fr-FR')
   if (human.barkGuard) {
     breakBarkGuard(world, human)
-    logTool(world, human, `a évité une morsure de ${name} grâce à son brassard d’écorce, qui s’est brisé.`)
+    logTool(world, human, `a évité une morsure de ${name} grâce à son brassard d’écorce, qui s’est brisé.`, at)
     return true
   }
   if (human.hide) {
     const species = human.hide
     tearWornHide(world, human)
-    logTool(world, human, `a évité une morsure de ${name} grâce à sa peau de ${animalNames[species].toLocaleLowerCase('fr-FR')}, qui s’est déchirée.`)
+    logTool(world, human, `a évité une morsure de ${name} grâce à sa peau de ${animalNames[species].toLocaleLowerCase('fr-FR')}, qui s’est déchirée.`, at)
     return true
   }
   return false
@@ -42,7 +43,7 @@ export function useTool(
   if (human.health <= 0 || !world.humans.includes(human)) return
   const basket = human.basket
   if (decision.type === 'takeHide') {
-    const effort = 4
+    const effort = HIDE_EXTRACTION_ENERGY
     if (human.energy < effort || typeof decision.targetId !== 'string') return
     const body = hideWithinReach(world, human, decision.targetId)
     if (!body) return

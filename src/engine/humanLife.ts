@@ -1,5 +1,6 @@
 import type { Human } from '../types/simulation'
 import { PHYSIOLOGY } from './constants'
+import { capacityFactors } from './vitals'
 
 export const ILLUMINATION_YEARS = 200
 
@@ -20,10 +21,12 @@ function physicalCapacity(human: HumanAge): number {
   return 1 - 0.55 * decline
 }
 
-/** Fatigue reduces the force and speed available now, without changing inherited traits. */
+/** Keep a fraction of movement available for reaching safety even at zero energy.
+ * The same body limits navigation, strength, lifting and the resolution of a hunt. */
 function exertion(human: Human): number {
   const reserve = Math.max(0, Math.min(1, human.energy / PHYSIOLOGY.fatigueThreshold))
-  return PHYSIOLOGY.minimumExertion + (1 - PHYSIOLOGY.minimumExertion) * reserve
+  const effort = PHYSIOLOGY.minimumExertion + (1 - PHYSIOLOGY.minimumExertion) * reserve
+  return effort * capacityFactors(human).effort
 }
 
 export function effectiveStrength(human: Human): number {

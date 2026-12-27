@@ -7,7 +7,7 @@ import { tryHuntPrey } from '../src/engine/systems/wildlifeSystem'
 import { effectiveSpeed } from '../src/engine/humanLife'
 import { updateBodyExposure } from '../src/engine/exposure'
 import { SECONDS_PER_DAY } from '../src/engine/worldUnits'
-import { TICK_SECONDS } from '../src/engine/constants'
+import { HYDRATION, RESOURCES, TICK_SECONDS, WILDLIFE } from '../src/engine/constants'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SeededRandom } from '../src/engine/random'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
@@ -469,7 +469,10 @@ test('deux repas et trois boissons durant une journée modifient les réserves r
   const supplied = oneDay(true), deprived = oneDay(false)
   closeGauge(deprived.human.hunger, 84)
   closeGauge(deprived.beforeSleep, 20)
-  closeGauge(deprived.human.energy, 80)
+  // Sleep is still restorative under deprivation, but a full 60-point gain needs supplies.
+  const gain = deprived.human.energy - deprived.beforeSleep
+  assert.ok(gain > 0 && gain < 60)
+  closeGauge(supplied.human.energy, Math.min(100, supplied.beforeSleep + 60))
   assert.equal(deprived.human.thirst, 100)
   assert.ok(deprived.human.health > 80 && deprived.human.health < 100)
   assert.equal(supplied.human.health, 100)
@@ -528,4 +531,27 @@ test('la portion du sommeil encore nourrie répare une blessure, puis le repos c
   closeGauge(continuous.energy, 15)
   closeGauge(split.health, continuous.health)
   closeGauge(split.energy, continuous.energy)
+})
+
+test('un contact à la limite du rayon se perçoit et se réalise malgré l’arrondi, jamais à distance réelle', () => {
+  for (const kind of ['prey', 'berry_safe', 'fresh_water'] as const) {
+    for (const error of [-5e-14, 5e-14, 1e-6]) {
+      const expected = error < 1e-6
+      const world = encounter('berry_safe', 2)
+      const human = world.humans[0]
+      const x = 14.5, y = 12.5
+      const range = kind === 'prey' ? WILDLIFE.contactRange :
+        kind === 'berry_safe' ? RESOURCES.eatRadius : HYDRATION.drinkRadius
+      human.x = x - range - error
+      human.thirst = 80
+      if (kind !== 'berry_safe') world.resources.length = 0
+      if (kind === 'prey') world.animals.push({ kind, species: 'rabbit', id: 'animal-2', x, y })
+      if (kind === 'fresh_water') world.tiles[12 * world.width + 14].freshwater = 'spring'
+      const entity = perceive(world, human).nearby.find(it => it.kind === kind)
+      assert.ok(entity)
+      assert.equal(entity.inReach, expected, kind + ' au bord du contact')
+      applyDecision(world, human, { type: 'interact', targetId: entity.id }, new LocalLearningBrain(), () => 0)
+      assert.equal(kind === 'fresh_water' ? human.thirst < 80 : human.hunger < 75, expected, kind + ' après le geste')
+    }
+  }
 })

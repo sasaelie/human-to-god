@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useSmolPilot } from './lab/useSmolPilot'
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { ApparitionInspector } from './components/ApparitionInspector'
@@ -12,6 +13,7 @@ import { CompassRose } from './components/CompassRose'
 import { GodDock, initialChoices } from './components/GodDock'
 import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
 import { SelectedHumanPanel, type SelectedHuman } from './components/SelectedHumanPanel'
+import { readGauges } from './components/HumanVitals'
 import { LandmarkInspector, surveyLandmark, type LandmarkView } from './components/LandmarkInspector'
 import type { LandmarkHit } from './renderer/landmarkIllustration'
 import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
@@ -28,7 +30,7 @@ import { readIslandClock } from './components/worldDate'
 import { isChargeablePower, type MapPower } from './engine/godPowers'
 import { GameMenu } from './components/GameMenu'
 import { CatchUpScreen, HomeScreen, LegacyAbsenceScreen, formatAbsence } from './components/HomeScreen'
-import { useWorldSession } from './hooks/useWorldSession'
+import { consciousnessPreview, useWorldSession } from './hooks/useWorldSession'
 import { inspectAnimalBreeding } from './engine/animalSociety'
 import { availableForage } from './engine/forage'
 import { inAnimalHabitat } from './engine/fauna'
@@ -56,13 +58,10 @@ function entityCounts(world: World) {
 function readSelectedHuman(world: World, id: string, previous: SelectedHuman | null = null): SelectedHuman | null {
   const human = world.humans.find(candidate => candidate.id === id && candidate.health > 0)
   if (!human) return null
-  const health = Math.round(human.health)
-  const hunger = Math.round(human.hunger)
-  const thirst = human.thirst === undefined ? undefined : Math.round(human.thirst)
-  const energy = Math.round(human.energy)
-  if (previous?.id === id && previous.name === human.name && previous.health === health &&
-      previous.hunger === hunger && previous.thirst === thirst && previous.energy === energy) return previous
-  return { id, name: human.name, health, hunger, thirst, energy }
+  const readings = readGauges(human)
+  if (previous?.id === id && previous.name === human.name && readings.every(({ value, level }, i) =>
+    previous.readings[i].value === value && previous.readings[i].level === level)) return previous
+  return { id, name: human.name, readings }
 }
 
 type Observation = ({ kind: 'person' } & HumanInspection) |
@@ -89,6 +88,7 @@ function weatherReadings(world: World) {
 
 function Game({ simulation, restored, game }: GameProps) {
   const { world, speed } = simulation
+  const pilot = useSmolPilot(simulation)
   const { catchUp, returnSummary, onFrame } = game
   const catchingUp = catchUp !== null
   const [dismissedSummary, setDismissedSummary] = useState<typeof returnSummary>(null)
@@ -105,15 +105,17 @@ function Game({ simulation, restored, game }: GameProps) {
   const [clock, setClock] = useState(() => readIslandClock(world.elapsedSeconds, world.calendar))
   const [effectiveSpeed, setEffectiveSpeed] = useState<number>()
   const [showSignals, setShowSignals] = useState(true)
-  const [showWelcome, setShowWelcome] = useState(!restored)
+  const [guidePilot] = useState(() => !restored && consciousnessPreview())
+  const [showWelcome, setShowWelcome] = useState(!restored && !guidePilot)
   const [menuOpen, setMenuOpen] = useState(false)
   const [islandPanel, setIslandPanel] = useState<'journal' | 'weather' | null>(null)
   const [journalEntries, setJournalEntries] = useState<readonly IslandJournalEntry[]>([])
   const [notice, setNotice] = useState<{ text: string; teaching?: boolean } | null>(null)
   const [guideSection, setGuideSection] = useState<GuideSectionId | null>(null)
   const [observation, setObservation] = useState<Observation | null>(null)
-  const [selectedHuman, setSelectedHuman] = useState<SelectedHuman | null>(null)
-  const target = useRef<ObservationTarget | null>(null)
+  const [selectedHuman, setSelectedHuman] = useState<SelectedHuman | null>(() =>
+    guidePilot && world.humans[0] ? readSelectedHuman(world, world.humans[0].id) : null)
+  const target = useRef<ObservationTarget | null>(guidePilot && selectedHuman ? { kind: 'person', id: selectedHuman.id } : null)
   const canvas = useRef<GameCanvasHandle>(null)
 
   const refreshCounts = useCallback(() => {
@@ -133,6 +135,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   // Sample the calendar and the observed individual together, including on an inspection between frames.
   const refreshSnapshot = useCallback(() => {
+    pilot.checkOwner()
     const at = world.elapsedSeconds
     const date = readIslandClock(at, world.calendar)
     setClock(previous => previous.years === date.years && previous.day === date.day && previous.hour === date.hour ? previous : date)
@@ -251,7 +254,7 @@ function Game({ simulation, restored, game }: GameProps) {
     const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
     if (!record && !body) { closeObservation(); return }
     setObservation({ kind: 'nature', subject: { kind: 'deceased', id: watching.id, record, body: body && { ...body } }, family: familyDetails(world, watching.id, record) })
-  }, [world, simulation, closeObservation])
+  }, [world, simulation, closeObservation, pilot])
 
   const updateScale = useCallback((next: MapView) => {
     setView((previous) =>
@@ -467,7 +470,8 @@ function Game({ simulation, restored, game }: GameProps) {
     setNotice({ text: result.message, teaching: result.ok })
     if (result.ok) {
       setSelectedHuman(readSelectedHuman(world, humanId))
-      closeObservation()
+      if (guidePilot && target.current?.kind === 'person' && target.current.id === humanId) refreshSnapshot()
+      else closeObservation()
       setIslandPanel(null)
       setLayers(previous => previous.entities ? previous : { ...previous, entities: true })
       window.requestAnimationFrame(() => canvas.current?.focusMap())
@@ -634,7 +638,9 @@ function Game({ simulation, restored, game }: GameProps) {
       {observation?.kind === 'apparition' && <ApparitionInspector sign={observation.sign} at={observation.at} onClose={closeObservation} />}
       {observation?.kind === 'person' && (
         <InspectorSheet
-          key={observation.human.id}
+          key={observation.human.id + (observation.human.illuminatedAtAge === undefined ? '' : '-illuminated')}
+          pilot={pilot}
+          onPlay={() => { closeObservation(); game.onSpeedChange(1) }}
           human={observation.human}
           carried={observation.carried}
           predictions={observation.predictions}
@@ -675,6 +681,7 @@ function Game({ simulation, restored, game }: GameProps) {
       )}
       {menuOpen && (
         <GameMenu
+          fixedSeed={game.fixedSeed}
           status={game.status}
           lastSavedAt={game.lastSavedAt}
           error={game.error}
@@ -694,6 +701,7 @@ export default function App() {
   if (game.screen === 'home' || !game.session) {
     return (
       <HomeScreen
+        fixedSeed={game.fixedSeed}
         canContinue={game.session !== null}
         hasProgress={game.session !== null || game.hasUnreadableSave}
         lastSavedAt={game.lastSavedAt}

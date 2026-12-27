@@ -1,9 +1,16 @@
+import { alternativeRetreat, recordRetreat } from '../src/engine/brain/retreat'
+import { WILDLIFE } from '../src/engine/constants'
+import { travelClock } from '../src/engine/bodyMotion'
+import { validSensoryMemory } from '../src/types/sensoryMemory'
+import { describeThought } from '../src/engine/brain/describeThought'
+import { readyToMeet } from '../src/engine/humanCourtship'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { observeWolfBites, resolveJointDisplays } from '../src/engine/collective'
 import { createFounder } from '../src/engine/mapGenerator'
+import { depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, learnFromBites, perceive } from '../src/engine/systems/interactionSystem'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
@@ -85,6 +92,114 @@ test('une interception n’est pas une preuve de blessure pour les voisins', () 
   assert.equal(hits[0].damage, 0)
   assert.equal(witness.cooperation, undefined)
   assert.equal(witness.knowledge.predator.confidence, 0)
+})
+
+test('perdre sa protection signale un contact avec cet individu, sans inventer de blessure ni de savoir sur son espèce', () => {
+  for (const gear of ['barkGuard', 'hide'] as const) {
+    const world = clearing()
+    const person = resident(world, 'Ayo', 10)
+    if (gear === 'hide') person.hide = 'rabbit'
+    else person.barkGuard = true
+    const wolf = world.animals[0]
+    const other = { ...wolf, id: 'autre', x: 10.3, y: 9.1 }
+    assert.ok(readyToMeet(world, person))
+    person.nextDecisionAt = 0.9
+    const [hit] = bite(world)
+    assert.ok(hit.intercepted)
+    assert.equal(person[gear], undefined)
+    assert.equal(person.health, 100)
+    assert.equal(person.healthHistory, undefined)
+    assert.deepEqual(person.knowledge.predator, { value: 0, confidence: 0 })
+    assert.equal(person.cooperation?.sighting, undefined)
+    assert.equal(person.nextDecisionAt, 0)
+    world.animals.push(other)
+    const view = perceive(world, person)
+    const strength = view.nearby.find(v => v.id === wolf.id)?.impact
+    assert.ok(strength && strength > 0)
+    assert.equal(view.nearby.find(v => v.id === other.id)?.impact, undefined)
+    assert.equal(readyToMeet(world, person), false)
+    const move = local.decide(view, high)
+    assert.ok(move.type === 'move' && move.reason === 'avoid' && move.targetId === wolf.id && move.direction.x > 0)
+    assert.match(describeThought(view, move), /protection/)
+    world.animals = [other]
+    assert.equal(readyToMeet(world, person), true)
+    assert.ok(perceive(world, person).nearby.every(v => !v.impact))
+    world.animals = [wolf]
+    world.elapsedSeconds = 2
+    const replay = structuredClone(world)
+    const less = perceive(replay, replay.humans[0]).nearby.find(v => v.id === wolf.id)?.impact
+    assert.ok(less && less < strength)
+    world.elapsedSeconds = 10
+    assert.ok(readyToMeet(world, person))
+    assert.ok(perceive(world, person).nearby.every(v => !v.impact))
+  }
+})
+
+test('la fuite après un choc intercepté est évaluée même avant la première blessure', () => {
+  const world = clearing(), wolf = world.animals[0]
+  const person = resident(world, 'Ayo', 10)
+  person.barkGuard = true
+  assert.ok(bite(world)[0].intercepted)
+  for (let i = 0; i < 2; i++) {
+    const view = perceive(world, person)
+    const move = local.decide(view, high)
+    assert.ok(move.type === 'move' && move.reason === 'avoid' && move.targetId === wolf.id)
+    recordRetreat(person, view, move)
+    assert.equal(person.retreat?.id, wolf.id)
+    // Both move equally far and the pursuer stays within biting distance.
+    person.x++
+    wolf.x++
+    world.elapsedSeconds++
+  }
+  const view = perceive(world, person)
+  assert.equal(view.retreat?.failures, 2)
+  const alternative = local.decide(view, high)
+  assert.ok(alternative.type === 'move' && alternative.targetId === wolf.id &&
+    alternative.escapeTrial === 'try' && Math.abs(alternative.direction.y) > 0.1)
+  assert.deepEqual(person.knowledge.predator, { value: 0, confidence: 0 })
+  assert.equal(person.health, 100)
+  assert.equal(person.cooperation?.sighting, undefined)
+})
+
+test('le repli et la défense restent liés au bon individu quand deux animaux approchent', () => {
+  const world = clearing(), wolf = world.animals[0]
+  const person = resident(world, 'Ayo', 10)
+  person.hide = 'rabbit'
+  assert.ok(bite(world)[0].intercepted)
+  const other = { ...wolf, id: 'autre', x: person.x, y: person.y + 0.1 }
+  world.animals.unshift(other)
+  const view = perceive(world, person)
+  const direction = { x: 1, y: 0 }
+  const defense = local.decide({ ...view, implement: { heldId: 'outil', familiarity: 1 } }, low)
+  assert.ok(defense.type === 'defend' && defense.targetId === wolf.id)
+  recordRetreat(person, view, { type: 'move', reason: 'seekRefuge', direction })
+  assert.equal(person.retreat?.id, wolf.id)
+  recordRetreat(person, view, { type: 'move', reason: 'avoid', direction, targetId: other.id })
+  assert.equal(person.retreat, undefined)
+  world.elapsedSeconds += 9
+  recordRetreat(person, perceive(world, person), { type: 'move', reason: 'avoid', direction, targetId: wolf.id })
+  assert.equal(person.retreat, undefined)
+})
+
+test('le souvenir du dernier choc reste borné, daté et propre à celui qui l’a subi', () => {
+  const world = clearing()
+  const person = resident(world, 'Ayo', 10)
+  const other = resident(world, 'Ima', 6)
+  person.barkGuard = true
+  person.hide = 'rabbit'
+  assert.ok(bite(world)[0].intercepted)
+  world.animals[0].id = 'autre'
+  const motion = world.animals[0].motion
+  assert.ok(motion)
+  motion.biteCooldown = 0
+  world.elapsedSeconds = 3
+  assert.ok(bite(world)[0].hideIntercepted)
+  assert.deepEqual(person.sensoryMemory?.impact, { actorId: 'autre', at: 3 })
+  assert.equal(other.sensoryMemory?.impact, undefined)
+  assert.ok(validSensoryMemory(person.sensoryMemory, 3, () => true))
+  for (const impact of [{ actorId: '', at: 3 }, { actorId: 'x', at: 3.1 }, { actorId: 'x', at: NaN }, true]) {
+    assert.ok(!validSensoryMemory({ impact }, 3, () => true))
+  }
 })
 
 test('une alerte choisie devient un lien de confiance après confirmation locale et oriente un repli vers son auteur', () => {
@@ -238,4 +353,245 @@ test('des fondateurs ignorants découvrent un geste commun par le moteur normal 
   assert.ok(world.journal?.some(entry => entry.message.includes('a vu un loup mordre')))
   assert.ok(world.journal?.some(entry => entry.humanId === follower.id && entry.message.includes(`a suivi ${leader.name} et vu le loup reculer`)))
   assert.ok(follower.cooperation?.ties?.some(tie => tie.id === leader.id && tie.trust > 0))
+})
+
+test('un témoin réserve son alerte à quelqu’un qui n’a pas déjà vu la même morsure avec lui', () => {
+  const w = clearing()
+  const victim = resident(w, 'Jo', 9.7)
+  const scout = resident(w, 'Ima', 6.5)
+  const witness = resident(w, 'Ido', 6.3)
+  const outside = resident(w, 'Awa', 1.6)
+  bite(w)
+  assert.ok(scout.cooperation?.witnesses?.includes(victim.id))
+  assert.ok(scout.cooperation?.witnesses?.includes(witness.id))
+  const alert = local.decide(perceive(w, scout), low)
+  assert.deepEqual(alert, { type: 'warnPeer', targetId: outside.id })
+  applyDecision(w, scout, { type: 'warnPeer', targetId: witness.id }, local, low)
+  assert.equal(witness.cooperation?.warning, undefined)
+  applyDecision(w, scout, alert, local, low)
+  assert.equal(outside.cooperation?.warning?.fromId, scout.id)
+  assert.equal(outside.cooperation?.witnesses, undefined)
+  assert.equal(outside.knowledge.predator.confidence, 0)
+})
+
+test('la victime vue hors de portée de voix reste identifiée quand elle se rapproche, même dans une foule', () => {
+  for (const crowd of [0, 10]) {
+    const world = clearing()
+    const scout = resident(world, 'Jo', 3.1)
+    for (let i = 0; i < crowd; i++) resident(world, 'Témoin ' + i, 5, 7 + 0.3 * i)
+    const victim = resident(world, 'Lia', 9.7)
+    const stranger = resident(world, 'Tao', 1)
+    bite(world)
+    const witnesses = scout.cooperation?.witnesses
+    assert.ok(witnesses && witnesses.includes(victim.id))
+    assert.ok(witnesses.length <= 8)
+    victim.x = 8.5
+    world.elapsedSeconds = 1
+    applyDecision(world, scout, { type: 'warnPeer', targetId: victim.id }, local, low)
+    assert.equal(victim.cooperation?.warning, undefined)
+    if (!crowd) {
+      const alert = local.decide(perceive(world, scout), low)
+      assert.deepEqual(alert, { type: 'warnPeer', targetId: stranger.id })
+    }
+  }
+})
+
+test('avoir vu une ancienne morsure ne donne aucun crédit rétroactif à une alerte reçue plus tard', () => {
+  const world = clearing()
+  const victim = resident(world, 'Lia', 9.7)
+  const left = resident(world, 'Jo', 4)
+  const right = resident(world, 'Tao', 15)
+  bite(world)
+  assert.ok(right.cooperation?.sighting)
+  assert.ok(!left.cooperation?.witnesses?.includes(right.id))
+  world.elapsedSeconds = 1
+  right.x = 8
+  applyDecision(world, left, { type: 'warnPeer', targetId: right.id }, local, low)
+  assert.ok(right.cooperation.warning)
+  const before = structuredClone(right.cooperation)
+  assert.equal(before.warning?.confirmed, undefined)
+  assert.equal(before.ties, undefined)
+  world.elapsedSeconds = 3.1
+  const motion = world.animals[0].motion
+  assert.ok(motion)
+  motion.biteCooldown = 0
+  victim.x = 9.6
+  bite(world)
+  assert.ok(right.cooperation.warning.confirmed)
+  assert.equal(right.cooperation.ties?.[0]?.id, left.id)
+})
+
+test('le témoin apprend la position et l’instant du contact pendant la marche, avant la fin du pas', () => {
+  const world = clearing()
+  const victim = resident(world, 'Lia', 9.7)
+  const leaving = resident(world, 'Jo', 2.64)
+  const arriving = resident(world, 'Tao', 2.74)
+  const paths = new Map([
+    [leaving, { from: { x: 2.74, y: 8.5 }, to: { x: 2.64, y: 8.5 }, clock: travelClock(0.05) }],
+    [arriving, { from: { x: 2.64, y: 8.5 }, to: { x: 2.74, y: 8.5 }, clock: travelClock(0.05) }],
+  ])
+  const wolf = world.animals[0]
+  const contact = { predatorId: wolf.id, humanId: victim.id, at: 0.01, damage: 25,
+    predatorPosition: { x: 9.54, y: 8.5 }, victimPosition: { x: 9.69, y: 8.5 } }
+  observeWolfBites(world, [contact], local, undefined, paths)
+  assert.equal(arriving.cooperation, undefined)
+  assert.equal(leaving.cooperation?.sighting?.at, contact.at)
+  assert.equal(leaving.cooperation?.sighting?.x, contact.predatorPosition.x)
+  assert.ok(world.journal?.some(e => e.humanId === leaving.id && e.at === contact.at))
+})
+
+test('après deux fuites sans gagner de distance, tenter une autre direction reste lié au poursuivant observé', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0]
+    const h = resident(w, 'Malo', 12.5)
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    if (illuminated) h.illuminatedAtAge = h.age
+    for (let i = 0; i < 2; i++) {
+      const v = perceive(w, h)
+      recordRetreat(h, v, { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id })
+      wolf.x += 1.2
+      h.x += 1
+      w.elapsedSeconds++
+    }
+    const v = perceive(w, h)
+    assert.equal(v.retreat?.failures, 2)
+    const d = local.decide(v, high)
+    assert.ok(d.type === 'move' && d.reason === 'avoid' && d.direction.x > 0 && Math.abs(d.direction.y) > 0.1)
+    assert.equal(d.targetId, wolf.id)
+    recordRetreat(h, v, d)
+    w.elapsedSeconds++
+    wolf.x -= 2
+    assert.equal(perceive(w, h).retreat?.failures, 0)
+    wolf.id = 'autre-loup'
+    assert.equal(perceive(w, h).retreat, undefined)
+    wolf.id = 'wolf'
+    w.elapsedSeconds += 4
+    assert.equal(perceive(w, h).retreat, undefined)
+  }
+})
+
+test('la fuite se juge d’abord au contact réel, même si la distance a augmenté', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0]
+    const h = resident(w, 'Iman', wolf.x + WILDLIFE.contactRange - 0.1)
+    if (illuminated) h.illuminatedAtAge = h.age
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    const flee = { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id } as const
+    recordRetreat(h, perceive(w, h), flee)
+    w.elapsedSeconds++
+    h.x += 1
+    wolf.x += 0.91
+    const within = perceive(w, h)
+    assert.ok(within.nearby.find(o => o.id === wolf.id)?.inReach)
+    assert.ok(within.retreat && within.retreat.gain > 0.05)
+    assert.equal(within.retreat.failures, 1)
+    recordRetreat(h, within, flee)
+    w.elapsedSeconds++
+    h.x += 1
+    wolf.x += 0.98
+    const beyond = perceive(w, h)
+    assert.equal(beyond.nearby.find(o => o.id === wolf.id)?.inReach, false)
+    assert.ok(beyond.retreat && beyond.retreat.gain < 0.05)
+    assert.equal(beyond.retreat.failures, 0)
+  }
+})
+
+test('une fuite inefficace peut justifier une défense avec un outil présent, sans révéler le danger à un novice', () => {
+  const w = clearing(), h = resident(w, 'Ida', 10)
+  const wolf = w.animals[0]
+  const move = { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id } as const
+  recordRetreat(h, perceive(w, h), move)
+  assert.equal(h.retreat, undefined)
+  const gear = { heldId: 'outil', familiarity: 0.7 }
+  h.knowledge.predator = { value: -1, confidence: 1 }
+  const v = perceive(w, h)
+  const before = local.decide({ ...v, implement: gear }, high)
+  assert.equal(before.type, 'move')
+  recordRetreat(h, v, move)
+  w.elapsedSeconds++
+  const after = perceive(w, h)
+  assert.equal(local.decide({ ...after, implement: gear }, high).type, 'defend')
+  assert.notEqual(local.decide(after, high).type, 'defend')
+})
+
+test('se défendre après une fuite ratée exige de reconnaître, de saisir puis de porter un objet utilisable', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), h = resident(w, 'Ida', 10)
+    const wolf = w.animals[0]
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    depositMaterial(w, 'branch', h)
+    assert.equal(perceive(w, h).implement?.defensivePickup, undefined)
+    if (illuminated) h.illuminatedAtAge = h.age
+    else h.implementMemory = [{ parts: ['branch'], trials: 2, value: 1 }]
+    for (let i = 0; i < 2; i++) {
+      recordRetreat(h, perceive(w, h), { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id })
+      w.elapsedSeconds++
+    }
+    const v = perceive(w, h)
+    const d = local.decide(v, high)
+    assert.ok(d.type === 'manipulate' && d.action.gesture === 'take')
+    recordRetreat(h, v, d)
+    applyDecision(w, h, d, local, high)
+    w.elapsedSeconds++
+    const defense = local.decide(perceive(w, h), high)
+    assert.ok(defense.type === 'defend' && defense.objectId === d.action.targetId)
+  }
+})
+
+test('un détour qui ralentit le rapprochement du poursuivant reste utilisable au pas suivant', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0], h = resident(w, 'Nia', wolf.x + 5)
+    if (illuminated) h.illuminatedAtAge = h.age
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    for (let i = 0; i < 2; i++) {
+      recordRetreat(h, perceive(w, h), { type: 'move', reason: 'avoid', targetId: wolf.id, direction: { x: 1, y: 0 } })
+      h.x += 1
+      wolf.x += 1.65
+      w.elapsedSeconds++
+    }
+    const before = perceive(w, h)
+    const probe = local.decide(before, high)
+    assert.ok(probe.type === 'move' && probe.reason === 'avoid' && Math.abs(probe.direction.y) > 0.1)
+    recordRetreat(h, before, probe)
+    // The wolf was closing at 0.65 cells/s. The new path buys time, but the
+    // distance is still shrinking. It should not be excluded just for testing it.
+    h.x += probe.direction.x
+    h.y += probe.direction.y
+    wolf.x = h.x - 3.6
+    wolf.y = h.y
+    w.elapsedSeconds++
+    const after = perceive(w, h)
+    assert.equal(after.retreat?.failures, 3)
+    const next = local.decide(after, high)
+    assert.ok(next.type === 'move' && next.reason === 'avoid')
+    assert.ok(next.direction.x * probe.direction.x + next.direction.y * probe.direction.y > 0.99)
+    assert.equal(next.escapeTrial, 'continue')
+    const blocked = { ...after, walkableDirections: [{ x: 1, y: 0 }] }
+    assert.equal(alternativeRetreat(blocked, wolf.id), undefined)
+    // An interrupted move lost 0.1 cell in 0.1 s. The same loss in one
+    // second above was an improvement. Compare actual rates, not samples.
+    w.elapsedSeconds -= 0.9
+    const interrupted = perceive(w, h)
+    assert.equal(alternativeRetreat(interrupted, wolf.id), undefined)
+    w.elapsedSeconds += 0.9
+
+    // A poorer trial must not force another one on the next three decisions.
+    wolf.x = h.x - 2.8
+    for (let i = 0; i < 3; i++) {
+      const current = perceive(w, h)
+      assert.equal(alternativeRetreat(current, wolf.id), undefined)
+      const move = local.decide(current, high)
+      assert.ok(move.type === 'move' && move.reason === 'avoid' && !move.escapeTrial)
+      recordRetreat(h, current, move)
+      h.x += 0.25
+      wolf.x += 0.35
+      w.elapsedSeconds++
+    }
+    const last = perceive(w, h)
+    recordRetreat(h, last, { type: 'move', reason: 'avoid', targetId: wolf.id, direction: { x: 1, y: 0 } })
+    w.elapsedSeconds++
+    const trapped = perceive(w, h)
+    assert.ok(trapped.retreat?.stalled)
+    assert.equal(alternativeRetreat(trapped, wolf.id)?.escapeTrial, 'try')
+  }
 })

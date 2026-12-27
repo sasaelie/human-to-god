@@ -1,8 +1,16 @@
+import { injuryLabels } from '../types/damage'
+import { validSleepMemory } from '../engine/brain/sleepLearning'
+import { DAYS_PER_YEAR } from '../engine/worldUnits'
+import { maxRefuges, refugeIssues, refugeKinds } from '../engine/brain/refugeMemory'
+import { validProjectMemory } from '../engine/brain/projectMemory'
+import { validPlanning } from '../engine/brain/dynaPlanning'
+import { validPassages } from '../engine/brain/routeLearning'
+import { validDecisionTrail } from '../engine/brain/decisionTrace'
 import { validCampPlan } from '../engine/illumination/campCooking'
 import { workEffects, workRefusals, type WorkAction } from '../engine/workResult'
 import { validHuts } from '../engine/illumination/huts'
 import { validCanoes } from '../engine/illumination/canoes'
-import { pursuits } from '../engine/illumination/mind'
+import { isWorkName, pursuits } from '../engine/illumination/mind'
 import { validExplorationMemory } from '../engine/illumination/explorationMemory'
 import { validShelterProject } from '../engine/illumination/projects'
 import { measuredKnowledgeFields } from '../types/simulation'
@@ -162,6 +170,7 @@ function validCooperation(value: unknown, owner: unknown, inside: (point: Fields
     optional(value.lastFollow, follow => record(follow) && otherPerson(follow.leaderId) && text(follow.predatorId) &&
       between(follow.at, 0, now) && optional(follow.hurt, flag => flag === true)) &&
     optional(value.sighting, observation) &&
+    optional(value.witnesses, witnesses => !!value.sighting && list(witnesses, otherPerson, 8)) &&
     optional(value.warning, warning => observation(warning) && otherPerson(warning.fromId) &&
       optional(warning.confirmed, flag => flag === true)) &&
     optional(value.ties, ties => list(ties, tie => {
@@ -204,6 +213,8 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
       !optional(value.terrain, terrain => validExplorationMemory(terrain, width, height)) ||
       !optional(value.checkedSites, checkedSites) ||
       !optional(value.camp, camp => validCampPlan(camp, width, height)) ||
+      !optional(value.work, work => record(work) && isWorkName(work.name) && optional(work.paused, paused => paused === true) &&
+        (work.name === 'hearth' ? typeof work.cell === 'number' && uint32(work.cell) && work.cell < width * height : work.cell === undefined)) ||
       !optional(value.hutTrip, trip => record(trip) && place(trip.site) && (trip.need === 'frame' || trip.need === 'cover')) ||
       !optional(value.toolStones, items => list(items, place, 4)) ||
       !optional(value.woodTrip, p => record(p) && (p.project === 'cabane' || p.project === 'pirogue') &&
@@ -213,6 +224,7 @@ function validMind(value: unknown, width: number, height: number, elapsed: numbe
       !optional(value.visited, items => list(items, place, 16)) ||
       !optional(value.occupation, o => record(o) && pursuits.some(kind => kind === o.focus) && at(o.since) &&
         record(o.attempted) && Object.entries(o.attempted).every(([key, time]) => pursuits.some(kind => kind === key) && at(time))) ||
+      !optional(value.refugeTrip, t => record(t) && inside(t) && nonNegative(t.distance) && (t.against === 'cold' || t.against === 'heat')) ||
       !optional(value.suspended, s => s === true) || !optional(value.thought, note) || !optional(value.history, h => list(h, note, 6)) ||
       !optional(value.landmarks, l => list(l, p => record(p) && inside(p) && need(p.kind) && at(p.at), 12))) return false
   return optional(value.survival, s => record(s) && need(s.need) && at(s.since) && optional(s.lastLevel, gauge) &&
@@ -258,6 +270,17 @@ function validLocationSightings(value: unknown, elapsed: number, inside: (point:
   MAX_LOCATION_SIGHTINGS)
 }
 
+function validHealthHistory(data: unknown, archived = false): boolean {
+  if (!record(data) || !record(data.losses) || !gauge(data.initial) || !nonNegative(data.healed)) return false
+  let total = 0
+  for (const [kind, amount] of Object.entries(data.losses)) {
+    if (!Object.hasOwn(injuryLabels, kind) || !nonNegative(amount)) return false
+    total += amount
+  }
+  return Number.isFinite(total) && total <= data.initial + data.healed + 1e-6 &&
+    optional(data.finalLoss, amount => archived && gauge(amount) && amount > 0 && amount <= total + 1e-6)
+}
+
 function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration: number, elapsedSeconds: number, width: number, height: number): boolean {
   const encounter = (value: unknown): value is Fields => record(value) && text(value.sourceId) &&
     inside(value) && between(value.at, 0, elapsedSeconds)
@@ -266,7 +289,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
         between(a.startedAt, 0, elapsedSeconds) && optional(a.retryAt, nonNegative))) return false
   if (!optional(person.courtship, signal => record(signal) && text(signal.targetId) && signal.targetId !== person.id &&
       between(signal.at, 0, elapsedSeconds) && gauge(signal.healthAtChoice))) return false
-  if (!optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
+  if (!optional(person.sleepDebt, gauge) || !optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
       !validSensoryMemory(person.sensoryMemory, elapsedSeconds, point => inside({ ...point }))) return false
   if (!optional(person.apparitionMemory, memory => record(memory) &&
       optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&
@@ -288,6 +311,11 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       !between(person.age, person.illuminatedAtAge, PHYSIOLOGY.maxAge + ILLUMINATION_YEARS)) return false
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
+  if (!optional(person.consolidation, memory => validSleepMemory(memory, elapsedSeconds))) return false
+  if (!optional(person.projectMemory, memory => person.illuminatedAtAge !== undefined && validProjectMemory(memory, elapsedSeconds))) return false
+  if (!optional(person.planning, memory => validPlanning(memory, width, height, elapsedSeconds))) return false
+  if (!optional(person.passages, entries => validPassages(entries, width, height, elapsedSeconds))) return false
+  if (!optional(person.decisionTrail, trail => validDecisionTrail(trail, elapsedSeconds))) return false
   if (!optional(person.lastAction, outcome => validActionOutcome(outcome, elapsedSeconds, inside))) return false
   if (!optional(person.exploration, exploration => validOrdinaryExploration(exploration, width, height, elapsedSeconds, inside)) ||
       !optional(person.resourceSightings, sightings => validResourceSightings(sightings, elapsedSeconds, inside)) ||
@@ -331,13 +359,24 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       nonNegative(memory.timestamp) && optional(memory.source, source => source === 'reported') &&
       optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
+  if (!optional(person.healthHistory, value => validHealthHistory(value))) return false
+  if (!optional(person.retreat, t => record(t) && inside(t) && text(t.id) && between(t.at, 0, elapsedSeconds) &&
+      nonNegative(t.range) && optional(t.referenceRate, finite) && between(t.failures, 0, 8) && Number.isInteger(t.failures) &&
+      record(t.direction) && between(t.direction.x, -1, 1) && between(t.direction.y, -1, 1))) return false
+  if (!optional(person.refuges, entries => list(entries, place => record(place) && inside(place) &&
+      refugeKinds.some(k => k === place.kind) && (place.against === 'cold' || place.against === 'heat') &&
+      between(place.at, 0, elapsedSeconds) && between(place.air, -100, 100) &&
+      between(place.equilibrium, -100, 100) && between(place.confidence, 0, 1) &&
+      between(place.relief, 0, 100) && optional(place.issue, issue => refugeIssues.some(k => k === issue)) &&
+      optional(place.restedAt, at => between(at, 0, elapsedSeconds)), maxRefuges))) return false
   if (!list(person.logs, text, 10)) return false
 
   const activity = person.activity
   if (activity !== undefined && activity !== 'idle' && activity !== 'acting' && activity !== 'sleeping') return false
   return optional(person.moveDirection, direction => record(direction) && finite(direction.x) && finite(direction.y)) &&
     optional(person.nextDecisionAt, nonNegative) && optional(person.nextSocialAt, nonNegative) &&
-    optional(person.restStartEnergy, gauge) && optional(person.restingHealthGained, gauge) && optional(person.restKnowledge, knowledge)
+    optional(person.restStartEnergy, gauge) && optional(person.restStartHealth, gauge) &&
+    optional(person.restingHealthGained, gauge) && optional(person.restKnowledge, knowledge)
 }
 
 function animal(entry: Fields, inside: (point: Fields) => boolean, now: number): boolean {
@@ -391,6 +430,7 @@ function validArchiveEntry(entry: unknown, at: number): entry is ArchivedIndivid
     positiveInteger(entry.generation) && validParents(entry.parentIds, entry.id) &&
     optional(entry.death, death => (entry.species === 'human' || isAnimalSpecies(entry.species)) && record(death) && text(death.cause) &&
       between(death.at, 0, at + 1e-8) && (entry.species === 'human' ? nonNegative(death.age) : optional(death.age, nonNegative)) &&
+      optional(death.healthHistory, data => entry.species === 'human' && validHealthHistory(data, true)) &&
       list(death.logs, text, 10) && optional(death.decisions, entries => entry.species === 'human' && list(entries, text, 6)))
 }
 
@@ -691,7 +731,8 @@ function validWorldFields(value: unknown, validatedTiles: readonly Tile[] | unde
   if (!validIslandHistory(value, tiles.length) || !optional(value.hydrologyVersion, positiveInteger)) return false
   if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(elapsedSeconds)) return false
   if (!optional(value.calendar, calendar => record(calendar) && calendar.version === 2 &&
-      between(calendar.legacyUntil, 0, elapsedSeconds))) return false
+      between(calendar.legacyUntil, 0, elapsedSeconds) &&
+      optional(calendar.startDay, day => calendar.legacyUntil === 0 && positiveInteger(day) && day <= DAYS_PER_YEAR))) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false
 

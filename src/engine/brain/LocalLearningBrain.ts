@@ -5,18 +5,21 @@ import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
 import { explorationRoute, ordinaryRouteTo, routeTo } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
-import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
+import { DECISION_SECONDS, HIDE_EXTRACTION_ENERGY, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { chooseOrdinarySurvey } from '../ordinaryExploration'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
+import { recallStrength, sameRefuge, thermalStopRadius } from './refugeMemory'
+import { alternativeRetreat } from './retreat'
 import { walkTime } from '../systems/humanMovement'
-import { humanMetabolicRates } from '../humanMetabolism'
+import { bodySignals, injuryForecast, needPressure, restBeforeWork, walkingDuration, type BodySignals } from './bodySignals'
+import { preparationDelay } from './outlook'
 import { sensoryOptions } from './sensoryLearning'
 import { cookingExposure, mealOptions } from '../cooking'
-import { materialReach } from '../materials'
+import { gestureEffort, materialReach } from '../materials'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
-import { dangerPressure, minimumDangerPressure } from './perceivedDanger'
+import { dangerEvidence, dangerPressure, minimumDangerPressure } from './perceivedDanger'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position, SpatialMemory } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity, VisibleHide } from './AgentBrain'
@@ -90,7 +93,7 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
     if (entity.kind !== 'predator' && entity.kind !== 'human') continue
     if (entity.directPathBlocked) continue
     const knowledge = view.knowledge[entity.kind]
-    assess(entity, -knowledge.value * knowledge.confidence, entity.id, entity.distance)
+    assess(entity, dangerEvidence(knowledge, entity.impact), entity.id, entity.distance)
   }
   // A directly perceived threat gives a more precise escape direction than a remembered place.
   if (!threat && considerRememberedSites) {
@@ -98,33 +101,49 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
       if (place.kind === 'danger') assess(place, place.strength * 0.75)
     }
   }
-  if (threat) return steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
+  if (threat) return (threatId && alternativeRetreat(view, threatId)) ||
+    steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
 }
 
 function chooseDefense(view: AgentPerception, random: () => number): AgentDecision | undefined {
   const tool = view.implement
-  if (!tool?.heldId || view.energy < 2) return
-  const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
+  if (!tool || view.energy < 2) return
+  let threat: PerceivedEntity | undefined
+  let danger = 0
+  for (const candidate of view.nearby) {
+    if (candidate.kind !== 'predator' || !candidate.inReach || candidate.directPathBlocked) continue
+    const evidence = dangerEvidence(view.knowledge.predator, candidate.impact)
+    if (evidence > danger || (evidence === danger && (candidate.impact ?? 0) > (threat?.impact ?? 0))) {
+      threat = candidate
+      danger = evidence
+    }
+  }
   if (!threat) return
-  const danger = Math.max(0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
-  if (!danger) return
-  const willingness = danger * (0.12 * view.dna.curiosity + tool.familiarity) * (0.6 + 0.4 * view.health / 100)
+  const setbacks = view.retreat?.id === threat.id ? view.retreat.failures : 0
+  if (!tool.heldId) {
+    if (setbacks >= 2 && tool.defensivePickup) return { type: 'manipulate', action: tool.defensivePickup }
+    return
+  }
+  const trial = (0.12 + Math.min(0.65, setbacks * 0.18)) * view.dna.curiosity
+  const willingness = danger * (trial + tool.familiarity * (1 + Math.min(2, setbacks))) * (0.6 + 0.4 * view.health / 100)
   if (random() < willingness) return { type: 'defend', targetId: threat.id, objectId: tool.heldId }
 }
 
 /** Follow known relief for a critical need, or seek a new trial when there is no tested supply. */
-function immediateRelief(view: AgentPerception, random: () => number): AgentDecision | undefined {
+function immediateRelief(view: AgentPerception, random: () => number, state: BodySignals): AgentDecision | undefined {
   const critical = PHYSIOLOGY.criticalNeed
-  const hunger = view.hunger >= critical ? view.hunger / 100 : 0
-  const thirst = (view.thirst ?? 0) >= critical ? (view.thirst ?? 0) / 100 : 0
-  if (!(hunger || thirst) || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
+  const hunger = view.hunger >= critical ? view.hunger / 100 * needPressure(state, false) : 0
+  const thirst = (view.thirst ?? 0) >= critical ? (view.thirst ?? 0) / 100 * needPressure(state, true) : 0
+  const fatigue = !hunger && !thirst && state.exhausted ? 1 - view.energy / 100 : 0
+  if (!(hunger || thirst || fatigue) || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
   let best = 0, choice: AgentDecision | undefined
   let bestTrial = 0, trial: AgentDecision | undefined, ties: AgentDecision[] | undefined
   const consider = (known: Readonly<Knowledge> | undefined, decision: AgentDecision, proximity = 1, need = 0) => {
     const experience = known ?? unknown
     // Both berry colours are treated alike before tasting. Known harm can rule out a trial.
     const legacy = experience.value > 0 && experience.hungerRelief === undefined && experience.thirstRelief === undefined
-    const relief = legacy ? 0.25 * need * experience.value : hunger * (experience.hungerRelief ?? 0) + thirst * (experience.thirstRelief ?? 0)
+    const relief = (legacy ? 0.25 * need * experience.value : hunger * (experience.hungerRelief ?? 0) + thirst * (experience.thirstRelief ?? 0)) +
+      (proximity === 1 ? fatigue * (experience.energyRelief ?? 0) : 0)
     const benefit = experience.confidence * relief * proximity
     if (experience.value > 0 && benefit > best) { best = benefit; choice = decision }
     if (experience.value < 0 || experience.confidence >= 0.5) return
@@ -192,7 +211,10 @@ function rememberedProvision(view: AgentPerception, place: Readonly<SpatialMemor
 function provisionSearch(view: AgentPerception, report?: ReportIntention): AgentDecision | undefined {
   const hunger = view.hunger >= PHYSIOLOGY.criticalNeed ? view.hunger / 100 : 0
   const thirst = (view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed ? (view.thirst ?? 0) / 100 : 0
-  if ((!hunger && !thirst) || (!thirst && view.energy < PHYSIOLOGY.fatigueThreshold) || view.onBurningGround ||
+  // Fatigue affects travel speed and the cost of the next step for either need.
+  // It must not hide a critical shortage from the search or let a remembered
+  // benefit of sleep override it. Actual relief and protection were checked first.
+  if ((!hunger && !thirst) || view.onBurningGround ||
       (view.senses?.air?.pressure ?? 0) >= 0.16) return
   let score = 0, choice: AgentDecision | undefined
   for (const place of view.spatialMemory) {
@@ -239,12 +261,11 @@ function seekCookingFire(view: AgentPerception, fire: Position, cell: number): A
 }
 
 /** Anticipate reaching a visible supply while there is still time to act or to try it. */
-function ordinaryVisibleProvision(view: AgentPerception, random: () => number): AgentDecision | undefined {
+function ordinaryVisibleProvision(view: AgentPerception, random: () => number, state: BodySignals): AgentDecision | undefined {
   const thirst = view.thirst ?? 0, hunger = view.hunger
   if (Math.max(thirst, hunger) < 30 || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return
   const { curiosity, caution } = view.dna
-  const thermalLoad = (view.thermalLoad ?? 0) / 100
-  const { thirstRate, hungerRate } = humanMetabolicRates('acting', Math.max(0, thermalLoad), Math.max(0, -thermalLoad))
+  const { thirstRate, hungerRate } = state
   let score = 0, choice: AgentDecision | undefined, ties = 0
   const consider = (water: boolean, known: Readonly<Knowledge>, decision: AgentDecision, point: Readonly<Position>,
     walking: number, travelRisk = 0) => {
@@ -264,7 +285,7 @@ function ordinaryVisibleProvision(view: AgentPerception, random: () => number): 
     }
     const observedRelief = (water ? known.thirstRelief : known.hungerRelief) ?? Math.max(0, known.value)
     const attraction = evidence > 0 ? 1 + known.confidence * observedRelief : 0.65 + 0.25 * curiosity
-    const urgency = currentNeed >= PHYSIOLOGY.criticalNeed ? 1.4 : 1
+    const urgency = currentNeed >= PHYSIOLOGY.criticalNeed ? 1.4 * needPressure(state, water) : 1
     const desire = urgency * (need - 25) * attraction / (1 + 0.12 * (walking + travelRisk) + 2 * danger + 0.75 * delay)
     if (desire > score) {
       score = desire
@@ -361,12 +382,18 @@ function chooseHide(view: AgentPerception, energy: number, warmth: number): Tool
   let route: ReturnType<typeof routeTo>
   if (!first.inReach && view.illuminated && view.navigation) {
     let bestTime = Infinity
+    const body = bodySignals(view)
     for (const candidate of view.visibleHides ?? [first]) {
       if (candidate.carryBlocked) continue
       // A hide lies on the ground. Unlike drinking from the bank, taking it requires continuous access to its cell.
-      const path = routeTo(view, candidate)
+      const reach = candidate.kind === 'remains' ? RESOURCES.eatRadius : materialReach
+      const path = routeTo(view, candidate, candidate.directPathBlocked ? 0 : reach - 0.05)
       if (!path?.complete || path.distance < 1e-8) continue
-      const time = path.seconds + (path.dangerSeconds ?? 0)
+      const walk = walkingDuration(body, path.seconds)
+      const effort = candidate.kind === 'remains' ? HIDE_EXTRACTION_ENERGY : gestureEffort.take + gestureEffort.wear
+      const wait = preparationDelay(view, body, walk, effort)
+      if (!Number.isFinite(wait) || injuryForecast(body, walk + wait).total >= view.health) continue
+      const time = walk + wait + (path.dangerSeconds ?? 0)
       if (time < bestTime) { bestTime = time; hide = candidate; route = path }
     }
     if (!route) return []
@@ -380,10 +407,10 @@ function chooseHide(view: AgentPerception, energy: number, warmth: number): Tool
       steer(view, { x: hide.x - view.x, y: hide.y - view.y }, 'seekHide', hide.id)
     if (action.type !== 'move') return []
   } else if (hide.kind === 'remains') {
-    if (view.energy < 4) return []
+    if (view.energy < HIDE_EXTRACTION_ENERGY) return []
     action = { type: 'takeHide', targetId: hide.id }
   } else {
-    if (view.energy < 0.35) return []
+    if (view.energy < gestureEffort.wear) return []
     action = { type: 'manipulate', action: { gesture: hide.kind === 'held' ? 'wear' : 'take', targetId: hide.id } }
   }
   const proximity = hide.inReach ? 1 : 1 / (1 + (route?.distance ?? distance(view, hide)) * 0.1)
@@ -415,9 +442,7 @@ function makeshiftShelterOption(view: AgentPerception): ToolOption | undefined {
 
 /** Before leaving to work, compare a real coat and a rain cover that can be assembled here. */
 function weatherProtection(view: AgentPerception): AgentDecision | undefined {
-  // A roof already spread on this spot remains useful in the rain. Lifting it to replace it gains no cover.
-  const shelter = view.shelter && view.shelter.expectedRelief > (view.neuralContext?.canopyCover ?? 0)
-    ? makeshiftShelterOption(view) : undefined
+  const shelter = makeshiftShelterOption(view)
   if (!view.visibleHide || view.wornHideId || (view.thermalLoad ?? 0) > -18) return shelter?.decision
   const coat = chooseHide(view, clamp01(view.energy / 100), warmthInterest(view))
     .find(option => 'purpose' in option.decision && option.decision.purpose === 'warmth')
@@ -444,8 +469,24 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
   const recentSetback = view.spatialMemory.some(place =>
     place.kind === strain && view.time - place.timestamp <= 4 && distance(view, place) < 0.8)
   const options: ToolOption[] = []
+  for (const refuge of view.refuges ?? []) {
+    // A fresh thermal trace already has its own learned utility. Do not
+    // double-count one experience as two independent votes.
+    if (view.spatialMemory.some(place => place.kind === relief && sameRefuge(place, refuge))) continue
+    const evidence = recallStrength(view, refuge)
+    if (evidence < 0.15) continue
+    const route = ordinaryRouteTo(view, refuge)
+    if (!route?.complete || route.dangerSeconds) continue
+    const atRest = route.distance < 0.45
+    if (atRest && recentSetback) continue
+    options.push({ decision: atRest ? { type: 'idle', reason: 'thermalRelief' } :
+      { type: 'move', direction: route.direction, waypoint: route.waypoint, reason: 'thermalRecall' },
+      score: 1.7 * pressure * evidence / (1 + route.seconds * 0.09), trialWeight: 0 })
+  }
   for (const place of view.spatialMemory) {
     if (place.kind !== relief && place.kind !== strain) continue
+    if (place.kind === relief && view.refuges?.some(memory =>
+      memory.issue && memory.against === (load < 0 ? 'cold' : 'heat') && sameRefuge(memory, place))) continue
     const range = distance(view, place)
     const currentAir = view.neuralContext?.temperature
     const similarity = place.observedAir === undefined || currentAir === undefined ? 1
@@ -454,9 +495,9 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
     const heading = { x: place.x - view.x, y: place.y - view.y }
     if (place.kind === relief) {
       const step = steer(view, heading, 'thermalRecall')
-      if (range < 1.25 ? !recentSetback :
+      if (range < thermalStopRadius ? !recentSetback :
           step.type === 'move' && step.direction.x * heading.x + step.direction.y * heading.y > 0) {
-        options.push({ decision: range < 1.25 ? { type: 'idle', reason: 'thermalRelief' } : step,
+        options.push({ decision: range < thermalStopRadius ? { type: 'idle', reason: 'thermalRelief' } : step,
           score: 1.7 * evidence / (1 + range * 0.09), trialWeight: 0 })
       }
     } else if (!destinationsOnly && range < 4) {
@@ -472,7 +513,7 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
   return options
 }
 
-function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
+function toolOptions(view: AgentPerception, appetite: number, state: BodySignals): ToolOption[] {
   const options = thermalOptions(view)
   const curiosity = effectiveCuriosity(view.dna, view.illuminated)
   const hut = ordinaryHutOption(view)
@@ -483,7 +524,8 @@ function toolOptions(view: AgentPerception, appetite: number): ToolOption[] {
   const shelter = makeshiftShelterOption(view)
   if (shelter) options.push(shelter)
   const energy = clamp01(view.energy / 100)
-  const canExperimentForLater = !injuredByCold(view) || view.health >= 55
+  const canExperimentForLater = !state.exhausted && !state.sleepPressure && !state.deprived &&
+    !(state.thermalLoss > 0 && state.injured)
   if (view.meals) options.push(...mealOptions(view.meals, appetite, energy, !!view.illuminated,
     (fire, cell) => seekCookingFire(view, fire, cell)))
   const warmth = warmthInterest(view)
@@ -651,7 +693,8 @@ export class LocalLearningBrain implements AgentBrain {
     }
     const defense = chooseDefense(view, random)
     if (defense) return defense
-    const urgent = immediateRelief(view, random)
+    const state = bodySignals(view)
+    const urgent = immediateRelief(view, random, state)
     const refuge = view.senses?.refuge
     const escape: AgentDecision | undefined = refuge ? (refuge.step
       ? { type: 'move', direction: refuge.step, reason: 'seekRefuge' } : { type: 'idle', reason: 'guardHearth' }) : flee(view, !urgent)
@@ -661,12 +704,19 @@ export class LocalLearningBrain implements AgentBrain {
     const protectBody = urgentThermalRelief(view)
     if (protectBody) return protectBody
     if (!view.illuminated) {
-      const visible = ordinaryVisibleProvision(view, random)
+      const visible = ordinaryVisibleProvision(view, random, state)
       if (visible) return visible
       const lead = revisitResource(view) ?? recallLearnedFood(view)
       if (lead) return lead
+      if (restBeforeWork(view, state)) return { type: 'sleep' }
       const search = provisionSearch(view, report)
       if (search) return search
+      // Revisit a mutual intention before drawing an unrelated experiment.
+      // Either adult can still withdraw and all emergency checks run first.
+      const meeting = view.courtship
+      if (meeting?.reciprocal && !meeting.requiresDetour && !state.alarm) {
+        return { type: 'court', targetId: meeting.targetId }
+      }
     }
 
     const { caution } = view.dna
@@ -732,14 +782,14 @@ export class LocalLearningBrain implements AgentBrain {
       }
     }
 
-    const tools = toolOptions(view, appetite)
-    if (view.courtship) {
+    const tools = toolOptions(view, appetite, state)
+    if (view.courtship && !state.alarm) {
       const { targetId, invited, distance } = view.courtship
       tools.push({ decision: { type: 'court', targetId },
         score: (0.4 + 0.3 * view.dna.sociability + (invited ? 0.15 : 0)) / (1 + distance * 0.055),
         trialWeight: 0.2 * view.dna.sociability })
     }
-    const epsilon = view.illuminated ? 0.035 : 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
+    const epsilon = view.illuminated || (state.alarm && state.injured) ? 0.035 : 0.035 + 0.43 * curiosity * (1 - 0.55 * caution)
     if (random() < epsilon) {
       // Rest is an experiment too. Even an uneventful trial can be retried later.
       const restWeight = 0.04 + 0.5 * (1 - view.restKnowledge.confidence) ** 2

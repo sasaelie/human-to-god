@@ -1,3 +1,4 @@
+import { applyInjury } from './bodyHealth'
 import type { Animal, BerryKind, GodPower, Human, Position, PredatorSpecies, PreySpecies, Resource, TreeSize, TreeSpecies, WeatherControl, World, WorldEvent } from '../types/simulation'
 import { logHuman } from './brain/cognitiveMemory'
 import { fallingAsteroid, lightningSurge, summonTsunami } from './disasters'
@@ -79,7 +80,7 @@ function directSmite(world: World, impact: Position, target?: Entity): GodResult
   if (target.kind === 'human') {
     message = `La foudre a tué ${target.name}.`
     event.humanId = target.id
-    target.health = 0
+    applyInjury(target, target.health, 'lightning')
     world.humans.splice(world.humans.indexOf(target), 1)
     leaveRemains(world, target, 'sous la foudre')
   } else if (target.kind === 'prey' || target.kind === 'predator') {

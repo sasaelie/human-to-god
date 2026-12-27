@@ -1,5 +1,5 @@
 import type { Human, Position, World } from '../types/simulation'
-import { dangerPressure, minimumDangerPressure } from './brain/perceivedDanger'
+import { dangerEvidence, dangerPressure, impactRecency, minimumDangerPressure } from './brain/perceivedDanger'
 import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
 import { frightLevel } from './apparitionExperience'
 import { canEnterCave, caveAt, hasRoomForNewborn, shelteredCave } from './caves'
@@ -23,6 +23,8 @@ export interface MeetingOpportunity {
   targetId: string
   distance: number
   invited: boolean
+  /** Both gestures are current. Proximity alone never sets this. */
+  reciprocal?: true
   route?: KnownRoute
   requiresDetour?: true
 }
@@ -80,13 +82,13 @@ function noticesDanger(world: World, human: Human, at: number): boolean {
         Math.hypot(cue.x - human.x, cue.y - human.y) <= 2 + 5 * cue.strength && landPath(world, human, cue)) return true
   }
   const known = human.knowledge.predator
-  const evidence = -known.value * known.confidence
-  if (evidence <= 0) return false
+  if (!dangerEvidence(known) && !impactRecency(human, at)) return false
   return world.animals.some(animal => {
     if (animal.kind !== 'predator' || (animal.health ?? 100) <= 0 ||
         (human.illuminatedAtAge !== undefined && animal.species === 'fox')) return false
     const distance = Math.hypot(animal.x - human.x, animal.y - human.y)
-    return distance <= SIGHT_RADIUS && dangerPressure(evidence, human.dna.caution, human.health, distance) > minimumDangerPressure &&
+    const risk = dangerEvidence(known, impactRecency(human, at, animal.id))
+    return distance <= SIGHT_RADIUS && dangerPressure(risk, human.dna.caution, human.health, distance) > minimumDangerPressure &&
       canSeeAcrossRelief(world, human, animal) && landPath(world, human, animal)
   })
 }
@@ -114,22 +116,27 @@ export function meetingOpportunity(world: World, human: Human, visiblePeers: rea
   if (!visiblePeers.length || !readyToMeet(world, human)) return
   let best: MeetingOpportunity | undefined
   let bestCost = Infinity
+  let bestInterest = -1
   for (const peer of visiblePeers) {
     const distance = Math.hypot(peer.x - human.x, peer.y - human.y)
     const invited = signalled(peer, human.id, world.elapsedSeconds)
+    const stillApproaching = signalled(human, peer.id, world.elapsedSeconds)
+    const reciprocal = stillApproaching && invited
+    const interest = reciprocal ? 2 : invited ? 1 : 0
     const attempt = human.courtshipAttempt
     if (!invited && attempt?.targetId === peer.id && (attempt.retryAt ?? 0) > world.elapsedSeconds) continue
-    if (best?.invited && !invited || !routeToPeer && best?.invited === invited && distance >= bestCost ||
+    if (interest < bestInterest || !routeToPeer && interest === bestInterest && distance >= bestCost ||
       !compatiblePeer(world, human, peer, distance)) continue
     const immediatePath = landPath(world, human, peer, true)
     const route = routeToPeer?.(peer)
     if (routeToPeer ? !route?.complete : !immediatePath) continue
     const remaining = route ? route.seconds + (route.dangerSeconds ?? 0) : distance
-    const stillApproaching = signalled(human, peer.id, world.elapsedSeconds)
     const cost = Math.max(0, remaining - (stillApproaching && route ? DECISION_SECONDS : 0))
-    if (best?.invited === invited && cost >= bestCost) continue
-    best = { targetId: peer.id, distance, invited, ...(route && { route }), ...(!immediatePath && { requiresDetour: true }) }
+    if (interest === bestInterest && cost >= bestCost) continue
+    best = { targetId: peer.id, distance, invited, ...(reciprocal && { reciprocal: true }),
+      ...(route && { route }), ...(!immediatePath && { requiresDetour: true }) }
     bestCost = cost
+    bestInterest = interest
   }
   return best
 }
@@ -153,7 +160,7 @@ export function approachPartner(world: World, human: Human, peer: Human | undefi
 
 export function beginCourtship(world: World, human: Human, targetId: string): void {
   const peer = world.humans.find(candidate => candidate.id === targetId)
-  if (peer && human.illuminatedAtAge !== undefined) {
+  if (peer) {
     const now = world.elapsedSeconds
     const old = human.courtshipAttempt
     const answered = signalled(peer, human.id, now)

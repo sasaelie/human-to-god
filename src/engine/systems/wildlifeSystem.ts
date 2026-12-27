@@ -11,7 +11,7 @@ import { clearerCaveAir } from '../caveSmoke'
 import { recordAnimalStep } from '../tracks'
 import { canEnterCave, caveOccupancy, settleCaveOccupant, shelteredCave, worldCaves } from '../caves'
 import { climateOf, COLD_ALERT_C, localAirTemperature, type WeatherConditions } from '../climate'
-import { PHYSIOLOGY, WILDLIFE } from '../constants'
+import { CONTACT_LIMIT, PHYSIOLOGY, WILDLIFE } from '../constants'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { assistedHunt } from '../huntingEquipment'
 import { wildlifeNeighbors } from './wildlifeNeighbors'
@@ -244,7 +244,7 @@ function headingHome(world: World, animal: Animal, island: IslandId, fallback: n
 }
 
 function withinReach(world: World, from: Position, to: Position, island: IslandId): boolean {
-  return Math.hypot(to.x - from.x, to.y - from.y) <= WILDLIFE.contactRange &&
+  return Math.hypot(to.x - from.x, to.y - from.y) <= CONTACT_LIMIT.wildlife &&
     crossesLand(world, from, to, island)
 }
 
@@ -273,14 +273,14 @@ export function resolveWildlifeContacts(world: World, dt: number, pending: reado
   resolution: ContactResolution = {}): WildlifeBite[] {
   const contacts = pending.flatMap(attack => {
     const startsTogether = attack.readyAfter === 0 &&
-      Math.hypot(attack.from.x - attack.targetFrom.x, attack.from.y - attack.targetFrom.y) <= WILDLIFE.contactRange &&
+      Math.hypot(attack.from.x - attack.targetFrom.x, attack.from.y - attack.targetFrom.y) <= CONTACT_LIMIT.wildlife &&
       terrestrialContact(world, attack.from, attack.targetFrom, attack.island)
     if (resolution.phase === 'start') return startsTogether ? [{ ...attack, after: 0, spot: attack.targetFrom, source: attack.from }] : []
     if (resolution.phase === 'movement' && startsTogether) return []
     const humanPath = attack.target.kind === 'human' ? resolution.humanPaths?.get(attack.target) : undefined
     const target = humanPath ?? { from: attack.targetFrom, to: attack.target, clock: travelClock(dt) }
     const predator = { from: attack.from, to: attack.predator, clock: travelClock(dt) }
-    const after = firstContact(predator, target, WILDLIFE.contactRange, attack.readyAfter, dt)
+    const after = firstContact(predator, target, CONTACT_LIMIT.wildlife, attack.readyAfter, dt)
     if (after === undefined) return []
     const spot = positionAt(target, after)
     const source = positionAt(predator, after)
@@ -299,13 +299,14 @@ export function resolveWildlifeContacts(world: World, dt: number, pending: reado
       // Strength can withstand a lunge. A landed bite always carries the same force.
       if (random() >= 1 - WILDLIFE.maxDodgeChance * effectiveStrength(target)) continue
       const equippedHide = target.hide
-      if (interceptBite(world, target, predator.species)) {
-        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true }
+      if (interceptBite(world, target, predator.species, at)) {
+        const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage: 0, intercepted: true,
+          at, predatorPosition: source, victimPosition: spot }
         if (equippedHide && !target.hide) bite.hideIntercepted = true
         bites.push(bite)
         continue
       }
-      const damage = applyInjury(target, WILDLIFE.biteDamage)
+      const damage = applyInjury(target, WILDLIFE.biteDamage, 'bite')
       const bite: WildlifeBite = { predatorId: predator.id, humanId: target.id, damage, at, predatorPosition: source, victimPosition: spot }
       if (target.health === 0) {
         bite.fatal = true
@@ -435,8 +436,8 @@ export function updateWildlife(
     }
     if (motion.biteCooldown > 0) continue
     const targetStride = Math.max(PHYSIOLOGY.walkSpeed, WILDLIFE.preyFleeSpeed * 1.35) * dt
-    if (Math.hypot(target.x - predator.x, target.y - predator.y) > WILDLIFE.contactRange + targetStride &&
-        Math.hypot(dx, dy) > WILDLIFE.contactRange + targetStride) continue
+    if (Math.hypot(target.x - predator.x, target.y - predator.y) > CONTACT_LIMIT.wildlife + targetStride &&
+        Math.hypot(dx, dy) > CONTACT_LIMIT.wildlife + targetStride) continue
     pending.push({ predator, target, island, from, targetFrom: { x: target.x, y: target.y },
       targetAge: target.kind === 'prey' && target.age !== undefined ? life?.get(target)?.age ?? ageAfter(target.age, -dt) : undefined,
       readyAfter: Math.min(dt, Math.max(readyAfter, juvenileSeconds)) })

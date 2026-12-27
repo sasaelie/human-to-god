@@ -1,7 +1,8 @@
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
-import { CALL_RANGE, DISPLAY_RANGE, recent } from '../brain/collectiveChoice'
-import { WILDLIFE } from '../constants'
+import { CALL_RANGE, DISPLAY_RANGE, alreadyAlerted, recent } from '../brain/collectiveChoice'
+import { CONTACT_LIMIT, WILDLIFE } from '../constants'
+import { alternativeRetreat } from '../brain/retreat'
 import type { KnownRoute } from './routes'
 
 type Kin = 'child' | 'parent' | 'sibling'
@@ -23,7 +24,7 @@ export function threatPressure(view: AgentPerception, predator: PerceivedEntity,
   const approach = range > 0 && heading !== undefined
     ? (Math.cos(heading) * dx + Math.sin(heading) * dy) / range : 0
   const horizon = 6 + 4 * approach
-  const pressure = range <= WILDLIFE.contactRange ? 1 : unit((horizon - range) / (horizon - WILDLIFE.contactRange))
+  const pressure = range <= CONTACT_LIMIT.wildlife ? 1 : unit((horizon - range) / (horizon - WILDLIFE.contactRange))
   // A barrier seen from the observer does not also stand between the wolf and its other possible victims.
   return predator.directPathBlocked && observer.x === view.x && observer.y === view.y ? pressure * 0.08 : pressure
 }
@@ -73,7 +74,7 @@ function protectPeer(view: AgentPerception, interest: RelativeAtRisk, danger: nu
   const peerId = peer.id, threatId = wolf.id
   if (danger >= 0.83 && view.implement?.heldId && view.energy >= 2) return
   const range = distance(view, peer)
-  const canCall = (view.cooperation?.nextCallAt ?? 0) <= view.time
+  const canCall = (view.cooperation?.nextCallAt ?? 0) <= view.time && !alreadyAlerted(view.cooperation, peerId, threatId, view.time)
   if (canCall && range <= CALL_RANGE && danger < 0.83) {
     return { decision: { type: 'warnPeer', targetId: peerId, predatorId: threatId }, reason: `Je préviens ${name} du loup que je vois.`, peerId, threatId }
   }
@@ -130,10 +131,11 @@ export function chooseProtection(view: AgentPerception, escape?: KnownRoute,
   }
   const threatId = threat.id
   const guard = view.implement
+  const setbacks = view.retreat?.id === threatId ? view.retreat.failures : 0
   const tooCloseToOutrun = distance(view, threat) < 0.6 && view.health >= 65 && view.energy >= 30
   const dangerToRelative = view.energy >= 20 && view.health >= 45 &&
     relatives.some(interest => interest.wolf.id === threatId && interest.strength > 0.55)
-  if (threat.inReach && guard?.heldId && view.energy >= 2 && (!escape || dangerToRelative || tooCloseToOutrun)) {
+  if (threat.inReach && guard?.heldId && view.energy >= 2 && (setbacks > 0 || !escape || dangerToRelative || tooCloseToOutrun)) {
     return { decision: { type: 'defend', targetId: threatId, objectId: guard.heldId }, threatId,
       reason: dangerToRelative ? 'Le loup est à portée. J’utilise mon outil pour protéger mon proche.' : 'Le loup est sur moi. J’utilise mon outil pour me défendre.' }
   }
@@ -145,6 +147,14 @@ export function chooseProtection(view: AgentPerception, escape?: KnownRoute,
     const decision: AgentDecision = direction ? { type: 'move', reason: 'seekRefuge', direction } : { type: 'idle', reason: 'guardHearth' }
     return { decision, threatId, reason: direction ? 'Je rejoins le bord du foyer pour éloigner le loup.' : 'Je reste près du foyer pendant que le loup menace.' }
   }
+  if (guard?.defensivePickup && view.energy >= 2 && (!escape || threat.inReach && setbacks >= 2)) {
+    return { decision: { type: 'manipulate', action: guard.defensivePickup }, threatId,
+      reason: 'Je ne parviens pas à fuir. Je ramasse de quoi parer une attaque.' }
+  }
+  const detour = alternativeRetreat(view, threatId)
+  if (detour) return { decision: detour, threatId, reason: detour.escapeTrial === 'continue'
+    ? 'Je maintiens mieux l’écart avec le loup par ici. Je garde cette direction.'
+    : 'Je n’ai pas encore échappé au loup. Je tente une autre issue.' }
   if (escape) {
     return { decision: { type: 'move', reason: 'avoid', direction: escape.direction, waypoint: escape.waypoint, targetId: threatId },
       threatId, reason: 'Je prends une issue praticable pour mettre de la distance entre le loup et moi.' }

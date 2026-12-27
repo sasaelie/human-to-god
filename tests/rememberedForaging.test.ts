@@ -52,3 +52,18 @@ test('l’Illuminé peut vérifier un passage récent de gibier sans le compter 
   world.elapsedSeconds = 35
   assert.equal(options().best, undefined, 'la piste mobile a vieilli')
 })
+
+test('perdre de vue le gibier ne fait pas disparaître le coût du trajet ou l’échec récent de la chasse', () => {
+  const { world, human } = pasture(true)
+  const sight = perceive(world, human)
+  const options = (energy: number) => provisionOptions({ ...sight, energy }).food
+  assert.ok(options(100).best)
+  assert.equal(options(3).best, undefined)
+  assert.equal(options(3).huntReserve, undefined, 'aucune attente imposée pour une proie incertaine')
+  const hunt = { id: 'deer-1', distance: 12, progressAt: 0, retryAt: 14 }
+  const last = { need: 'food' as const, since: 0, hunt }
+  assert.equal(provisionOptions({ ...sight }, last).food.best, undefined)
+  const later = provisionOptions({ ...sight, time: 15 }, last)
+  assert.equal(later.food.best?.evidence, 'remembered')
+  assert.equal(later.food.best?.target.id, undefined, 'une piste seule ne permet pas la capture à distance')
+})

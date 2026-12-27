@@ -4,7 +4,7 @@ import { SimulationEngine } from '../engine/SimulationEngine'
 import { InvalidSaveError, SaveConflictError, UnreadableSaveError, WorldStorage } from '../storage/worldStorage'
 
 import type { GodCommand, GodResult } from '../engine/godPowers'
-import type { SimulationSpeed } from '../types/simulation'
+import type { NewWorldChoice, SimulationSpeed } from '../types/simulation'
 import { WorldPlayback, type CatchUpProgress, type ReturnSummary } from './worldPlayback'
 
 interface Session {
@@ -41,6 +41,11 @@ const initial: SaveState = {
   lastSavedAt: null,
   error: null,
   confirmRestore: false,
+}
+
+export function consciousnessPreview() {
+  const params = new URLSearchParams(window.location.search)
+  return params.get('conscience') === '1' && worldOptions().seed !== undefined
 }
 
 function worldOptions() {
@@ -81,7 +86,7 @@ export function useWorldSession() {
     power(command: GodCommand): GodResult
     save(): void
     retry(): void
-    reset(): void
+    reset(choice: NewWorldChoice): void
     resume(): Promise<'confirm' | undefined>
     confirmContinue(): void
     resolveAbsence(replay: boolean): void
@@ -92,8 +97,9 @@ export function useWorldSession() {
   useEffect(() => {
     const { seed, layout } = worldOptions()
     // A reproducible map link has its own slot and cannot replace the player's main game.
-    const slot =
-      seed !== undefined || layout ? `human-to-god-${seed ?? 'random'}-${layout ?? 'auto'}` : undefined
+    const preview = consciousnessPreview()
+    const slot = seed !== undefined || layout
+      ? `human-to-god-${seed ?? 'random'}-${layout ?? 'auto'}${preview ? '-conscience' : ''}` : undefined
     const storage = new WorldStorage(slot)
     let current = initial
     let disposed = false
@@ -125,12 +131,14 @@ export function useWorldSession() {
       }
     }
 
-    function newEngine() {
+    function newEngine(choice: NewWorldChoice) {
       const orientation =
         layout ?? (window.matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape')
-      return new SimulationEngine(
-        generateWorld(seed ?? Math.floor(Math.random() * 1000000), orientation),
+      const engine = new SimulationEngine(
+        generateWorld(seed ?? choice.seed, orientation, choice.day),
       )
+      if (preview) engine.setSpeed(0)
+      return engine
     }
 
     function session(engine: SimulationEngine, restored: boolean, through: number,
@@ -244,10 +252,10 @@ export function useWorldSession() {
       if (saveRecoveredSession) void save()
     }
 
-    async function reset() {
+    async function reset(choice: NewWorldChoice) {
       if (disposed || busy) return
       const replacing = Boolean(current.session) || current.hasUnreadableSave
-      const engine = newEngine()
+      const engine = newEngine(choice)
       const through = Date.now()
       if (storageUnavailable) {
         update({
@@ -398,7 +406,8 @@ export function useWorldSession() {
       actions.current?.power(command) ?? { ok: false, message: 'L’île se met à jour.' },
     onSave: () => actions.current?.save(),
     onRetry: () => actions.current?.retry(),
-    onReset: () => actions.current?.reset(),
+    fixedSeed: typeof window === 'undefined' ? undefined : worldOptions().seed,
+    onReset: (choice: NewWorldChoice) => actions.current?.reset(choice),
     onContinue: () => actions.current?.resume(),
     onConfirmContinue: () => actions.current?.confirmContinue(),
     onResolveAbsence: (replay: boolean) => actions.current?.resolveAbsence(replay),

@@ -1,12 +1,12 @@
 import type { MaterialAction, MaterialObject } from '../../types/materials'
 import type { Human, Position, Tile, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
+import { bodySignals, injuryForecast } from '../brain/bodySignals'
 import { canEnterCave, settleCaveOccupant } from '../caves'
 import { canEnterHut } from '../hutStructure'
 import { isFlooded } from '../disasterTerrain'
 import { nearbyTreeBranches } from '../forest'
 import { isExposedGround } from '../groundSurface'
-import { humanMetabolicRates } from '../humanMetabolism'
 import { useImplement } from '../implementUse'
 import { logHuman } from '../islandJournal'
 import { materialProperties, materialReach } from '../materials'
@@ -16,6 +16,7 @@ import { availableShrubFiber } from '../systems/resourceSystem'
 import { traversableFraction } from '../terrainMovement'
 import { SECONDS_PER_DAY } from '../worldUnits'
 import { arrivalRisk, routeTo } from './routes'
+import { deliveryTarget } from '../brain/deliveries'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 import { refused, type WorkRefusal, type WorkResult } from '../workResult'
@@ -26,6 +27,7 @@ export const CANOE_WOOD = 1.35
 export const CANOE_FIBER = 0.18
 const workRange = 1.4
 const maxPassage = 32
+const paddleEnergyPerCell = 0.18
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
 type Stock = 'branch' | 'fiber'
 
@@ -236,6 +238,12 @@ function accessibleEmbarkations(world: World, human: Human, view: AgentPerceptio
     Number(b.boat.builderId === human.id) - Number(a.boat.builderId === human.id) || a.boat.id.localeCompare(b.boat.id))
 }
 
+/** Only one leg can start per decision. Landing itself also takes a decision. */
+function secondsToLand(steps: number, energy: number): number {
+  const pace = paddlePace(Math.max(0, energy - steps * paddleEnergyPerCell))
+  return (1 + steps * Math.ceil(1 / pace / DECISION_SECONDS)) * DECISION_SECONDS
+}
+
 function visiblePassages(world: World, human: Human, view: AgentPerception, embarkations: readonly Embarkation[]): Passage[] {
   const offshore = view.nearby.filter(s => (s.kind === 'fresh_water' || s.kind === 'berry_safe') && s.directPathBlocked)
   const passages: Passage[] = []
@@ -265,9 +273,9 @@ function visiblePassages(world: World, human: Human, view: AgentPerception, emba
         const lastLeg = routeTo(shoreView, target, reach)
         if (!lastLeg?.complete) continue
         const walkSeconds = embarkation.seconds + lastLeg.seconds
-        const energyCost = walkSeconds * PHYSIOLOGY.actionEnergyPerSecond + shore.steps * 0.18
-        const pace = paddlePace(Math.max(0, view.energy - energyCost))
-        const seconds = walkSeconds + (2 + shore.steps * Math.max(1, Math.ceil(1 / pace / DECISION_SECONDS))) * DECISION_SECONDS
+        const walkingCost = walkSeconds * PHYSIOLOGY.actionEnergyPerSecond
+        const energyCost = walkingCost + shore.steps * paddleEnergyPerCell
+        const seconds = walkSeconds + DECISION_SECONDS + secondsToLand(shore.steps, view.energy - walkingCost)
         const dangerSeconds = embarkation.dangerSeconds + (lastLeg.dangerSeconds ?? 0)
         if (!best || seconds + dangerSeconds < best.seconds + best.dangerSeconds) {
           best = { ...embarkation, need, target: { ...point(target), id: target.id }, landing: shore.cell,
@@ -309,10 +317,11 @@ export function perceiveCanoe(world: World, human: Human, view: AgentPerception)
 
 type Choice = BuildingChoice
 
-function walk(view: AgentPerception, point: Position, reach: number, thought: string): Choice | undefined {
-  const path = routeTo(view, point, reach)
+function walk(view: AgentPerception, point: Position, reach: number, thought: string, delivering = false): Choice | undefined {
+  const delivery = delivering ? deliveryTarget('canoe', point) : undefined
+  const path = routeTo(view, point, reach, delivery)
   if (!path?.complete || path.distance < 0.001) return
-  return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint }, thought, excursionSeconds: path.seconds }
+  return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint, ...(delivery && { delivery }) }, thought, excursionSeconds: path.seconds }
 }
 
 function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {
@@ -324,35 +333,39 @@ function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {
     return wait()
   }
   if (boat.leg !== undefined && chart.legAllowed) return act('paddle', boat.leg, 'Je poursuis mon mouvement sur l’eau.')
+  const state = bodySignals(view)
   const turns = boat.trail?.length ?? 0
-  const worn = boat.returning || view.energy < 32 + turns * 0.45 || (view.thirst ?? 0) + turns * 1.3 > 78 || view.hunger + turns > 82 || turns >= maxPassage
+  const worn = state.alarm || boat.returning || view.energy < 32 + turns * 0.45 || (view.thirst ?? 0) + turns * 1.3 > 78 || view.hunger + turns > 82 || turns >= maxPassage
   const scored = chart.landings.filter(l => worn || l.novelty === 2 || l.fromHome >= 6 && l.useful)
-  const score = (l: Landing) => worn ? -l.steps + (l.useful ? 1 : 0) : l.novelty * 14 + (l.useful ? 4 : 0) - l.steps * 0.4
-  const remembered = chart.landings.find(l => l.cell === boat.destinationBank)
+  const score = (l: Landing) => worn ? -l.steps + (l.useful ? 0.5 : 0) : l.novelty * 14 + (l.useful ? 4 : 0) - l.steps * 0.4
+  // Only a provisioning trip commits to a destination. Sleep pressure alone must
+  // not reverse a viable crossing towards the water or food that prompted it.
+  const remembered = chart.landings.find(l => l.cell === boat.destinationBank &&
+    injuryForecast(state, secondsToLand(l.steps, view.energy)).total < view.health)
   const shore = remembered ?? scored.sort((a, b) => score(b) - score(a))[0]
   if (shore) {
+    if (worn && !remembered) {
+      const motive = state.thermalLoss > 0 ? ((view.thermalLoad ?? 0) < 0 ? 'Je souffre du froid.' : 'Je souffre de la chaleur.') :
+        state.sleepPressure ? 'Je manque de sommeil.' : state.alarm ? 'Je dois écourter la traversée.' : 'Je dois garder des forces.'
+      if (shore.steps === 0) return act('land', shore.cell, motive + ' Je débarque ici.')
+      return { decision: { type: 'canoe', verb: 'paddle', boatId: boat.id, cell: shore.way, returning: true }, thought: motive + ' Je rejoins la berge accessible la plus proche.' }
+    }
     if (shore.steps === 0) return act('land', shore.cell, remembered ? 'Je débarque près de la ressource repérée.' : 'Je débarque sur la rive pour explorer à pied.')
-    if (worn && !remembered) return { decision: { type: 'canoe', verb: 'paddle', boatId: boat.id, cell: shore.way, returning: true }, thought: 'Je gagne une berge avant de manquer de forces.' }
     return act('paddle', shore.way, remembered ? 'Je traverse vers la ressource que j’ai vue sur l’autre rive.' : 'Je navigue vers la rive que je distingue.')
   }
   if (worn && chart.retreat !== undefined) return { decision: { type: 'canoe', verb: 'paddle', boatId: boat.id, cell: chart.retreat, returning: true }, thought: 'Je reviens par le passage que je viens de parcourir.' }
-  if (chart.open !== undefined) return act('paddle', chart.open, 'Je sonde un passage ouvert pour découvrir une autre rive.')
+  if (chart.open !== undefined) return act('paddle', chart.open, worn ? 'Je cherche une rive où débarquer.' : 'Je sonde un passage ouvert pour découvrir une autre rive.')
   return wait()
 }
 
 export function resourcePassages(view: AgentPerception, need: 'food' | 'water') {
-  if (view.canoe?.aboard || view.energy < 5) return []
-  const hot = Math.max(0, (view.thermalLoad ?? 0) / 100), cold = Math.max(0, -(view.thermalLoad ?? 0) / 100)
-  const rates = humanMetabolicRates('acting', hot, cold)
-  const dryTime = (100 - (view.thirst ?? 0)) / rates.thirstRate
-  const hungryTime = (100 - view.hunger) / rates.hungerRate
+  if (view.canoe?.aboard || !view.canoe?.passages?.length || view.energy < 5) return []
+  const state = bodySignals(view)
   const result: { target: Passage['target']; seconds: number; dangerSeconds: number; decision: AgentDecision; reason: string }[] = []
-  for (const passage of view.canoe?.passages ?? []) {
+  for (const passage of view.canoe.passages) {
     if (passage.need !== need || passage.energyCost > view.energy) continue
     // At critical thirst, a full gauge still gives a finite amount of time while health lasts.
-    const loss = Math.max(0, passage.seconds - dryTime) * HYDRATION.dehydrationDamagePerSecond +
-      Math.max(0, passage.seconds - hungryTime) * PHYSIOLOGY.starvationDamagePerSecond
-    if (loss >= view.health) continue
+    if (injuryForecast(state, passage.seconds).total >= view.health) continue
     const bankWalk = distance(view, passage.bank) > 0.4
       ? walk(view, passage.bank, 0.2, 'Je rejoins la pirogue pour gagner la ressource visible sur l’autre rive.') : undefined
     if (distance(view, passage.bank) > 0.4 && !bankWalk) continue
@@ -369,6 +382,7 @@ export function chooseCanoe(view: AgentPerception): Choice | undefined {
   if (!seen) return
   let boat = seen.boat
   if (seen.aboard && boat && seen.chart) return voyage(view, boat, seen.chart)
+  if (bodySignals(view).alarm) return
   const available = seen.embarkations?.find(option => option.boat.lastLandingAt === undefined ||
     view.time - option.boat.lastLandingAt >= SECONDS_PER_DAY / 3)
   if (seen.embarkations?.length && !available) return
@@ -394,7 +408,7 @@ export function chooseCanoe(view: AgentPerception): Choice | undefined {
   if (!boat && !cutting && !seen.supplies?.some(s => s.kind === 'branch')) return
   const held = stock.find(s => s.held)
   if (held) {
-    if (!beside) return walk(view, bank, workRange * 0.8, 'Je transporte les matériaux jusqu’au chantier de la pirogue.')
+    if (!beside) return walk(view, bank, workRange * 0.8, 'Je transporte les matériaux jusqu’au chantier de la pirogue.', true)
     return { decision: { type: 'canoe', verb: 'supply', objectId: held.id, bank }, thought: 'J’incorpore cette matière à la pirogue sur la berge.' }
   }
   if (cutting?.preparingCutter || cutting && freeWood <= 1e-8) return cutting
@@ -607,7 +621,7 @@ export function updateCanoes(world: World, dt: number): void {
       human.x = boat.x; human.y = boat.y
     }
     const moved = Math.hypot(boat.x - x, boat.y - y)
-    human.energy = Math.max(0, human.energy - 0.18 * moved)
+    human.energy = Math.max(0, human.energy - paddleEnergyPerCell * moved)
     const finished = span - step < 1e-8
     if (finished) finishLeg(boat, boat.leg)
     recordPaddling(human, boat.id, finished ? 'paddled' : 'paddling', moved, energyBefore - human.energy)

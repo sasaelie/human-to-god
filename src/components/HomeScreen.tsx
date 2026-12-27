@@ -1,3 +1,4 @@
+import { StartingDate, useStartingDate, type NewWorldChoice } from './StartingDate'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { CircleAlert, CircleHelp, Compass, HardDrive, Play, Plus, RotateCw, Save } from 'lucide-react'
 import { version } from '../../package.json'
@@ -15,7 +16,8 @@ interface HomeScreenProps {
   confirmRestore?: boolean
   onContinue(): Promise<'confirm' | undefined> | undefined
   onConfirmContinue(): void
-  onNew(): void
+  fixedSeed?: number
+  onNew(choice: NewWorldChoice): void
   onSave(): void
   onRetry(): void
 }
@@ -37,9 +39,10 @@ const dateFormatter = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', ti
 
 export function HomeScreen({
   canContinue, hasProgress, lastSavedAt, busy, error, canSave, confirmRestore = false,
-  onContinue, onConfirmContinue, onNew, onSave, onRetry,
+  onContinue, onConfirmContinue, fixedSeed, onNew, onSave, onRetry,
 }: HomeScreenProps) {
   const [guideOpen, setGuideOpen] = useState(false)
+  const start = useStartingDate(fixedSeed)
   const [confirmation, setConfirmation] = useState<keyof typeof confirmations | 'continue' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -79,6 +82,7 @@ export function HomeScreen({
             <p className="home-subtitle"><i aria-hidden="true" />À l’aube de l’humanité<i aria-hidden="true" /></p>
           </header>
           <div className="home-menu">
+            {!hasProgress && <StartingDate {...start} disabled={busy} />}
             <div className="home-actions" role="group" aria-label="Partie">
               {canContinue && <button type="button" ref={continueButton} className="home-action home-main-action" disabled={busy} onClick={async () => {
                 if (await onContinue() === 'confirm') setConfirmation('continue')
@@ -86,7 +90,7 @@ export function HomeScreen({
                 <Play size={18} aria-hidden="true" />Continuer
               </button>}
               <button type="button" className={`home-action ${canContinue ? 'home-secondary' : 'home-main-action'}`} disabled={busy}
-                onClick={() => hasProgress ? setConfirmation('new') : onNew()}>
+                onClick={() => hasProgress ? setConfirmation('new') : onNew(start.choice)}>
                 {canContinue ? <Plus size={18} aria-hidden="true" /> : <Compass size={19} aria-hidden="true" />}Nouvelle partie
               </button>
               {canSave && <button type="button" className="home-action home-save" disabled={busy} onClick={onSave}>
@@ -118,11 +122,12 @@ export function HomeScreen({
         onCancel={event => { event.preventDefault(); setConfirmation(null) }}>
         <h2 id={`${dialogId}-title`}>{copy.title}</h2>
         <p id={`${dialogId}-description`}>{copy.description}</p>
+        {confirmation === 'new' && <StartingDate {...start} disabled={busy} />}
         <div>
           <button type="button" className="home-secondary" ref={cancel} onClick={() => setConfirmation(null)}>Annuler</button>
           <button type="button" className="home-main-action" disabled={busy} onClick={() => {
             setConfirmation(null)
-            if (confirmation === 'new') onNew()
+            if (confirmation === 'new') onNew(start.choice)
             else if (confirmation === 'continue') onConfirmContinue()
             else onRetry()
           }}>{copy.action}</button>

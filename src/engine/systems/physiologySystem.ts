@@ -1,7 +1,7 @@
 import type { Human, Position, World } from '../../types/simulation'
 import { emptyWaterKnowledge } from '../brain/waterKnowledge'
 import { climateOf, type WeatherConditions } from '../climate'
-import { applyInjury, injuryDuring, type LifeInjuries } from '../bodyHealth'
+import { applyIntervalInjury, injuryBetween, injuryDuring, restoreHealth, type LifeInjuries } from '../bodyHealth'
 import { clockForWalk, type BodyPath } from '../bodyMotion'
 import { breatheCaveAir } from '../caveSmoke'
 import { HYDRATION, PHYSIOLOGY } from '../constants'
@@ -9,10 +9,11 @@ import { updateBodyExposure, type BodyExposure } from '../exposure'
 import type { FireHeat } from '../fireHeat'
 import { speciesLabel } from '../family'
 import { biologicalAge, ILLUMINATION_YEARS } from '../humanLife'
-import { humanMetabolicRates } from '../humanMetabolism'
+import { awakeEnergyRate, humanMetabolicRates, sleepEnergyRate } from '../humanMetabolism'
 import { logHuman, recordIslandEvent } from '../islandJournal'
 import { leaveRemains } from '../remains'
 import { ageAfter, hasReachedAge, remainingSeconds } from '../time'
+import { SECONDS_PER_DAY } from '../worldUnits'
 import { approachPartner, cancelCourtship, canHaveChildHere } from '../humanCourtship'
 import { settleCaveOccupant } from '../caves'
 import { moveHuman } from './humanMovement'
@@ -42,6 +43,9 @@ type VitalEffects = Pick<LifeInjuries, 'doses' | 'recovery'>
 function advanceVitals(human: Human, seconds: number, activity: Human['activity'], exposure: BodyExposure, smokeLoss: number,
   safeToRecover: boolean, after: number, defer: boolean, effects?: VitalEffects): VitalEffects | undefined {
   const { thirst, thirstRate, hungerRate, timeToDehydration, timeToStarvation } = needs(human, activity, exposure)
+  // Use the reserves present at the start of this interval, before damage or healing.
+  const energyRate = activity === 'sleeping' ? sleepEnergyRate(human, exposure.restEfficiency) :
+    -awakeEnergyRate(activity, exposure.heat + exposure.cold)
   // This part of a rest can heal. A meal's benefit can run out partway through the same interval.
   if (safeToRecover && human.health > 0 && human.health < 100 && exposure.healthLoss === 0 && smokeLoss === 0 &&
       exposure.heat + exposure.cold < 0.25 && (human.smokeLoad ?? 0) < 0.1) {
@@ -59,15 +63,14 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
   human.hunger = Math.min(100, human.hunger + seconds * hungerRate)
   const injury = starvationTime * PHYSIOLOGY.starvationDamagePerSecond +
     dehydrationTime * HYDRATION.dehydrationDamagePerSecond + exposure.healthLoss + smokeLoss
-  if (defer && injury > 0) {
+  if (injury > 0) {
     const until = after + seconds
-    const { doses } = effects ??= { doses: [] }
-    if (starvationTime > 0) doses.push(injuryDuring('de faim', PHYSIOLOGY.starvationDamagePerSecond, until - starvationTime, until))
-    if (dehydrationTime > 0) doses.push(injuryDuring('de soif', HYDRATION.dehydrationDamagePerSecond, until - dehydrationTime, until))
-    if (exposure.healthLoss > 0) doses.push(injuryDuring(exposure.cold > 0 ? 'de froid' : 'de chaleur', exposure.healthLoss / seconds, after, until))
-    if (smokeLoss > 0) doses.push(injuryDuring('des suites de l’inhalation de fumée', smokeLoss / seconds, after, until))
-  } else if (injury > 0) {
-    applyInjury(human, injury)
+    const doses = defer ? (effects ??= { doses: [] }).doses : []
+    if (starvationTime > 0) doses.push(injuryDuring('de faim', PHYSIOLOGY.starvationDamagePerSecond, until - starvationTime, until, 'hunger'))
+    if (dehydrationTime > 0) doses.push(injuryDuring('de soif', HYDRATION.dehydrationDamagePerSecond, until - dehydrationTime, until, 'thirst'))
+    if (exposure.healthLoss > 0) doses.push(injuryDuring(exposure.cold > 0 ? 'de froid' : 'de chaleur', exposure.healthLoss / seconds, after, until, exposure.cold > 0 ? 'cold' : 'heat'))
+    if (smokeLoss > 0) doses.push(injuryDuring('des suites de l’inhalation de fumée', smokeLoss / seconds, after, until, 'smoke'))
+    if (!defer) applyIntervalInjury(human, doses, injuryBetween(doses, human.health, after, until), after)
   }
   if (!defer && human.health === 0) {
     const causes: string[] = []
@@ -78,15 +81,13 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
     if (causes.length) human.fatalInjury = causes.join(' et ')
   }
 
-  if (activity === 'sleeping') {
-    human.energy = Math.min(100, human.energy + seconds * PHYSIOLOGY.sleepEnergyPerSecond * exposure.restEfficiency * (1 - 0.6 * (human.smokeLoad ?? 0)))
-  } else {
-    const effort = activity === 'acting' ? PHYSIOLOGY.actionEnergyPerSecond : PHYSIOLOGY.awakeEnergyPerSecond
-    human.energy = Math.max(0, human.energy - seconds * effort * (1 + 0.5 * (exposure.heat + exposure.cold)))
-  }
+  human.energy = Math.max(0, Math.min(100, human.energy + seconds * energyRate))
   human.reproductionCooldown = remainingSeconds(human.reproductionCooldown, seconds)
   human.slowRemaining = remainingSeconds(human.slowRemaining, seconds)
   human.age = ageAfter(human.age, seconds)
+  // Only actual sleep offsets wakefulness. Split walks contribute their moving and stationary durations once.
+  const debt = (human.sleepDebt ?? 0) + seconds * (activity === 'sleeping' ? -200 : 100) / SECONDS_PER_DAY
+  human.sleepDebt = debt < 1e-9 ? 0 : debt > 100 - 1e-9 ? 100 : debt
   if (!defer && hasReachedAge(biologicalAge(human), PHYSIOLOGY.maxAge)) {
     human.age = PHYSIOLOGY.maxAge + (human.illuminatedAtAge === undefined ? 0 : ILLUMINATION_YEARS)
     human.health = 0
@@ -95,8 +96,8 @@ function advanceVitals(human: Human, seconds: number, activity: Human['activity'
 }
 
 function restoreAfterRest(human: Human, amount: number): void {
-  human.health += amount
-  if (amount > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + amount
+  const gained = restoreHealth(human, amount)
+  if (gained > 0 && human.restStartEnergy !== undefined) human.restingHealthGained = (human.restingHealthGained ?? 0) + gained
 }
 
 export function settleRecovery(life: ReadonlyMap<Human, LifeInjuries>, bites: readonly WildlifeBite[]): void {
@@ -117,7 +118,7 @@ function newborn(serial: number, first: Human, second: Human, random: () => numb
   return {
     id: `human-${serial}`, name: CHILD_NAMES[(serial - 1) % CHILD_NAMES.length], kind: 'human',
     x: first.x, y: first.y,
-    age: 0, health: 100, energy: 100, hunger: 0, thirst: 0, activity: 'idle',
+    age: 0, health: 100, energy: 100, hunger: 0, thirst: 0, sleepDebt: 0, activity: 'idle',
     dna: {
       speed: inherit(first.dna.speed, second.dna.speed),
       curiosity: inherit(first.dna.curiosity, second.dna.curiosity),

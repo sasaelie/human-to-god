@@ -1,3 +1,6 @@
+import { assessThermalPause, experienceRefuge, revisitRefuges } from './refugeObservation'
+import { assessRetreat } from '../brain/retreat'
+import { impactRecency } from '../brain/perceivedDanger'
 import { revisionRate } from '../brain/cognition'
 import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
 import { readLocationSightings } from '../brain/legacyLocationMemory'
@@ -12,6 +15,7 @@ import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSin
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { NeuralContext } from '../../types/neural'
 import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, GuardInterception, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
+import { canAdjustRoute, localPassages } from '../brain/routeLearning'
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
@@ -31,7 +35,7 @@ import { ordinaryNavigationRadius, perceiveNavigation, routeTo } from '../illumi
 import { observeOrdinaryExploration } from '../ordinaryExploration'
 import { effectiveSpeed, effectiveStrength } from '../humanLife'
 import { canEnterCave } from '../caves'
-import { HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
+import { CONTACT_LIMIT, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { climateOf, localAirTemperature } from '../climate'
 import { groundWord } from '../language'
 import { assessShelterTrial, perceiveShelter, recordShelterGesture } from '../brain/shelterLearning'
@@ -86,11 +90,11 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   if (target.kind === 'prey' || target.kind === 'predator') {
     // Land animals can only make physical contact across dry land on their island.
     const island = world.tiles[Math.floor(target.y) * world.width + Math.floor(target.x)].island
-    inReach = direct && distance <= WILDLIFE.contactRange && island !== null &&
+    inReach = direct && distance <= CONTACT_LIMIT.wildlife && island !== null &&
       traversableFraction(world, human, target, tile => tile.island === island &&
         tile.biome !== 'deep_water' && tile.biome !== 'shallow_water') === 1
   } else {
-    inReach = direct && distance <= (target.kind === 'human' ? socialRadius : RESOURCES.eatRadius)
+    inReach = direct && distance <= (target.kind === 'human' ? socialRadius : CONTACT_LIMIT.berry)
   }
   const contact = direct && !inReach && 'regrowthRemaining' in target ? approachContact(human, target, RESOURCES.eatRadius) : undefined
   const blocked = !direct || contact && (!canEnterCave(world, human, contact) || !canEnterHut(world, human, contact))
@@ -100,6 +104,10 @@ function observe(world: World, human: Human, target: LocalEntity, order = 0, ind
   if (blocked) percept.directPathBlocked = true
   else if (contact) percept.contact = contact
   if ('species' in target) percept.species = target.species
+  if (human.sensoryMemory?.impact && target.kind === 'predator') {
+    const impact = impactRecency(human, world.elapsedSeconds, target.id)
+    if (impact) percept.impact = impact
+  }
   if (human.illuminatedAtAge !== undefined) {
     if (target.kind === 'human') {
       percept.label = target.name
@@ -145,7 +153,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const visit = (entity: LocalEntity, order: number) => {
     if ('regrowthRemaining' in entity) {
       const dx = human.x - entity.x, dy = human.y - entity.y
-      if (Math.abs(dx) <= RESOURCES.eatRadius && Math.abs(dy) <= RESOURCES.eatRadius) localShrubs.push(entity)
+      if (Math.abs(dx) <= CONTACT_LIMIT.berry && Math.abs(dy) <= CONTACT_LIMIT.berry) localShrubs.push(entity)
       if (dx * dx + dy * dy <= SIGHT_RADIUS * SIGHT_RADIUS) shrubCandidates.push(entity)
     }
     const match = observe(world, human, entity, order, index)
@@ -168,7 +176,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     const closedApproach = site.contact && (!canEnterCave(world, human, site.contact) || !canEnterHut(world, human, site.contact))
     observations.push({
       distance, order: Number.MAX_SAFE_INTEGER,
-      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= HYDRATION.drinkRadius, distance,
+      percept: { ...site, id: drinkSiteId(site), inReach: !site.directPathBlocked && distance <= CONTACT_LIMIT.water, distance,
         ...(closedApproach && { contact: undefined, directPathBlocked: true }) },
     })
   }
@@ -183,11 +191,11 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
+    carrying: surroundings.held.length > 0 || !!human.basket?.berry,
     ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,
-    ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections),
-      restSites: observeRestSites(world, human, walkableDirections) }),
+    ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
@@ -200,15 +208,20 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     onBurningGround: world.fires?.some(fire => fire.fuel > 0 && fire.intensity > 0 &&
       fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x)),
     thermalLoad: human.thermalLoad ?? 0,
+    smokeLoad: human.smokeLoad ?? 0,
+    sleepDebt: human.sleepDebt ?? 0,
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
     waterKnowledge: { fresh_water: perceivedNourishment(human, 'fresh_water', waterKnowledge.fresh_water), salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health, travelSpeed: PHYSIOLOGY.walkSpeed * effectiveSpeed(human),
     cooperation: collectivePerception(human),
+    retreat: assessRetreat(human, nearby, world.elapsedSeconds),
     ...(apparitions && { apparitions }),
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
     isSleeping: human.activity === 'sleeping',
+    ...(human.activity === 'sleeping' && human.consolidation?.session &&
+      { uninterruptedSleep: Math.max(0, world.elapsedSeconds - human.consolidation.session.since) }),
     implement: senseImplements(human, materialOptions, surroundings),
     fibresHere: !!materials.fiber, barkHere: !!materials.branch,
     visibleHide: hide,
@@ -227,6 +240,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
       prey: perceivedNourishment(human, 'prey', human.knowledge.prey), predator: { ...human.knowledge.predator }, human: { ...human.knowledge.human },
     },
     spatialMemory: human.spatialMemory.map(memory => ({ ...memory })),
+    ...(human.refuges?.length && { refuges: human.refuges.map(place => ({ ...place })) }),
     nearby,
     walkableDirections,
   }
@@ -234,7 +248,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const visibleResources = visibleResourceLocations(view, priorLocations)
   const navigation = view.illuminated ? perceiveNavigation(world, human, nearby) :
     perceiveNavigation(world, human, nearby, ordinaryNavigationRadius, false)
-  const observation = { ...view, navigation, visibleResources }
+  const observation = { ...view, navigation, visibleResources,
+    passageCounts: human.passages && canAdjustRoute(view) ? localPassages(human) : undefined }
   const locationSightings = observeLocationSites(observation, priorLocations)
   const observed = { ...observation, locationSightings, resourceSightings: projectResourceSightings(locationSightings) }
   if (!view.illuminated) {
@@ -245,10 +260,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const local: AgentPerception = { ...observed, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
     illuminationMind: illuminationMind && { ...structuredClone(illuminationMind), landmarks } }
-  return { ...local, courtship: meetingOpportunity(world, human, visiblePeers, peer => routeTo(local, peer, PHYSIOLOGY.reproductionRadius * 0.9)),
+  const campCooking = perceiveCampCooking(world, human, local, surroundings)
+  return { ...local, ...observeRestSites(world, human, walkableDirections, campCooking),
+    courtship: meetingOpportunity(world, human, visiblePeers, peer => routeTo(local, peer, PHYSIOLOGY.reproductionRadius * 0.9)),
     illuminationProject: observeProject(world, human, local, surroundings),
     workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
-    campCooking: perceiveCampCooking(world, human, local, surroundings), socialLife: observeSocialLife(world, human, visiblePeers) }
+    campCooking, socialLife: observeSocialLife(world, human, visiblePeers) }
 }
 
 function recordNeuralOutcome(world: World, human: Human, brain: AgentBrain, experience: Experience, context?: NeuralContext): void {
@@ -283,6 +300,7 @@ function reinforced(
 /** Attribute a perceptible bodily change to a visited place, with revisable, individual evidence. */
 export function learnFromExposure(world: World, human: Human, brain: AgentBrain, context: NeuralContext, emit?: WorldEventSink): void {
   const current = human.thermalLoad ?? 0
+  revisitRefuges(world, human)
   assessSensoryExperience(world, human)
   assessShelterTrial(world, human)
   const previous = human.previousThermalLoad
@@ -291,6 +309,9 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   if (reliefFromWear > 0 && human.wornTrial) {
     if (!human.wornTrial.learned) {
       human.wornTrial.learned = true
+      const trialAt = human.wornTrial.at
+      const trace = human.decisionTrail?.find(item => item.at === trialAt)
+      if (trace) trace.relief = reliefFromWear
       const previousWarmth = human.hideWarmth ?? unknownRest
       human.hideWarmth = reinforced(world, human, brain, previousWarmth, {
         action: 'wornExposure', kind: 'wear', coldRelief: reliefFromWear, position: { x: human.x, y: human.y },
@@ -306,7 +327,15 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   }
   if (previous === undefined || Math.max(Math.abs(previous), Math.abs(current)) < 18) return
   const deltaDiscomfort = Math.abs(current) - Math.abs(previous)
-  if (Math.abs(deltaDiscomfort) < 1.4 || previous * current < 0) return
+  if (previous * current < 0) return
+  if (Math.abs(deltaDiscomfort) < 1.4) {
+    if (assessThermalPause(world, human, previous, current)) {
+      logHuman(human, current < 0 ? 'Même en restant ici, le froid continue de me blesser.' :
+        'Même en restant ici, la chaleur continue de me blesser.', world)
+    }
+    return
+  }
+  if (context.temperature !== undefined) experienceRefuge(world, human, previous, current, context.temperature)
   const cold = (current || previous) < 0
   const relief = cold ? 'coldRelief' : 'heatRelief', strain = cold ? 'coldStress' : 'heatStress'
   const memories = human.spatialMemory
@@ -392,7 +421,7 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
     const load = priorThirst + HYDRATION.saltLoad
     human.thirst = Math.min(100, load)
     const excess = Math.max(0, load - 100)
-    applyInjury(human, excess * HYDRATION.saltOverflowDamagePerPoint)
+    applyInjury(human, excess * HYDRATION.saltOverflowDamagePerPoint, 'salt')
     if (human.health === 0) human.fatalInjury = 'à la déshydratation après avoir bu de l’eau salée'
   }
 
@@ -402,8 +431,8 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
     action: 'drink', kind: site.kind, position: { x: site.x, y: site.y }, deltaThirst, deltaHealth, deltaHunger: 0,
   }, brain, emit, context)
   const effect: string[] = []
-  if (deltaThirst < 0) effect.push(`sa soif a diminué de ${amount(-deltaThirst)}`)
-  if (deltaThirst > 0) effect.push(`sa soif a augmenté de ${amount(deltaThirst)}`)
+  if (deltaThirst < 0) effect.push(`son hydratation a augmenté de ${amount(-deltaThirst)}`)
+  if (deltaThirst > 0) effect.push(`son hydratation a diminué de ${amount(deltaThirst)}`)
   if (deltaHealth < 0) effect.push(`sa santé a baissé de ${amount(-deltaHealth)}`)
   const source = site.kind === 'fresh_water' ? 'douce' : 'salée'
   logHuman(human, `A bu de l’eau ${source}${effect.length ? `, ${effect.join(' et ')}` : ''}.`, notable ? world : undefined)
@@ -417,7 +446,7 @@ function findVisibleTarget(world: World, human: Human, targetId: string, purpose
     if (!cells) return
     const [, kind, x, y] = cells
     if (kind !== 'fresh_water' && kind !== 'salt_water') return
-    const radius = purpose === 'contact' ? HYDRATION.drinkRadius : SIGHT_RADIUS
+    const radius = purpose === 'contact' ? CONTACT_LIMIT.water : SIGHT_RADIUS
     const site = drinkSiteAt(world, human, kind, Number(x), Number(y), radius)
     return site && !(purpose && site.directPathBlocked) ? site : undefined
   }
@@ -453,6 +482,7 @@ export function applyDecision(
     human.sensoryMemory.trial.finished = true
   }
   delete human.restStartEnergy
+  delete human.restStartHealth
   delete human.restingHealthGained
   delete human.restStartContext
   const context = brain.observeOutcome ? sensed ?? senseContext(world, human) : undefined
@@ -500,6 +530,7 @@ export function applyDecision(
   if (decision?.type === 'sleep') {
     human.activity = 'sleeping'
     human.restStartEnergy = human.energy
+    human.restStartHealth = human.health
     if (context) human.restStartContext = { ...context }
     if (!wasSleeping) {
       logHuman(human, (human.restKnowledge?.value ?? 0) > 0 ? 'S’endort pour reprendre des forces.' : 'S’endort.')
@@ -534,7 +565,7 @@ export function applyDecision(
       const source = findVisibleTarget(world, human, decision.targetId, 'approach')
       if (!source) return
       if (!('id' in source) || 'regrowthRemaining' in source) {
-        const contact = 'regrowthRemaining' in source && Math.hypot(source.x - human.x, source.y - human.y) > RESOURCES.eatRadius
+        const contact = 'regrowthRemaining' in source && Math.hypot(source.x - human.x, source.y - human.y) > CONTACT_LIMIT.berry
           ? approachContact(human, source, RESOURCES.eatRadius) : !('id' in source) ? source.contact : undefined
         if (!contact) return
         const dx = contact.x - human.x, dy = contact.y - human.y
@@ -555,9 +586,9 @@ export function applyDecision(
     const waypoint = decision.waypoint
     if (waypoint) {
       const illuminated = human.illuminatedAtAge !== undefined
-      if (!illuminated && decision.reason !== 'explore' && decision.reason !== 'approach' && decision.reason !== 'recall' &&
-          decision.reason !== 'examineMaterial' ||
-          !Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
+      // Validate the leg, not the motivation. The brain supplies a local step,
+      // never authority to bypass sight, range, terrain or occupancy checks.
+      if (!Number.isFinite(waypoint.x) || !Number.isFinite(waypoint.y)) return
       const dx = waypoint.x - human.x, dy = waypoint.y - human.y
       const range = Math.hypot(dx, dy)
       if (!(range > 0 && range <= (illuminated ? SIGHT_RADIUS : ordinaryNavigationRadius) + 1) ||
@@ -758,8 +789,8 @@ export function applyDecision(
     noteConsumption(outcome, target.kind, deltaHunger, deltaEnergy, deltaHealth)
     const notable = learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, deltaEnergy, action: 'taste' }, brain, emit, context)
     const effect = deltaHealth < 0 ? ` et perdu ${amount(-deltaHealth)} points de santé`
-      : deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
-    const energy = deltaEnergy > 0 ? ` et repris ${amount(deltaEnergy)} points d’énergie` : ''
+      : deltaHunger < 0 ? ` et repris ${amount(-deltaHunger)} points de nutrition` : ''
+    const energy = deltaEnergy > 0 ? ` et ${deltaHunger < 0 ? '' : 'repris '}${amount(deltaEnergy)} points d’énergie` : ''
     logHuman(human, `A goûté ${nouns[target.kind]}${effect}${energy}.`, notable ? world : undefined)
   } else if (target.kind === 'prey') {
     if (human.energy < WILDLIFE.huntAttemptEnergy) return
@@ -768,7 +799,7 @@ export function applyDecision(
     if (caught) noteConsumption(outcome, 'prey', deltaHunger, human.energy - beforeEnergy, human.health - beforeHealth)
     else outcome.state = 'performed'
     const notable = learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, deltaEnergy: human.energy - beforeEnergy, action: 'hunt' }, brain, emit, context)
-    const effect = deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
+    const effect = deltaHunger < 0 ? ` et repris ${amount(-deltaHunger)} points de nutrition` : ''
     logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.', notable ? world : undefined)
   } else {
     // An actual bite already supplied the outcome for this pair during this tick.
@@ -800,8 +831,12 @@ export function learnFromBites(world: World, bites: readonly WildlifeBite[], bra
     const context = brain.observeOutcome ? senseContext(world, human, temperature) : undefined
     if (bite.intercepted) {
       const field = bite.hideIntercepted ? 'hideKnowledge' : 'guardKnowledge'
+      const senses = human.sensoryMemory ??= {}
+      senses.impact = { actorId: wolf.id, at: bite.at ?? world.elapsedSeconds }
+      human.nextDecisionAt = 0
       const impact: GuardInterception = {
-        action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1, position: { x: human.x, y: human.y },
+        action: 'intercept', kind: bite.hideIntercepted ? 'hide' : 'barkGuard', intercepted: 1,
+        position: bite.victimPosition ?? { x: human.x, y: human.y },
         deltaHealth: 0, deltaHunger: 0,
       }
       human[field] = reinforced(world, human, brain, human[field] ?? unknownRest, impact, context)
@@ -832,6 +867,7 @@ export function learnFromRest(world: World, human: Human, brain: AgentBrain, emi
   const deltaHealth = human.restingHealthGained ?? 0
   delete human.restingHealthGained
   delete human.restStartEnergy
+  delete human.restStartHealth
   delete human.restStartContext
   if (baseline === undefined || human.activity !== 'sleeping' || human.health <= 0 || !world.humans.includes(human)) return
   const deltaEnergy = human.energy - baseline

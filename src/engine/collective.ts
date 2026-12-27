@@ -9,8 +9,9 @@ import { isImmersedGround } from './groundSurface'
 import { traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
 import { SIGHT_RADIUS } from './systems/perceptionIndex'
+import { positionAt, type BodyPath } from './bodyMotion'
 
-import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent } from './brain/collectiveChoice'
+import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent, alreadyAlerted } from './brain/collectiveChoice'
 export { SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
 
 const witnessRange = 7
@@ -45,6 +46,7 @@ export function collectivePerception(human: Human): Cooperation | undefined {
   if (!state) return
   return {
     ...state, sighting: state.sighting && { ...state.sighting }, warning: state.warning && { ...state.warning },
+    witnesses: state.witnesses?.slice(),
     ties: state.ties?.map(tie => ({ ...tie })), rally: state.rally && { ...state.rally },
     lastFollow: state.lastFollow && { ...state.lastFollow },
     displayKnowledge: state.displayKnowledge && { ...state.displayKnowledge },
@@ -63,15 +65,17 @@ function adjustTrust(human: Human, peerId: string, credit: number): void {
   if (ties.length > 4) ties.length = 4
 }
 
+/** Only a new observation can confirm a warning. A memory predating the
+ * message must not be used to increase trust in the sender. */
 function corroborate(world: World, human: Human): void {
   const sight = human.cooperation?.sighting, warning = human.cooperation?.warning
   if (!sight || !warning || warning.confirmed || sight.predatorId !== warning.predatorId ||
-      !recent(warning.at, world.elapsedSeconds, WARNING_SECONDS) || !recent(sight.at, world.elapsedSeconds, SIGHTING_SECONDS) ||
+      !recent(warning.at, sight.at, WARNING_SECONDS) ||
       distance(sight, warning) > 4) return
   warning.confirmed = true
   adjustTrust(human, warning.fromId, 0.38 * warning.strength)
   const name = world.humans.find(peer => peer.id === warning.fromId)?.name ?? warning.fromId
-  logHuman(human, `A vérifié l’alerte de ${name} en constatant la morsure.`, world)
+  logHuman(human, `A vérifié l’alerte de ${name} en constatant la morsure.`, world, sight.at)
 }
 
 function socialLearning(brain: AgentBrain, previous: Knowledge, experience: SocialExperience, weight = 1): Knowledge {
@@ -83,31 +87,40 @@ function socialLearning(brain: AgentBrain, previous: Knowledge, experience: Soci
   }
 }
 
-/** Resolve visual evidence while both source and victim still occupy the bite's location. */
-export function observeWolfBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain, emit?: WorldEventSink): void {
+/** Test sight at contact, including when a witness crosses the boundary mid-step. */
+export function observeWolfBites(world: World, bites: readonly WildlifeBite[], brain: AgentBrain, emit?: WorldEventSink,
+  paths?: ReadonlyMap<Human, BodyPath>): void {
   for (const bite of bites) {
     if (bite.intercepted || !Number.isFinite(bite.damage) || bite.damage <= 0) continue
     const wolf = world.animals.find(animal => animal.id === bite.predatorId && animal.species === 'wolf')
     const victim = world.humans.find(human => human.id === bite.humanId)
     if (!wolf || !victim) continue
+    const at = bite.at ?? world.elapsedSeconds
+    const position = bite.predatorPosition ?? { x: wolf.x, y: wolf.y }
+    const spot = bite.victimPosition ?? victim
+    const witnesses: { human: Human; point: Position }[] = []
     for (const observer of world.humans) {
       if (observer.health <= 0) continue
       const direct = observer === victim
-      if (!direct && (observer.activity === 'sleeping' || !inView(world, observer, victim, witnessRange) ||
-          !inView(world, observer, wolf, witnessRange))) continue
-      const position = { x: wolf.x, y: wolf.y }
-      const weight = direct ? 1 : 0.74 - 0.22 * distance(observer, wolf) / witnessRange
+      const path = paths?.get(observer)
+      const point = direct ? spot : path ? positionAt(path, at - world.elapsedSeconds) : observer
+      if (!direct && (observer.activity === 'sleeping' || !inView(world, point, spot, witnessRange) ||
+          !inView(world, point, position, witnessRange))) continue
+      const weight = direct ? 1 : 0.74 - 0.22 * distance(point, position) / witnessRange
       const sighting: WolfSighting = {
-        ...position, predatorId: wolf.id, at: world.elapsedSeconds, strength: Math.min(1, bite.damage / 25) * weight,
+        ...position, predatorId: wolf.id, at, strength: Math.min(1, bite.damage / 25) * weight,
       }
       const state = observer.cooperation ??= {}
       state.sighting = sighting
+      // Remember the victim first even when there are more than eight bystanders.
+      if (direct) witnesses.unshift({ human: observer, point })
+      else witnesses.push({ human: observer, point })
       const follow = state.lastFollow
-      if (direct && follow && !follow.hurt && follow.predatorId === wolf.id && recent(follow.at, world.elapsedSeconds, 5)) {
+      if (direct && follow && !follow.hurt && follow.predatorId === wolf.id && recent(follow.at, at, 5)) {
         follow.hurt = true
         adjustTrust(observer, follow.leaderId, -0.5 * sighting.strength)
         const leader = world.humans.find(peer => peer.id === follow.leaderId)
-        logHuman(observer, `A été mordu après avoir suivi ${leader?.name ?? follow.leaderId}.`, world)
+        logHuman(observer, `A été mordu après avoir suivi ${leader?.name ?? follow.leaderId}.`, world, at)
       }
       if (!direct) {
         const previous = observer.knowledge.predator
@@ -115,13 +128,23 @@ export function observeWolfBites(world: World, bites: readonly WildlifeBite[], b
           kind: 'predator', action: 'witnessBite', position, observedDamage: bite.damage, deltaHunger: 0, deltaHealth: 0,
         }, weight)
         remember(observer, { ...position, kind: 'danger', timestamp: sighting.at, strength: sighting.strength })
-        observer.nextDecisionAt = world.elapsedSeconds
-        logHuman(observer, `A vu un loup mordre ${victim.name}${bite.fatal ? ' mortellement' : ''}.`, world)
+        observer.nextDecisionAt = at
+        logHuman(observer, `A vu un loup mordre ${victim.name}${bite.fatal ? ' mortellement' : ''}.`, world, at)
         if (!previous.confidence && observer.knowledge.predator.confidence > 0) {
-          emit?.({ kind: 'discovery', from: { x: observer.x, y: observer.y }, humanId: observer.id })
+          emit?.({ kind: 'discovery', from: { x: point.x, y: point.y }, humanId: observer.id })
         }
       }
       corroborate(world, observer)
+    }
+    for (const { human: observer, point } of witnesses) {
+      const state = observer.cooperation!
+      delete state.witnesses
+      for (const { human: peer, point: other } of witnesses) {
+        if (observer === peer || !inView(world, point, other, witnessRange)) continue
+        const present = state.witnesses ??= []
+        present.push(peer.id)
+        if (present.length === 8) break
+      }
     }
   }
 }
@@ -139,6 +162,7 @@ function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSi
     sight = { x: wolf.x, y: wolf.y, at: world.elapsedSeconds, predatorId: wolf.id, strength: 0.9 }
   } else if (!sight || caller.knowledge.predator.value >= 0 || peer.activity === 'sleeping' ||
       !recent(sight.at, world.elapsedSeconds, SIGHTING_SECONDS)) return
+  if (alreadyAlerted(caller.cooperation, targetId, sight.predatorId, world.elapsedSeconds)) return
   const state = caller.cooperation ??= {}
   const recipient = peer.cooperation ??= {}
   const trust = recipient.ties?.find(tie => tie.id === caller.id)?.trust ?? 0
@@ -150,7 +174,6 @@ function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSi
   caller.activity = 'acting'
   logHuman(caller, predatorId === undefined ? `A prévenu ${peer.name} en montrant le lieu de la morsure.` : `A appelé ${peer.name} en lui signalant un loup à proximité.`, world)
   logHuman(peer, `A reçu une alerte de ${caller.name}.`)
-  corroborate(world, peer)
   emit?.({ kind: 'transmission', from: { x: caller.x, y: caller.y }, to: { x: peer.x, y: peer.y }, humanId: peer.id })
 }
 
