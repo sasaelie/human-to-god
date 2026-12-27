@@ -1,5 +1,5 @@
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
-import { loadAssets } from './localAssets'
+import { InstallationError, loadAssets } from './localAssets'
 import { smolRanker } from './model'
 import type { Request, ResponseMessage } from './messages'
 
@@ -23,6 +23,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       post({ type: 'scores', serial: data.serial, scores })
     }
   } catch (error) {
+    if (error instanceof InstallationError) {
+      post({ type: 'error', reason: error.reason, part: error.part })
+      return
+    }
     post({ type: 'error', reason: error instanceof DOMException && error.name === 'QuotaExceededError'
       ? 'quota' : downloading ? 'download' : 'runtime' })
   } finally { busy = false }

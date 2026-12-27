@@ -4,7 +4,7 @@ import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { generateWorld } from '../src/engine/mapGenerator'
 import { SmolPilot } from '../src/lab/pilot'
 import { labCache } from '../src/lab/assets'
-import { verifiedBytes } from '../src/lab/localAssets'
+import { assetRequest, fetchAsset, InstallationError, verifiedBytes } from '../src/lab/localAssets'
 import type { Request, ResponseMessage } from '../src/lab/messages'
 
 function pilotIsland(t: TestContext) {
@@ -88,6 +88,45 @@ test('effacer le modèle ne touche ni à la sauvegarde ni au cache de la PWA', a
   assert.deepEqual(engine.world, copy)
   await pilot.clear({ delete: async () => { throw new Error('test') } })
   assert.equal(pilot.snapshot().error, 'cache')
+})
+
+test('seul le moteur du jeu sur la même origine peut utiliser la session de la préversion', () => {
+  const base = 'https://preview.example/assets/smol.worker.js'
+  const local = assetRequest('wasm', '/assets/runtime.wasm', base)
+  assert.equal(local.url, 'https://preview.example/assets/runtime.wasm')
+  assert.equal(local.credentials, 'same-origin')
+  assert.equal(local.redirect, 'manual')
+  assert.equal(local.referrerPolicy, 'no-referrer')
+  for (const key of ['vocab', 'config', 'weights', 'wasm'] as const) {
+    const external = assetRequest(key, 'https://cdn.example/runtime.wasm', base)
+    assert.notEqual(new URL(external.url).origin, new URL(base).origin)
+    assert.equal(external.credentials, 'omit')
+    assert.equal(external.referrerPolicy, 'no-referrer')
+    assert.equal(external.redirect, 'follow')
+  }
+})
+
+test('un refus du serveur est identifié sur la fiche et un nouvel essai réinitialise l’erreur', async t => {
+  const { pilot, callbacks, id } = pilotIsland(t)
+  const request = assetRequest('wasm', '/assets/runtime.wasm', 'https://preview.example/assets/worker.js')
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }))
+  for (const response of [
+    new Response(null, { status: 401 }), new Response(null, { status: 403 }),
+    new Response('Connexion', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+  ]) {
+    mock.mock.mockImplementation(async () => response)
+    await assert.rejects(fetchAsset(request, 'wasm'), (err: unknown) =>
+      err instanceof InstallationError && err.reason === 'access' && err.part === 'wasm')
+  }
+  pilot.start(id, 'control')
+  callbacks[0]({ type: 'error', reason: 'access', part: 'wasm' })
+  assert.equal(pilot.snapshot().error, 'access')
+  assert.equal(pilot.snapshot().failedPart, 'wasm')
+  pilot.start(id, 'control')
+  assert.equal(pilot.snapshot().failedPart, undefined)
+  assert.equal(pilot.snapshot().error, undefined)
+  mock.mock.mockImplementation(async () => new Response('ok', { headers: { 'content-type': 'application/wasm' } }))
+  assert.equal(await (await fetchAsset(request, 'wasm')).text(), 'ok')
 })
 
 test('fichier tronqué, corrompu ou surdimensionné rejeté avant toute utilisation du modèle', async () => {

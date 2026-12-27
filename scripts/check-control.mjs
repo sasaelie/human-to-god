@@ -1,11 +1,15 @@
 // Run against npm run preview. Default checks the consent screen without a model download.
 // SMOL_DOWNLOAD=1 tests the pinned 155 MB installation, choice and offline restart.
+// SMOL_PREVIEW_URL can supply a private Vercel share link without storing it in this file.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from '@playwright/test'
 
-const url = new URL(process.argv[2] || 'http://127.0.0.1:4173/')
-assert.ok(['localhost', '127.0.0.1'].includes(url.hostname))
-url.search = '?conscience=1&seed=2403&layout=landscape'
+const url = new URL(process.env.SMOL_PREVIEW_URL || process.argv[2] || 'http://127.0.0.1:4173/')
+assert.ok(['localhost', '127.0.0.1'].includes(url.hostname) ||
+  (url.protocol === 'https:' && url.hostname.endsWith('.vercel.app') && url.searchParams.has('_vercel_share')))
+for (const [key, value] of Object.entries({ conscience: '1', seed: '2403', layout: 'landscape' })) {
+  url.searchParams.set(key, value)
+}
 const isWebKit = process.env.BROWSER === 'webkit'
 const browser = isWebKit ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH }) :
   await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
@@ -26,7 +30,9 @@ context.on('request', request => {
   }
 })
 try {
-  await page.goto(url.href)
+  await page.goto(url.href, { waitUntil: 'domcontentloaded' }).catch(() => {
+    throw new Error('Préversion inaccessible. Vérifier la validité du lien.')
+  })
   await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated')
   await page.reload()
   await button('Nouvelle partie').click()
@@ -43,6 +49,7 @@ try {
     await button('Charger et confier les projets').click()
     await page.locator('.lab-smol').filter({ hasText: /Jouer à ×1|Le cerveau local reste actif/ }).waitFor({ timeout: 195_000 })
     console.log(files, await page.locator('.lab-smol').innerText())
+    assert.ok(await button('Jouer à ×1').isVisible(), 'Le moteur doit charger et émettre un avis sur la préversion')
     await capture('ready')
     await button('Jouer à ×1').click()
     await button('Fiche de Kael').click()

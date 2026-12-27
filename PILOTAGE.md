@@ -1,4 +1,4 @@
-# Conscience et pilotage expérimental • 0.23.0
+# Conscience et pilotage expérimental • 0.23.1
 
 ## Règles de conception
 
@@ -16,7 +16,7 @@ Comparer les modes à partir des mêmes mondes. Vérifier séparément la permut
 
 ## Essai du joueur
 
-Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.23.0. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
+Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.23.1. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
 
 Dans une partie ordinaire, ouvrir la fiche d’un illuminé et choisir **Conscience**. **Charger et observer** permet de comparer les avis sans changer les gestes. Le téléchargement facultatif représente jusqu’à 155 Mo, avec les poids, le vocabulaire et le moteur WebAssembly. Le [modèle quantifié](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac) s’exécute dans un Worker sur l’appareil. Les fichiers vérifiés sont mis en cache. Fermer la fiche laisse la session active. Masquer la page ou recharger la partie l’arrête. Supprimer le modèle conserve les souvenirs.
 
@@ -63,3 +63,9 @@ npm run preview
 ```
 
 Dans un autre terminal, avec Chromium installé pour Playwright, `node scripts/check-control.mjs` vérifie le parcours jusqu’au consentement. Avec `SMOL_DOWNLOAD=1`, le test poursuit jusqu’au téléchargement, au chantier et à la reprise hors ligne de la partie. Les tests ordinaires sans ces variables ne téléchargent aucun modèle.
+
+### Installation sur une préversion protégée
+
+En 0.23.0, l’installation omettait la session de partage lors de la demande du moteur WebAssembly. Vercel redirigeait cette requête vers la connexion. En 0.23.1, seul le moteur servi par le site du jeu peut utiliser sa session. Les fichiers externes restent chargés sans cookies ni référent. Le contrôle de taille et d’empreinte s’applique aussi aux fichiers déjà en cache.
+
+Pour vérifier une préversion, fournir son lien de partage valide dans la variable d’environnement temporaire `SMOL_PREVIEW_URL` et exécuter `BROWSER=webkit SMOL_DOWNLOAD=1 node scripts/check-control.mjs`. Ne pas enregistrer le lien dans le dépôt. Un test limité à l’ouverture de la fiche ne détecte pas un refus d’accès au moteur.

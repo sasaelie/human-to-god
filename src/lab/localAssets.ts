@@ -1,6 +1,32 @@
 import { downloadSize, files, labCache, modelRoot, type Part } from './assets'
+import type { LabError } from './messages'
 
 export class InvalidAsset extends Error {}
+
+export class InstallationError extends Error {
+  constructor(readonly reason: LabError, readonly part?: Part) { super(reason) }
+}
+
+/** Only the game's own runtime needs the preview session. Never send it to the model host. */
+export function assetRequest(part: Part, wasmUrl: string, base: string): Request {
+  const url = part === 'wasm' ? new URL(wasmUrl, base) : new URL(files[part].path, modelRoot)
+  const local = part === 'wasm' && url.origin === new URL(base).origin
+  return new Request(url, {
+    credentials: local ? 'same-origin' : 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+    // Keep an expired preview link distinguishable from a broken binary. Hugging Face uses redirects.
+    redirect: local ? 'manual' : 'follow',
+  })
+}
+
+export async function fetchAsset(request: Request, part: Part): Promise<Response> {
+  const response = await fetch(request)
+  if (request.credentials === 'same-origin' && (response.type === 'opaqueredirect' ||
+      response.status === 401 || response.status === 403 || response.headers.get('content-type')?.startsWith('text/html'))) {
+    throw new InstallationError('access', part)
+  }
+  if (!response.ok) throw new InstallationError('download', part)
+  return response
+}
 
 /** Check the file even when it came from a previous installation on this device. */
 export async function verifiedBytes(response: Response, expected: { size: number; sha: string },
@@ -30,33 +56,40 @@ export async function verifiedBytes(response: Response, expected: { size: number
 }
 
 export async function loadAssets(wasmUrl: string, progress: (percent: number) => void) {
-  const cache = await caches.open(labCache)
+  const cache = await caches.open(labCache).catch(() => { throw new InstallationError('storage') })
   let previous = -1, received = 0
-  const estimate = await navigator.storage?.estimate?.()
+  const estimate = await navigator.storage?.estimate?.().catch(() => undefined)
   const capacity = estimate?.quota === undefined ? undefined : estimate.quota - (estimate.usage ?? 0)
   const parts: Part[] = ['vocab', 'config', 'wasm', 'weights']
   const entries = await cache.keys()
-  const url = (part: Part) => part === 'wasm' ? new URL(wasmUrl, location.href).href : modelRoot + files[part].path
-  const needed = parts.reduce((sum, part) => sum + (entries.some(r => r.url === url(part)) ? 0 : files[part].size), 0)
+  const request = (part: Part) => assetRequest(part, wasmUrl, location.href)
+  const needed = parts.reduce((sum, part) => sum + (entries.some(r => r.url === request(part).url) ? 0 : files[part].size), 0)
   if (needed && capacity !== undefined && capacity < needed + 10_000_000) {
     throw new DOMException('Espace insuffisant pour le modèle', 'QuotaExceededError')
   }
   async function load(part: Part) {
-    const key = url(part), descriptor = files[part]
+    const resource = request(part), key = resource.url, descriptor = files[part]
     const cached = await cache.match(key)
     const update = (bytes: number) => {
       const percent = Math.floor(100 * (received + bytes) / downloadSize)
       if (percent > previous) { previous = percent; progress(percent) }
     }
-    const source = cached ?? await fetch(key, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
     let buffer: ArrayBuffer
     try {
+      const source = cached ?? await fetchAsset(resource, part)
       buffer = await verifiedBytes(source, descriptor, update)
     } catch (error) {
       if (cached) await cache.delete(key)
-      throw error
+      if (error instanceof InstallationError) throw error
+      throw new InstallationError(error instanceof InvalidAsset ? 'integrity' : 'download', part)
     }
-    if (!cached) await cache.put(key, new Response(buffer))
+    if (!cached) {
+      try { await cache.put(key, new Response(buffer)) }
+      catch (error) {
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') throw error
+        throw new InstallationError('storage', part)
+      }
+    }
     received += buffer.byteLength
     return buffer
   }

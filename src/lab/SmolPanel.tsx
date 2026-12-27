@@ -4,12 +4,18 @@ import type { Human } from '../types/simulation'
 import type { ProjectMemoryHint } from '../engine/illumination/projectObservation'
 import type { SmolPilot } from './pilot'
 import { projectLabel } from './choice'
-import { downloadSize } from './assets'
+import { downloadSize, type Part } from './assets'
 import type { LabError } from './messages'
 
+const parts: Record<Part, string> = {
+  wasm: 'Moteur de calcul', vocab: 'Vocabulaire', config: 'Configuration', weights: 'Modèle SmolLM2',
+}
 const errors: Record<LabError, string> = {
   quota: 'Stockage insuffisant pour le modèle. La sauvegarde reste séparée.',
-  download: 'Fichier indisponible ou incomplet. Vérifiez la connexion pour la première installation.',
+  download: 'Téléchargement interrompu. Relancez le chargement pour récupérer les fichiers manquants.',
+  access: 'Accès refusé. Rouvrez le dernier lien de partage du jeu puis réessayez.',
+  integrity: 'Fichier incomplet ou endommagé. Relancez le chargement pour le récupérer.',
+  storage: 'Le navigateur ne peut pas enregistrer les fichiers du modèle. Vérifiez le stockage du site.',
   runtime: 'Le modèle ne peut pas fonctionner sur cet appareil.',
   timeout: 'Calcul trop lent ou téléchargement interrompu. Le laboratoire est arrêté.',
   unavailable: 'Cet appareil ne permet pas de lancer le modèle hors ligne.',
@@ -60,7 +66,7 @@ function LastAnswer({ answer }: { answer: Answer }) {
 }
 
 function SmolPanel({ pilot, id, onPlay }: { pilot: SmolPilot; id: string; onPlay?: () => void }) {
-  const { phase, mode, speed, latest, consistent, unstable, late, applied, declined, percent, owner, error } =
+  const { phase, mode, speed, latest, consistent, unstable, late, applied, declined, percent, owner, error, failedPart } =
     useSyncExternalStore(pilot.subscribe, pilot.snapshot)
   const active = phase === 'loading' || phase === 'ready' || phase === 'thinking'
   const own = owner === id
@@ -95,7 +101,9 @@ function SmolPanel({ pilot, id, onPlay }: { pilot: SmolPilot; id: string; onPlay
             : phase === 'ready' && <p>{control ? 'Prêt à choisir entre deux projets possibles.' : 'Le cerveau local décide. SmolLM2 donne son avis.'}
               {' '}Vous pouvez fermer la fiche.</p>}
       </>}
-      {phase === 'failed' && error && <p className="lab-warning">{errors[error]} Le cerveau local reste actif.</p>}
+      {phase === 'failed' && error && <p className="lab-warning">
+        {failedPart && <strong>{parts[failedPart]} · </strong>}{errors[error]} Le cerveau local reste actif.
+      </p>}
       {phase === 'cleared' && <p>Fichiers supprimés. La partie et les souvenirs sont conservés.</p>}
       {phase === 'clearing' && <p>Suppression des fichiers du modèle…</p>}
       {phase === 'stopped' && <p>Session terminée. Le cerveau local décide seul.</p>}

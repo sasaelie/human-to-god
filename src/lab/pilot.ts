@@ -2,7 +2,7 @@ import type { SimulationEngine } from '../engine/SimulationEngine'
 import type { ProjectCase, ProjectMemoryHint } from '../engine/illumination/projectObservation'
 import type { StrategyPort, StrategyResult } from '../engine/illumination/strategy'
 import type { LabError, Request, ResponseMessage } from './messages'
-import { labCache } from './assets'
+import { labCache, type Part } from './assets'
 
 export interface LabPort {
   send(value: Request): void
@@ -26,6 +26,7 @@ interface State {
   declined: number
   late: number
   error?: LabError
+  failedPart?: Part
   latest?: Result
 }
 function idle(speed: number): State {
@@ -110,7 +111,7 @@ export class SmolPilot {
 
   private receive(data: ResponseMessage) {
     if (!this.owner()) { this.stop(); return }
-    if (data.type === 'error') { this.fail(data.reason); return }
+    if (data.type === 'error') { this.fail(data.reason, data.part); return }
     if (this.state.phase === 'loading') {
       if (data.type === 'progress' && data.percent >= 0 && data.percent <= 100) {
         this.timeout(180_000)
@@ -159,9 +160,9 @@ export class SmolPilot {
     this.update({ phase: 'stopped' })
   }
 
-  private fail(error: LabError) {
+  private fail(error: LabError, failedPart?: Part) {
     this.disconnect()
-    this.update({ phase: 'failed', error })
+    this.update({ phase: 'failed', error, failedPart })
   }
 
   async clear(storage: Pick<CacheStorage, 'delete'> | undefined) {
