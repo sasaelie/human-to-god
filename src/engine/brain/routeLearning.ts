@@ -14,6 +14,10 @@ export interface Passage extends Position {
   at: number
 }
 
+function continuing(pass: Passage, movement: AgentPerception['lastAction']): boolean {
+  return movement?.kind === 'move' && movement.at === pass.at && movement.state === 'walking' && movement.distance > 0
+}
+
 /** Resolve the count after the engine has accepted an actual attempt. */
 export function recordPassage(human: Human, view: AgentPerception, decision: AgentDecision): void {
   if (decision.type !== 'move' || decision.reason !== 'explore') return
@@ -24,7 +28,9 @@ export function recordPassage(human: Human, view: AgentPerception, decision: Age
   const memory = human.passages ??= []
   const index = memory.findIndex(p => p.x === x && p.y === y && p.direction === direction)
   const prior = index < 0 ? undefined : memory.splice(index, 1)[0]
-  memory.push({ x, y, direction, trials: Math.min(255, (prior?.trials ?? 0) + 1), at: view.time })
+  // A slow walker may spend several decision intervals leaving the same sector.
+  const increment = prior && continuing(prior, view.lastAction) ? 0 : 1
+  memory.push({ x, y, direction, trials: Math.min(255, (prior?.trials ?? 0) + increment), at: view.time })
   if (memory.length > maxPassages) memory.shift()
 }
 
@@ -35,8 +41,11 @@ export function localPassages(human: Human): number[] | undefined {
   let counts: number[] | undefined
   for (const p of human.passages) {
     if (p.x !== x || p.y !== y) continue
+    // Do not count the unfinished crossing against itself when the visible frontier moves.
+    const completed = p.trials - Number(continuing(p, human.lastAction))
+    if (completed < 1) continue
     counts ??= new Array<number>(8).fill(0)
-    counts[p.direction] = p.trials
+    counts[p.direction] = completed
   }
   return counts
 }

@@ -96,7 +96,7 @@ function updateHunt(view: AgentPerception, previous?: Readonly<SurvivalIntent>):
 function opportunities(view: AgentPerception, need: Need, checked: readonly CheckedSite[], huntState: SurvivalIntent['hunt'],
   previous?: Readonly<SurvivalIntent>): { best?: Opportunity; returnSupply?: Opportunity; huntReserve?: number } {
   let best: Opportunity | undefined, fastest: Opportunity | undefined, returnSupply: Opportunity | undefined
-  let huntReserve: number | undefined
+  let huntReserve: number | undefined, bestRank = Infinity
   const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
   function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
     riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true, evidence: Opportunity['evidence'] = 'seen',
@@ -105,10 +105,12 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     const committed = previous?.need === need && stillSame(previous.destination, target)
     const learned = decision.type === 'move' && mode === 'land' && complete && riskCost === 0 && !committed
       ? 0.45 * travelValue(view, decision.direction) : 0
-    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : learned)
+    // The estimated value can decide between routes. It cannot change a vital deadline or reserve.
+    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
+    const rank = cost - learned
     const option = { target, decision, seconds, cost, riskCost, complete, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
-    if (!best || cost < best.cost) best = option
+    if (!best || rank < bestRank) { best = option; bestRank = rank }
     if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
   }
   function canPursue(id: string, seconds: number): boolean {

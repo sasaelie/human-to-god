@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { createFounder } from '../src/engine/mapGenerator'
 import { chooseOrdinarySurvey } from '../src/engine/ordinaryExploration'
+import { provisionOptions } from '../src/engine/illumination/knownProvisions'
 import { explorationRoute } from '../src/engine/illumination/routes'
 import { applyDecision, perceive } from '../src/engine/systems/interactionSystem'
 import { NeuralLearningBrain } from '../src/engine/brain/NeuralLearningBrain'
@@ -79,4 +80,42 @@ test('les tentatives sont bornées et les compteurs impossibles sont refusés à
     assert.equal(valid([{ ...p, ...change }]), false)
   }
   assert.equal(valid([p, { ...p, at: p.at + 1 }]), false)
+})
+
+test('un même passage en cours ne pénalise pas le cap à chaque seconde de marche', () => {
+  const w = path(true), h = w.humans[0], brain = new NeuralLearningBrain()
+  const step = { type: 'move', reason: 'explore', direction: { x: 1, y: 0 } } as const
+  for (let i = 0; i < 3; i++) {
+    const view = perceive(w, h)
+    applyDecision(w, h, step, brain, () => 1)
+    recordPassage(h, view, step)
+    assert.ok(h.lastAction?.kind === 'move')
+    h.lastAction.distance = 0.6
+    h.x += 0.6
+    w.elapsedSeconds++
+    assert.equal(h.passages?.[0].trials, 1)
+    assert.equal(localPassages(h), undefined)
+  }
+  assert.ok(h.lastAction?.kind === 'move')
+  h.lastAction.state = 'blocked'
+  assert.equal(localPassages(h)?.[0], 1)
+})
+
+test('un trajet appris départage deux baies sans modifier le budget énergétique de leur trajet', () => {
+  const w = path(true), h = w.humans[0]
+  h.hunger = 60
+  for (const [id, dx] of [['west', -3], ['east', 3]] as const) {
+    w.resources.push({ id, x: h.x + dx, y: h.y, kind: 'berry_safe', regrowthRemaining: 0 })
+  }
+  const view = perceive(w, h)
+  const west = provisionOptions({ ...view, routeEstimates: [-1, 0, 0, 0, 1, 0, 0, 0] }).food
+  const east = provisionOptions({ ...view, routeEstimates: [1, 0, 0, 0, -1, 0, 0, 0] }).food
+  assert.equal(west.best?.target.id, 'west')
+  assert.equal(east.best?.target.id, 'east')
+  const baseline = provisionOptions(view).food
+  assert.ok(west.best && east.best && baseline.best)
+  assert.ok(Math.abs(west.best.cost - baseline.best.cost) < 1e-10)
+  assert.ok(Math.abs(east.best.cost - baseline.best.cost) < 1e-10)
+  assert.deepEqual(east.returnSupply, baseline.returnSupply)
+  assert.deepEqual(west.returnSupply, baseline.returnSupply)
 })
