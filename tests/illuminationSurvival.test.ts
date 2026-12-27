@@ -179,3 +179,21 @@ test('réduire le temps prévu vers le seul secours urgent ne déclenche pas un 
   assert.deepEqual(chooseSurvival({ ...sight, nearby: [...sight.nearby, berry] }, start.intent)?.decision,
     { type: 'interact', targetId: berry.id })
 })
+
+test('un détour qui ne couvre même pas le retour ne relance pas indéfiniment une sortie déjà engagée', () => {
+  const { world, human } = viewpoint({ x: 2, freshwater: 'spring' })
+  Object.assign(human, { energy: 0, hunger: 100, thirst: 18 })
+  const fruit = { id: 'resource-214', x: 15.5, y: human.y, kind: 'berry_safe' as const, regrowthRemaining: 0 }
+  world.resources.push(fruit)
+  const view = { ...perceive(world, human), travelSpeed: 0.2 }
+  const trip = { need: 'food' as const, since: 0, lastLevel: 100, destination: fruit, evidence: 'seen' as const }
+  assert.equal(chooseSurvival(view, trip)?.intent.need, 'food')
+  // An actual shortage before reaching the food is a reason to interrupt.
+  assert.equal(chooseSurvival({ ...view, thirst: 92 }, trip)?.intent.need, 'water')
+  assert.equal(chooseSurvival({ ...view, thermalLoad: 87 }, trip)?.intent.need, 'water')
+  // Removal of the observed resource cancels any benefit from sticking to it.
+  world.resources = []
+  const changed = chooseSurvival({ ...perceive(world, human), travelSpeed: 0.2, thirst: 92 }, trip)
+  assert.equal(changed?.intent.need, 'water')
+  assert.notEqual(changed?.intent.destination?.id, fruit.id)
+})

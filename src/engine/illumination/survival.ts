@@ -3,7 +3,7 @@ import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { bodySignals, canRestForEffort, type BodySignals } from '../brain/bodySignals'
 import { SECONDS_PER_DAY } from '../worldUnits'
-import { provisionOptions, pursuitAllowance, safetyReserve, type Need, type Opportunity, type SurvivalIntent } from './knownProvisions'
+import { provisionOptions, pursuitAllowance, safetyReserve, sameProvision, type Need, type Opportunity, type SurvivalIntent } from './knownProvisions'
 import { explorationRoute, routeTo } from './routes'
 
 export { disprovedResource, type SurvivalIntent } from './knownProvisions'
@@ -24,6 +24,8 @@ interface Assessment {
   level: number
   remaining: number
   continuing: boolean
+  sameTrip: boolean
+  replenishedTime: number
   option?: Opportunity
   due: boolean
   margin: number
@@ -47,7 +49,26 @@ function assess(view: AgentPerception, state: BodySignals, need: Need, option: O
   const continuing = previous?.need === need && level >= serving * 0.45 && level + 1 >= (previous.lastLevel ?? level)
   const due = continuing || level >= serving * 0.45 && (option?.ready && level >= serving ||
     level >= 60 || margin <= safetyReserve + 2 * excursion || !option && margin <= searchAllowance)
-  return { need, level, remaining, continuing, option, due, margin }
+  const sameTrip = !!(continuing && !previous?.searching && option?.complete && option.mode === 'land' &&
+    sameProvision(previous?.destination, option.target))
+  const rate = water ? state.thirstRate : state.hungerRate
+  // Even a full serving cannot push this reserve above 100. Count only what
+  // the traveller could have left after reaching and using the other site.
+  const replenishedTime = Math.min(100 / rate, Math.max(0, margin) + serving / rate)
+  return { need, level, remaining, continuing, sameTrip, replenishedTime, option, due, margin }
+}
+
+/** A round trip may exceed the capacity of a full reserve. In that case,
+ * repeatedly turning back to top up will never make the trip feasible.
+ * Stay on a critical lead only if the other reserve covers its outward leg
+ * with a margin. Reconsider as soon as the conditions or target change. */
+function preserveLeg(goal: Assessment, detour: Assessment, between: number) {
+  if (!goal.sameTrip || !goal.option || !detour.option || detour.option.ready ||
+      goal.margin > safetyReserve || detour.remaining < goal.option.seconds + safetyReserve ||
+      detour.margin <= safetyReserve || goal.option.riskCost > 0) return false
+  const extraTravel = detour.option.seconds + between - goal.option.seconds
+  const timeGained = detour.replenishedTime - detour.margin
+  return timeGained <= extraTravel || detour.replenishedTime < 2 * between
 }
 
 function morePressing(first: Assessment, second: Assessment): Assessment {
@@ -67,6 +88,8 @@ function morePressing(first: Assessment, second: Assessment): Assessment {
     const timeA = first.option?.seconds ?? searchAllowance, timeB = second.option?.seconds ?? searchAllowance
     const both = first.option && second.option
     const between = Math.max(DECISION_SECONDS, timeA + timeB - DECISION_SECONDS)
+    if (preserveLeg(first, second, between)) return first
+    if (preserveLeg(second, first, between)) return second
     const damage = (at: number, a: Assessment) => Math.max(0, at - a.remaining) *
       (a.need === 'water' ? HYDRATION.dehydrationDamagePerSecond : PHYSIOLOGY.starvationDamagePerSecond)
     const aFirst = damage(timeA, first) + damage(timeA + (both ? between : timeB), second)
