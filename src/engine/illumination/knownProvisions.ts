@@ -113,7 +113,12 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     // A fatal projection cannot finance an outing. A visible last resort can still be
     // approached when no safer choice exists, but do not chase a lethal, unverified lead.
     const fatal = harm && harm.total >= view.health
-    if (fatal && evidence !== 'seen') return
+    // At the current pace, even filling the other reserve at its source
+    // may not cover one outbound leg. Do not send the observer back to
+    // refill forever for an unverified lead. This is only a cost estimate,
+    // never a claim that the remembered place is empty or inaccessible.
+    const otherRate = need === 'water' ? state.hungerRate : state.thirstRate
+    if (evidence !== 'seen' && (fatal || seconds * otherRate > 100)) return
     const cost = seconds + extra + riskCost + (harm?.total ?? 0) - (committed ? DECISION_SECONDS : 0)
     const rank = cost - learned
     const option = { target, decision, seconds, cost, riskCost, complete, reason,

@@ -197,3 +197,24 @@ test('un détour qui ne couvre même pas le retour ne relance pas indéfiniment 
   assert.equal(changed?.intent.need, 'water')
   assert.notEqual(changed?.intent.destination?.id, fruit.id)
 })
+
+test('un souvenir trop loin même avec une réserve pleine reste en mémoire pendant la recherche à proximité', () => {
+  const { world, human } = viewpoint({ x: 2, freshwater: 'spring' })
+  Object.assign(human, { x: 2.5, energy: 0, hunger: 100, thirst: 0 })
+  const lead = { kind: 'food' as const, x: 16.5, y: 6.5, timestamp: world.elapsedSeconds, strength: 1 }
+  human.spatialMemory.push(lead)
+  const here = perceive(world, human)
+  // At this pace even a full water reserve runs out well before a single
+  // outbound leg. Taking another sip at the same bank cannot improve that.
+  const slow = { ...here, travelSpeed: 0.1 }
+  const attempt = chooseSurvival(slow)
+  assert.ok(attempt?.intent.searching)
+  assert.notEqual(attempt.decision.type === 'move' && attempt.decision.reason, 'recall')
+  assert.deepEqual(human.spatialMemory, [lead])
+  assert.ok(!attempt.intent.rejected?.some(r => r.need === lead.kind))
+  // With the same lead and adequate mobility a visit becomes feasible.
+  const restored = chooseSurvival({ ...here, energy: 100, travelSpeed: 1.5 }, attempt.intent)
+  assert.equal(restored?.intent.evidence, 'remembered')
+  assert.equal(restored?.intent.destination?.x, lead.x)
+  assert.equal(restored?.decision.type, 'move')
+})
