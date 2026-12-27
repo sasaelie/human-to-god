@@ -7,15 +7,22 @@ const require = createRequire(import.meta.url)
 const compiled = resolve(process.argv[2] ?? 'node_modules/.cache/human-to-god-tests/src')
 const { SimulationEngine } = require(compiled + '/engine/SimulationEngine.js')
 const { NeuralLearningBrain } = require(compiled + '/engine/brain/NeuralLearningBrain.js')
+const { isValidWorld } = require(compiled + '/storage/validateWorld.js')
 const { generateWorld } = require(compiled + '/engine/mapGenerator.js')
 const count = Number(process.argv[3] ?? 30)
 const duration = Number(process.argv[4] ?? 60)
 const startSeed = Number(process.argv[5] ?? 915)
 const runs = []
+const deathCauses = new Map()
+const waitingSeconds = []
 for (let seed = startSeed; seed < startSeed + count; seed++) {
   const world = generateWorld(seed)
   const metrics = { seed, loops: 0, reversals: 0, stalls: 0, travelled: 0, explored: 0, surveys: 0, secondsAlive: 0,
-    drinks: 0, meals: 0, deliveries: 0, deaths: 0 }
+    drinks: 0, meals: 0, deliveries: 0, completedHuts: 0, completedBoats: 0, tools: 0, deaths: 0, foundersLost: 0,
+    reviews: 0, sleepRoutes: 0, livingAtEnd: 0, criticalNeeds: 0, criticalRelief: 0 }
+  const founders = new Set(world.humans.map(h => h.id))
+  const seen = new Map()
+  const pending = new Map()
   const survey = new Map()
   class Reader extends NeuralLearningBrain {
     decide(view, random, report) {
@@ -38,6 +45,24 @@ for (let seed = startSeed; seed < startSeed + count; seed++) {
       if (action?.kind === 'contact' && action.consumption?.deltaHunger < 0) metrics.meals++
       if (action?.kind === 'work' && action.state === 'performed' && action.action === 'buildHut') metrics.deliveries++
       if (action?.kind === 'move') metrics.travelled += action.distance
+      if (action?.kind === 'work' && action.state === 'performed') {
+        if (action.effect === 'hutReady') metrics.completedHuts++
+        if (action.effect === 'hullReady') metrics.completedBoats++
+        if (action.effect === 'equipped') metrics.tools++
+      }
+      for (const need of ['hunger', 'thirst']) {
+        const key = view.id + need
+        if (view[need] >= 90 && !pending.has(key)) {
+          pending.set(key, view.time)
+          metrics.criticalNeeds++
+        }
+        if (pending.has(key) && action?.kind === 'contact' && action.at >= pending.get(key) &&
+            action.consumption?.[need === 'hunger' ? 'deltaHunger' : 'deltaThirst'] < 0) {
+          waitingSeconds.push(action.at - pending.get(key))
+          metrics.criticalRelief++
+          pending.delete(key)
+        }
+      }
       const searching = decision.type === 'move' && decision.reason === 'explore'
       if (cells.size !== before || (action && action.kind !== 'move')) legs.length = 0
       // A repeated A-B-A-B at the same two tiles, including switches between needs.
@@ -71,9 +96,22 @@ for (let seed = startSeed; seed < startSeed + count; seed++) {
   const begin = performance.now()
   for (let t = 0; t < duration; t++) {
     metrics.secondsAlive += world.humans.length
+    for (const person of world.humans) seen.set(person.id, person)
     engine.advance(1)
   }
-  metrics.deaths = [...survey.keys()].filter(id => !world.humans.some(h => h.id === id)).length
+  if (!isValidWorld(world)) throw new Error('Partie non rechargeable après la carte ' + seed)
+  for (const person of seen.values()) {
+    metrics.reviews += person.consolidation?.episodes ?? 0
+    metrics.sleepRoutes += person.consolidation?.routes ?? 0
+  }
+  metrics.livingAtEnd = world.humans.length
+  for (const record of world.familyArchive ?? []) {
+    if (record.species !== 'human' || !record.death) continue
+    metrics.deaths++
+    if (founders.has(record.id)) metrics.foundersLost++
+    const cause = record.death.cause
+    deathCauses.set(cause, (deathCauses.get(cause) ?? 0) + 1)
+  }
   metrics.travelled = Math.round(metrics.travelled)
   metrics.wallMs = Math.round(performance.now() - begin)
   console.log(JSON.stringify(metrics))
@@ -81,4 +119,7 @@ for (let seed = startSeed; seed < startSeed + count; seed++) {
 }
 const totals = Object.fromEntries(Object.keys(runs[0]).map(field => [field, runs.reduce((n, r) => n + r[field], 0)]))
 delete totals.seed
-console.log(JSON.stringify({ count, duration, startSeed, ...totals, loopsPerLivingHour: 3600 * totals.loops / totals.secondsAlive }))
+waitingSeconds.sort((a,b) => a - b)
+console.log(JSON.stringify({ count, duration, startSeed, ...totals, loopsPerLivingHour: 3600 * totals.loops / totals.secondsAlive,
+  criticalMedianSeconds: waitingSeconds[Math.floor(waitingSeconds.length / 2)] ?? null,
+  deathCauses: Object.fromEntries(deathCauses) }))

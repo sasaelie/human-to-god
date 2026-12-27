@@ -3,6 +3,7 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { settleSleep } from './brain/sleepLearning'
 import { finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
@@ -81,6 +82,7 @@ export interface LearningOptions {
   trace?: boolean
   curiosity?: boolean
   planning?: boolean
+  consolidation?: boolean
 }
 
 export class SimulationEngine {
@@ -270,6 +272,11 @@ export class SimulationEngine {
       }
       const before = this.world.elapsedSeconds
       this.world.elapsedSeconds = endOfTick
+      if (this.learning.consolidation !== false) for (const human of this.world.humans) {
+        if (human.activity === 'sleeping' || human.consolidation?.session) {
+          settleSleep(human, before, endOfTick, this.brain, this.learning.planning !== false)
+        }
+      }
       refreshHuts(this.world, TICK_SECONDS, heat)
       resolveHumanBirths(this.world, this.random.next)
       if (disturbedAnimals) breedAnimals(this.world, disturbedAnimals, this.world.elapsedSeconds)

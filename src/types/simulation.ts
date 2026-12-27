@@ -5,7 +5,7 @@ import type { AnimalTrack } from './tracks'
 import type { SensoryMemory } from './sensoryMemory'
 import type { ApparitionMemory } from './apparitionMemory'
 import type { Cooperation } from './cooperation'
-import type { NeuralContext, NeuralMemory } from './neural'
+import type { NeuralContext, NeuralMemory, SleepMemory } from './neural'
 import type { BrinePool } from './chemistry'
 import type { ImplementPractice, MaterialObject } from './materials'
 import type { ShelterLesson, ShelterTrial } from './shelterMemory'
@@ -146,6 +146,7 @@ export interface Human extends Entity {
   knowledge: Record<KnowledgeKind, Knowledge>
   /** Individual outcome predictions. Ignorant founders and newborns have no trained model. */
   neuralMemory?: NeuralMemory
+  consolidation?: SleepMemory
   materialKnowledge?: MaterialPractice[]
   implementMemory?: ImplementPractice[]
   shelterTrial?: ShelterTrial

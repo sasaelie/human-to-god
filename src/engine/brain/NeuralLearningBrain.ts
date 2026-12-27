@@ -4,7 +4,7 @@ import type { CraftedImplementKind } from '../../types/materials'
 import type { Knowledge } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
 import { LocalLearningBrain } from './LocalLearningBrain'
-import { predictMaterialOutcomes, prepareNeuralPrediction, trainNeuralMemory } from './neuralMemory'
+import { predictMaterialOutcomes, prepareNeuralPrediction, reactivateEpisode, trainNeuralMemory } from './neuralMemory'
 import { isWaterKind, unknownWaterKnowledge } from './waterKnowledge'
 
 const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
@@ -12,6 +12,7 @@ const unknown: Readonly<Knowledge> = { value: 0, confidence: 0 }
 /** Evaluates familiar opportunities in the current surroundings before the local policy chooses an intent. */
 export class NeuralLearningBrain extends LocalLearningBrain {
   observeOutcome = trainNeuralMemory
+  reactivate = reactivateEpisode
 
   override decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision {
     const memory = view.neuralMemory

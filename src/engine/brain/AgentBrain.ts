@@ -271,6 +271,8 @@ export type Experience = MealExperience | WornExperience | ThermalExperience | S
 export interface AgentBrain {
   decide(view: AgentPerception, random: () => number, report?: ReportIntention): AgentDecision
   learn(previous: Readonly<Knowledge>, experience: Experience, illuminated?: boolean): Knowledge
+  /** Optional training on one already retained experience. Only validated weights can be returned. */
+  reactivate?(copy: NeuralMemory, index: number): void
   /** Called for an observed consequence. Divine revelations and testimony do not call this hook. */
   observeOutcome?(previous: NeuralMemory | undefined, context: Readonly<NeuralContext>, experience: Experience, illuminated?: boolean): NeuralMemory
 }

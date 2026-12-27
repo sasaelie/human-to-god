@@ -343,6 +343,15 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      {human.consolidation && <section>
+        <h3>Apprentissage pendant le sommeil</h3>
+        {human.consolidation.session && <p>Sommeil continu · {coordinate.format(at - human.consolidation.session.since)} s</p>}
+        <p>Expériences revues · {human.consolidation.episodes} · Étapes de trajet réévaluées · {human.consolidation.routes}</p>
+        {human.consolidation.last ? <p className="obs-memory-example">
+          <strong>{experienceLabel(human.consolidation.last.kind)} · il y a {coordinate.format(at - human.consolidation.last.at)} s</strong>
+          Effet estimé dans la situation vécue, de {human.consolidation.last.before.toFixed(2).replace('.', ',')} à {human.consolidation.last.after.toFixed(2).replace('.', ',')} sur une échelle de −1 à +1.
+        </p> : <p>Après trois secondes de sommeil sans interruption, la personne peut revoir une expérience encore en mémoire.</p>}
+      </section>}
       {!!human.planning?.rows.length && <section>
         <h3>Anticipation des trajets</h3>
         <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
