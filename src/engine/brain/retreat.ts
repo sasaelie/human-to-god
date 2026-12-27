@@ -2,6 +2,7 @@ import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception, PerceivedEntity } from './AgentBrain'
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { CONTACT_LIMIT, DECISION_SECONDS } from '../constants'
+import { dangerEvidence, dangerPressure } from './perceivedDanger'
 
 /** One comparison, retained only across successive attempts against the same
  * visible pursuer. It never contains an off-screen animal's current position. */
@@ -35,9 +36,18 @@ export function recordRetreat(human: Human, view: AgentPerception, decision: Age
   if (view.retreat?.failures && decision.type === 'manipulate' && decision.action === view.implement?.defensivePickup) return
   delete human.retreat
   if (decision.type !== 'move' || (decision.reason !== 'avoid' && decision.reason !== 'regroup' && decision.reason !== 'seekRefuge')) return
-  if (!view.illuminated && view.knowledge.predator.value * view.knowledge.predator.confidence >= 0) return
-  const threat = view.nearby.find(e => e.kind === 'predator' && !e.directPathBlocked &&
-    (decision.reason === 'avoid' ? e.id === decision.targetId : true))
+  // A regrouping targets an ally, not the pursuer. Reuse the same evidence
+  // that triggered flight, even if the protection absorbed the entire bite.
+  let threat: PerceivedEntity | undefined
+  let highest = -Infinity
+  for (const entity of view.nearby) {
+    if (entity.kind !== 'predator' || entity.directPathBlocked ||
+        (decision.reason === 'avoid' && entity.id !== decision.targetId)) continue
+    const evidence = dangerEvidence(view.knowledge.predator, entity.impact)
+    if (view.illuminated ? entity.species === 'fox' : !evidence) continue
+    const pressure = dangerPressure(evidence, view.dna.caution, view.health, entity.distance ?? distance(view, entity))
+    if (pressure > highest) { highest = pressure; threat = entity }
+  }
   const length = Math.hypot(decision.direction.x, decision.direction.y)
   if (!threat || !length || !Number.isFinite(length)) return
   const previous = view.retreat?.id === threat.id ? view.retreat : undefined
@@ -63,7 +73,8 @@ export function alternativeRetreat(view: AgentPerception, id: string): Extract<A
   const improving = trial.referenceRate !== undefined && trial.rate > trial.referenceRate + 0.05
   if (!trial.stalled && !improving && (trial.failures > 2 || trial.referenceRate !== undefined)) return
   const keep = improving && !trial.stalled
-  const threats = view.nearby.filter(e => e.kind === 'predator' && !e.directPathBlocked && (e.id === id || e.species !== 'fox'))
+  const threats = view.nearby.filter(e => e.kind === 'predator' && !e.directPathBlocked &&
+    (e.id === id || (view.illuminated ? e.species !== 'fox' : dangerEvidence(view.knowledge.predator, e.impact) > 0)))
   const pursuer = threats.find(e => e.id === id)
   if (!pursuer) return
   const oldRange = distance(view, pursuer)

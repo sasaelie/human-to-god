@@ -135,6 +135,52 @@ test('perdre sa protection signale un contact avec cet individu, sans inventer d
   }
 })
 
+test('la fuite après un choc intercepté est évaluée même avant la première blessure', () => {
+  const world = clearing(), wolf = world.animals[0]
+  const person = resident(world, 'Ayo', 10)
+  person.barkGuard = true
+  assert.ok(bite(world)[0].intercepted)
+  for (let i = 0; i < 2; i++) {
+    const view = perceive(world, person)
+    const move = local.decide(view, high)
+    assert.ok(move.type === 'move' && move.reason === 'avoid' && move.targetId === wolf.id)
+    recordRetreat(person, view, move)
+    assert.equal(person.retreat?.id, wolf.id)
+    // Both move equally far and the pursuer stays within biting distance.
+    person.x++
+    wolf.x++
+    world.elapsedSeconds++
+  }
+  const view = perceive(world, person)
+  assert.equal(view.retreat?.failures, 2)
+  const alternative = local.decide(view, high)
+  assert.ok(alternative.type === 'move' && alternative.targetId === wolf.id &&
+    alternative.escapeTrial === 'try' && Math.abs(alternative.direction.y) > 0.1)
+  assert.deepEqual(person.knowledge.predator, { value: 0, confidence: 0 })
+  assert.equal(person.health, 100)
+  assert.equal(person.cooperation?.sighting, undefined)
+})
+
+test('le repli et la défense restent liés au bon individu quand deux animaux approchent', () => {
+  const world = clearing(), wolf = world.animals[0]
+  const person = resident(world, 'Ayo', 10)
+  person.hide = 'rabbit'
+  assert.ok(bite(world)[0].intercepted)
+  const other = { ...wolf, id: 'autre', x: person.x, y: person.y + 0.1 }
+  world.animals.unshift(other)
+  const view = perceive(world, person)
+  const direction = { x: 1, y: 0 }
+  const defense = local.decide({ ...view, implement: { heldId: 'outil', familiarity: 1 } }, low)
+  assert.ok(defense.type === 'defend' && defense.targetId === wolf.id)
+  recordRetreat(person, view, { type: 'move', reason: 'seekRefuge', direction })
+  assert.equal(person.retreat?.id, wolf.id)
+  recordRetreat(person, view, { type: 'move', reason: 'avoid', direction, targetId: other.id })
+  assert.equal(person.retreat, undefined)
+  world.elapsedSeconds += 9
+  recordRetreat(person, perceive(world, person), { type: 'move', reason: 'avoid', direction, targetId: wolf.id })
+  assert.equal(person.retreat, undefined)
+})
+
 test('le souvenir du dernier choc reste borné, daté et propre à celui qui l’a subi', () => {
   const world = clearing()
   const person = resident(world, 'Ayo', 10)

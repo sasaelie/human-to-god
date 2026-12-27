@@ -1,7 +1,13 @@
-import type { Human } from '../../types/simulation'
+import type { Human, Knowledge } from '../../types/simulation'
 import { SIGHTING_SECONDS } from './collectiveChoice'
 
 export const minimumDangerPressure = 0.06
+
+/** Persistent knowledge applies to the category. A lost guard is evidence
+ * about one visible individual only. The temporary signal never trains the category. */
+export function dangerEvidence(knowledge: Readonly<Knowledge>, impact = 0): number {
+  return Math.max(impact, -knowledge.value * knowledge.confidence)
+}
 
 /** Losing a whole protection is felt even if the body is unhurt. Only the
  * individual involved can be recognised, for the duration of a recent sighting. */

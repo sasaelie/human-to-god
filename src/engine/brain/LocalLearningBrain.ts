@@ -19,7 +19,7 @@ import { cookingExposure, mealOptions } from '../cooking'
 import { gestureEffort, materialReach } from '../materials'
 import { GUIDE_SITE_RADIUS } from '../../types/apparitionMemory'
 import { shelterChoice } from './shelterLearning'
-import { dangerPressure, minimumDangerPressure } from './perceivedDanger'
+import { dangerEvidence, dangerPressure, minimumDangerPressure } from './perceivedDanger'
 import { collectiveChoice } from './collectiveChoice'
 import type { Knowledge, Position, SpatialMemory } from '../../types/simulation'
 import type { AgentBrain, AgentDecision, AgentPerception, Experience, PerceivedEntity, VisibleHide } from './AgentBrain'
@@ -93,7 +93,7 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
     if (entity.kind !== 'predator' && entity.kind !== 'human') continue
     if (entity.directPathBlocked) continue
     const knowledge = view.knowledge[entity.kind]
-    assess(entity, Math.max(entity.impact ?? 0, -knowledge.value * knowledge.confidence), entity.id, entity.distance)
+    assess(entity, dangerEvidence(knowledge, entity.impact), entity.id, entity.distance)
   }
   // A directly perceived threat gives a more precise escape direction than a remembered place.
   if (!threat && considerRememberedSites) {
@@ -108,11 +108,17 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
 function chooseDefense(view: AgentPerception, random: () => number): AgentDecision | undefined {
   const tool = view.implement
   if (!tool || view.energy < 2) return
-  const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.impact && candidate.inReach) ??
-    view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
+  let threat: PerceivedEntity | undefined
+  let danger = 0
+  for (const candidate of view.nearby) {
+    if (candidate.kind !== 'predator' || !candidate.inReach || candidate.directPathBlocked) continue
+    const evidence = dangerEvidence(view.knowledge.predator, candidate.impact)
+    if (evidence > danger || (evidence === danger && (candidate.impact ?? 0) > (threat?.impact ?? 0))) {
+      threat = candidate
+      danger = evidence
+    }
+  }
   if (!threat) return
-  const danger = Math.max(threat.impact ?? 0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
-  if (!danger) return
   const setbacks = view.retreat?.id === threat.id ? view.retreat.failures : 0
   if (!tool.heldId) {
     if (setbacks >= 2 && tool.defensivePickup) return { type: 'manipulate', action: tool.defensivePickup }
