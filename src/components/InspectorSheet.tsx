@@ -1,3 +1,5 @@
+import type { SmolPilot } from '../lab/pilot'
+import { SmolPanel } from '../lab/SmolPanel'
 import { humanSex } from '../engine/humanSex'
 import { frightLevel } from '../engine/apparitionExperience'
 import type { GuideResponse } from '../types/apparitionMemory'
@@ -316,7 +318,7 @@ function SensoryLessons({ human }: { human: Human }) {
   </section>
 }
 
-function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contacts: Record<string, string> }) {
+function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number; contacts: Record<string, string>; pilot?: SmolPilot }) {
   const memory = human.neuralMemory
   const windows = memoryWindows(human.illuminatedAtAge !== undefined)
   const { short, medium, long } = neuralMemoryCounts(memory, at)
@@ -328,6 +330,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
   ]
   return (
     <div className="obs-memory">
+      {pilot && human.illuminatedAtAge !== undefined && <SmolPanel pilot={pilot} id={human.id} />}
       <section>
         <h3>Mémoire des expériences</h3>
         {human.illuminatedAtAge !== undefined && <p>Depuis l’Illumination, les nouveaux souvenirs durent jusqu’à deux fois plus longtemps. Les anciens gardent leur durée initiale.</p>}
@@ -349,7 +352,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
         <p>Expériences revues · {human.consolidation.episodes} · Étapes de trajet réévaluées · {human.consolidation.routes}</p>
         {human.consolidation.last ? <p className="obs-memory-example">
           <strong>{experienceLabel(human.consolidation.last.kind)} · il y a {coordinate.format(at - human.consolidation.last.at)} s</strong>
-          Effet estimé dans la situation vécue, de {human.consolidation.last.before.toFixed(2).replace('.', ',')} à {human.consolidation.last.after.toFixed(2).replace('.', ',')} sur une échelle de −1 à +1.
+          Effet estimé dans la situation vécue, de {decimal.format(human.consolidation.last.before)} à {decimal.format(human.consolidation.last.after)} sur une échelle de −1 à +1.
         </p> : <p>Après trois secondes de sommeil sans interruption, la personne peut revoir une expérience encore en mémoire.</p>}
       </section>}
       {!!human.planning?.rows.length && <section>
@@ -467,6 +470,7 @@ export interface HumanInspection {
 }
 
 interface InspectorProps extends HumanInspection {
+  pilot?: SmolPilot
   onInspectObject(id: string): void
   onSpeak: Speak
   onInspect(id: string): void
@@ -475,7 +479,7 @@ interface InspectorProps extends HumanInspection {
 }
 
 function InspectorContent({
-  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak,
+  human, carried, predictions, contacts, onInspectObject, initialTab, wordbook, onSpeak, pilot,
   canopyCover, objectCover, nearbyClimate, at, calendar, family, onInspect, onClose, onIlluminate,
 }: InspectorProps) {
   const id = useId()
@@ -568,7 +572,7 @@ function InspectorContent({
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>
-              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} /> : <>
+              </> : tab === 'Mémoire' ? <MemoryPanel human={human} at={at} contacts={contacts} pilot={pilot} /> : <>
                 <DecisionHistory decisions={human.illuminationMind?.history} title="Décisions successives de l’Illuminé" />
                 {human.illuminationMind?.history?.length ? <h3>Événements récents</h3> : null}
                 <Journal logs={human.logs} />

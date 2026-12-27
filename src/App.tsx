@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useSmolPilot } from './lab/useSmolPilot'
 import { Fingerprint, PawPrint, Sprout } from 'lucide-react'
 import { GameCanvas, type GameCanvasHandle, type MapHit } from './components/GameCanvas'
 import { ApparitionInspector } from './components/ApparitionInspector'
@@ -89,6 +90,7 @@ function weatherReadings(world: World) {
 
 function Game({ simulation, restored, game }: GameProps) {
   const { world, speed } = simulation
+  const pilot = useSmolPilot(simulation)
   const { catchUp, returnSummary, onFrame } = game
   const catchingUp = catchUp !== null
   const [dismissedSummary, setDismissedSummary] = useState<typeof returnSummary>(null)
@@ -133,6 +135,7 @@ function Game({ simulation, restored, game }: GameProps) {
 
   // Sample the calendar and the observed individual together, including on an inspection between frames.
   const refreshSnapshot = useCallback(() => {
+    pilot?.checkOwner()
     const at = world.elapsedSeconds
     const date = readIslandClock(at, world.calendar)
     setClock(previous => previous.years === date.years && previous.day === date.day && previous.hour === date.hour ? previous : date)
@@ -251,7 +254,7 @@ function Game({ simulation, restored, game }: GameProps) {
     const body = world.remains?.find(candidate => candidate.sourceId === watching.id)
     if (!record && !body) { closeObservation(); return }
     setObservation({ kind: 'nature', subject: { kind: 'deceased', id: watching.id, record, body: body && { ...body } }, family: familyDetails(world, watching.id, record) })
-  }, [world, simulation, closeObservation])
+  }, [world, simulation, closeObservation, pilot])
 
   const updateScale = useCallback((next: MapView) => {
     setView((previous) =>
@@ -635,6 +638,7 @@ function Game({ simulation, restored, game }: GameProps) {
       {observation?.kind === 'person' && (
         <InspectorSheet
           key={observation.human.id}
+          pilot={pilot}
           human={observation.human}
           carried={observation.carried}
           predictions={observation.predictions}

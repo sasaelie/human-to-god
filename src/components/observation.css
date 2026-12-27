@@ -283,3 +283,21 @@
 .obs-sightings select, .obs-sightings > button { border: 1px solid var(--obs-edge); border-radius: 6px; background: #19313a; color: #e4eee7; min-height: 36px; padding: 3px 8px; font-size: .8rem; }
 .obs-sightings select { max-width: 100%; }
 .obs-sightings .obs-places strong::first-letter { text-transform: uppercase; }
+
+.obs-memory .lab-smol {
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--obs-edge);
+  background: #19313a;
+  color: var(--obs-muted);
+  font-size: .79rem;
+  line-height: 1.5;
+}
+.lab-smol h3, .lab-actions, .lab-actions button { display: flex; align-items: center; gap: 7px; }
+.lab-smol h3 svg { color: var(--obs-cyan); }
+.lab-smol p { margin: 6px 0; }
+.lab-smol progress { accent-color: var(--obs-cyan); width: 100%; }
+.lab-actions { margin-top: 10px; flex-wrap: wrap; }
+.lab-actions button { justify-content: center; min-height: 44px; flex: 1 1 9rem; color: var(--obs-cyan); border-radius: 9px; border: 1px solid var(--obs-edge); padding: 5px 8px; }
+.lab-actions button:first-child { color: #11242b; background: #b6e4df; font-weight: 600; }
+.lab-actions button:disabled { opacity: .6; }
