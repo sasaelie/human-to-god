@@ -69,10 +69,12 @@ function series(population, implementation) {
         ({ decisionTrail, passages, planning, consolidation })))),
       speedSeconds }))
   }
-  return { initial, benchmark, report }
+  return { initial, benchmark, report, finalWorld: () => reference }
 }
 
-for (const population of [1, 25, 100]) {
+const populations = process.env.POPULATIONS?.split(',').map(Number) ?? [1, 25, 100]
+for (const population of populations) {
+  assert.ok(Number.isSafeInteger(population) && population > 0)
   const group = variants.map(implementation => series(population, implementation))
   for (const run of group) {
     assert.deepEqual(run.initial, group[0].initial, 'same starting world required')
@@ -82,6 +84,10 @@ for (const population of [1, 25, 100]) {
   for (let pass = 0; pass < repeats; pass++) for (const speed of [1, 10, 50]) {
     for (const run of group) run.benchmark(speed, false)
     group.reverse()
+  }
+  if (process.env.VERIFY_EQUIVALENCE === '1') {
+    assert.equal(group.length, 2, 'two builds are required for an equivalence check')
+    assert.deepEqual(group[0].finalWorld(), group[1].finalWorld(), 'the optimization changed the simulation')
   }
   for (const run of group) run.report()
 }

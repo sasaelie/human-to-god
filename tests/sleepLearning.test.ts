@@ -157,3 +157,42 @@ test('ni une révélation seule ni un cerveau renvoyant des poids corrompus ne c
   for (let tick = 4; tick < 8; tick++) settleSleep(person, tick, tick + 1, brain, true)
   assert.deepEqual(person.neuralMemory, memory)
 })
+
+test('quatre expériences avant de dormir donnent trois révisions distinctes, la quatrième attend un autre sommeil', () => {
+  const human = createFounder('human-1', 'Ayo', spot, () => 0.5)
+  const brain = new NeuralLearningBrain()
+  const context = { hunger: 37, energy: 55, thirst: 72 }
+  let memory = sample(0, false)
+  memory = trainNeuralMemory(memory, { ...context, time: 1 }, {
+    action: 'drink', kind: 'fresh_water', position: spot, deltaThirst: -50, deltaHunger: 0, deltaHealth: 0,
+  })
+  memory = trainNeuralMemory(memory, { ...context, time: 2, thirst: 22 }, {
+    action: 'bite', kind: 'predator', position: spot, deltaHunger: 0, deltaHealth: -25,
+  })
+  memory = trainNeuralMemory(memory, { ...context, time: 3, thirst: 22 }, {
+    action: 'taste', kind: 'berry_toxic', position: spot, deltaHunger: 0, deltaHealth: -30,
+  })
+  assert.equal(memory.retained.length, 4)
+  human.neuralMemory = memory
+  human.restStartEnergy = 55
+  human.activity = 'sleeping'
+  const original = structuredClone(memory)
+  const dates = () => memory.retained.flatMap(item => item.reviewedAt === undefined ? [] : [item.reviewedAt]).sort((a, b) => a - b)
+  for (let tick = 100; tick < 400; tick++) {
+    const now = (tick + 1) / 20
+    settleSleep(human, tick / 20, now, brain, true)
+    assert.deepEqual(dates(), [8, 12, 16].filter(at => now >= at))
+    assert.ok(validSleepMemory(human.consolidation, now))
+  }
+  assert.equal(human.consolidation?.episodes, 3)
+  human.activity = 'idle'
+  settleSleep(human, 20, 20.05, brain, true)
+  human.activity = 'sleeping'
+  for (let tick = 401; tick < 680; tick++) settleSleep(human, tick / 20, (tick + 1) / 20, brain, true)
+  assert.deepEqual(dates(), [8, 12, 16, 23.05])
+  assert.equal(human.consolidation?.episodes, 4)
+  assert.equal(memory.learned, original.learned)
+  assert.deepEqual(memory.recent, original.recent)
+  assert.deepEqual(memory.retained.map(({ reviewedAt, ...facts }) => facts), original.retained)
+  assert.ok(isNeuralMemory(memory, 34))
+})

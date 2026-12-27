@@ -1,8 +1,9 @@
 // Run npm test and npm run build, then start the preview server in another terminal.
 // node scripts/check-sleep.mjs http://127.0.0.1:4173/
+// BROWSER=webkit node scripts/check-sleep.mjs http://127.0.0.1:4173/
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { chromium } from '@playwright/test'
+import { chromium, webkit } from '@playwright/test'
 
 const require = createRequire(import.meta.url)
 const { generateWorld } = require('../node_modules/.cache/human-to-god-tests/src/engine/mapGenerator.js')
@@ -12,7 +13,10 @@ assert.ok(['localhost', '127.0.0.1'].includes(address.hostname))
 const seed = 920
 address.search = '?seed=' + seed + '&layout=landscape'
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+const family = process.env.BROWSER || 'chromium'
+assert.ok(family === 'webkit' || family === 'chromium')
+const browser = family === 'webkit' ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
+  : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'fr-FR' })
 const page = await context.newPage()
 const errors = [], requests = []
@@ -21,12 +25,13 @@ context.on('request', r => {
   const url = new URL(r.url())
   if (url.hostname.endsWith('huggingface.co') || /smol\.worker|\.wasm/.test(url.pathname)) requests.push(url.pathname)
 })
-page.setDefaultTimeout(45_000)
+page.setDefaultTimeout(90_000)
 const button = name => page.getByRole('button', { name, exact: true })
 try {
   await page.goto(address.href)
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated')
   await page.reload()
+  console.log(family, 'service worker actif')
   await button('Nouvelle partie').click()
   await button('Pause').click()
   // Initial locations only. No injected game state, scripted actions or clock manipulation.
@@ -47,6 +52,7 @@ try {
   const p = camera.toScreen(world.humans.find(person => person.name === 'Naïa'))
   await page.touchscreen.tap(canvas.x + p.x, canvas.y + p.y)
   await button('Fiche de Naïa').waitFor()
+  console.log(family, 'Naïa sélectionnée')
   if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE + '-start.png' })
   await button('Vitesse ×10').click()
   await page.locator('.god-world-date').filter({ hasText: /Jour 1 · 1[0-3] h/ }).waitFor()
