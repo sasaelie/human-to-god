@@ -694,6 +694,12 @@ export class LocalLearningBrain implements AgentBrain {
       if (restBeforeWork(view, state)) return { type: 'sleep' }
       const search = provisionSearch(view, report)
       if (search) return search
+      // Revisit a mutual intention before drawing an unrelated experiment.
+      // Either adult can still withdraw and all emergency checks run first.
+      const meeting = view.courtship
+      if (meeting?.reciprocal && !meeting.requiresDetour && !state.alarm) {
+        return { type: 'court', targetId: meeting.targetId }
+      }
     }
 
     const { caution } = view.dna

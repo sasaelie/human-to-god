@@ -9,6 +9,8 @@ import { applyDecision, perceive } from '../src/engine/systems/interactionSystem
 import { resolveHumanBirths, updatePhysiology } from '../src/engine/systems/physiologySystem'
 import { isValidWorld } from '../src/storage/validateWorld'
 import { requestMeeting } from './courtshipFixture'
+import { newCalendar } from '../src/engine/time'
+import { readyToMeet } from '../src/engine/humanCourtship'
 
 const brain = new NeuralLearningBrain()
 const draw = () => 0.99
@@ -41,6 +43,57 @@ test('la proximité et une seule invitation ne suffisent pas, et un adulte peut 
   tick(world)
   assert.equal(world.humans.length, 2)
   assert.equal(first.courtship, undefined)
+})
+
+test('deux gestes récents gardent leur priorité sur un essai aléatoire, jamais sur une urgence ou un retrait', () => {
+  const world = clearing(8), [a, b] = world.humans
+  requestMeeting(world, a, b)
+  const view = perceive(world, a)
+  assert.equal(view.courtship?.reciprocal, true)
+  assert.deepEqual(brain.decide(view, () => 0), { type: 'court', targetId: b.id })
+  a.thermalLoad = -19
+  assert.notEqual(brain.decide(perceive(world, a), () => 0).type, 'court')
+  a.thermalLoad = 0
+  applyDecision(world, b, { type: 'idle' }, brain, draw)
+  assert.equal(perceive(world, a).courtship?.reciprocal, undefined)
+  assert.notEqual(brain.decide(perceive(world, a), () => 0).type, 'court')
+})
+
+test('un adulte ordinaire laisse aussi du temps après une invitation sans réponse', () => {
+  const world = clearing(1), [a, b] = world.humans
+  for (let second = 0; second <= 3; second++) {
+    world.elapsedSeconds = second
+    applyDecision(world, a, { type: 'court', targetId: b.id }, brain, draw)
+  }
+  assert.ok((a.courtshipAttempt?.retryAt ?? 0) > world.elapsedSeconds)
+  assert.equal(perceive(world, a).courtship, undefined)
+  applyDecision(world, b, { type: 'court', targetId: a.id }, brain, draw)
+  assert.equal(perceive(world, a).courtship?.invited, true)
+  assert.equal(perceive(world, a).courtship?.reciprocal, undefined)
+  tick(world)
+  assert.equal(world.humans.length, 2)
+})
+
+test('à distance identique le temps disponible dépend du climat et le déplacement prend du temps', () => {
+  function observe(day: number) {
+    const world = clearing(11), [a, b] = world.humans
+    world.calendar = newCalendar(day)
+    let lastReady = 0
+    for (let i = 0; i < 140 && world.humans.length === 2; i++) {
+      if (!readyToMeet(world, a) || !readyToMeet(world, b)) break
+      lastReady = world.elapsedSeconds
+      if (i % 20 === 0) for (const adult of [a, b]) {
+        const d = brain.decide(perceive(world, adult), i === 0 ? draw : () => 0)
+        applyDecision(world, adult, d, brain, draw)
+      }
+      tick(world)
+    }
+    return { lastReady, people: world.humans.length, remaining: Math.abs(a.x - b.x) }
+  }
+  const cold = observe(1), mild = observe(214)
+  assert.ok(cold.lastReady < mild.lastReady && cold.remaining > PHYSIOLOGY.reproductionRadius)
+  assert.equal(cold.people, 2)
+  assert.equal(mild.people, 3)
 })
 
 test('deux adultes novices choisissent de se rencontrer, avancent réellement et deviennent parents au contact', () => {
