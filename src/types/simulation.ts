@@ -412,8 +412,12 @@ export interface WaveGroundCell {
   snowCm: number
 }
 
+export interface NewWorldChoice { seed: number; day: number }
+
 export interface WorldCalendar {
   version: 2
+  /** One-based day of the first spring-to-winter cycle. Absent in older worlds. */
+  startDay?: number
   /** Last instant (engine seconds) on the older 50-second year. Zero for new worlds. */
   legacyUntil: number
 }

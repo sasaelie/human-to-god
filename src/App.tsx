@@ -681,6 +681,7 @@ function Game({ simulation, restored, game }: GameProps) {
       )}
       {menuOpen && (
         <GameMenu
+          fixedSeed={game.fixedSeed}
           status={game.status}
           lastSavedAt={game.lastSavedAt}
           error={game.error}
@@ -700,6 +701,7 @@ export default function App() {
   if (game.screen === 'home' || !game.session) {
     return (
       <HomeScreen
+        fixedSeed={game.fixedSeed}
         canContinue={game.session !== null}
         hasProgress={game.session !== null || game.hasUnreadableSave}
         lastSavedAt={game.lastSavedAt}

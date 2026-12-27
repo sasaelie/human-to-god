@@ -1,4 +1,5 @@
 import { validSleepMemory } from '../engine/brain/sleepLearning'
+import { DAYS_PER_YEAR } from '../engine/worldUnits'
 import { maxRefuges, refugeIssues, refugeKinds } from '../engine/brain/refugeMemory'
 import { validProjectMemory } from '../engine/brain/projectMemory'
 import { validPlanning } from '../engine/brain/dynaPlanning'
@@ -708,7 +709,8 @@ function validWorldFields(value: unknown, validatedTiles: readonly Tile[] | unde
   if (!validIslandHistory(value, tiles.length) || !optional(value.hydrologyVersion, positiveInteger)) return false
   if (!uint32(value.seed) || !uint32(value.randomState) || !nonNegative(elapsedSeconds)) return false
   if (!optional(value.calendar, calendar => record(calendar) && calendar.version === 2 &&
-      between(calendar.legacyUntil, 0, elapsedSeconds))) return false
+      between(calendar.legacyUntil, 0, elapsedSeconds) &&
+      optional(calendar.startDay, day => calendar.legacyUntil === 0 && positiveInteger(day) && day <= DAYS_PER_YEAR))) return false
   if (!positiveInteger(maxGeneration) || !positiveInteger(nextHumanId) ||
       !optional(value.nextAnimalId, positiveInteger) || !optional(value.nextResourceId, positiveInteger)) return false
 

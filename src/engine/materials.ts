@@ -4,7 +4,7 @@ import type { MaterialAction, MaterialKind, MaterialObject, MaterialOpportunity,
 import type { Animal, Human, IslandId, Position, Remains, Resource, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { climateOf, supportsFiberGrowth } from './climate'
-import { elapsedAtWorldYear, worldYearsAt } from './time'
+import { elapsedAtSeasonalYear, seasonalYearsAt } from './time'
 import { cellAt } from './disasterTerrain'
 import { isExposedGround } from './groundSurface'
 import { BONES_DECAY_START } from './constants'
@@ -231,10 +231,10 @@ function trySites<T>(sites: readonly T[], draw: number, produce: (site: T) => bo
 /** Windfall and plant growth draw on local habitat once per island and seasonal pulse. */
 export function updateMaterialGrowth(world: World, seconds: number): void {
   if (!world.objects || !(seconds > 0) || !Number.isFinite(seconds)) return
-  const pulseAt = (at: number) => Math.floor(worldYearsAt(world, at) * 4 - 0.5)
+  const pulseAt = (at: number) => Math.floor(seasonalYearsAt(world, at) * 4 - 0.5)
   const first = pulseAt(world.elapsedSeconds) + 1, last = pulseAt(world.elapsedSeconds + seconds)
   for (let season = first; season <= last; season++) {
-    const time = elapsedAtWorldYear(world, (season + 0.5) / 4)
+    const time = elapsedAtSeasonalYear(world, (season + 0.5) / 4)
     const climate = climateOf(world, time)
     const windfall = climate.windKph >= 25
     const growth = climate.season === 'spring' || climate.season === 'summer'

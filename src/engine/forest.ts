@@ -1,6 +1,6 @@
 import type { Biome, ForestRecruit, IslandId, Position, TreeHarvest, TreeWoodcut, TreeSize, TreeSpecies, World, WorldEventSink } from '../types/simulation'
 import { nextSerial } from './entityIds'
-import { elapsedAtWorldYear, worldYearsAt } from './time'
+import { elapsedAtSeasonalYear, elapsedAtWorldYear, seasonalYearsAt, worldYearsAt } from './time'
 import { isBurned } from './burnScars'
 import { recordIslandEvent } from './islandJournal'
 import { isExposedGround } from './groundSurface'
@@ -564,9 +564,9 @@ export function updateForest(world: World, dt: number, emit?: WorldEventSink): v
   if (!(dt > 0) || !Number.isFinite(dt)) return
   freezeLegacySnags(world)
   const midspring = 1 / 8
-  const cycleAt = (time: number) => Math.floor(worldYearsAt(world, time) - midspring)
+  const cycleAt = (time: number) => Math.floor(seasonalYearsAt(world, time) - midspring)
   const last = cycleAt(world.elapsedSeconds + dt)
   for (let cycle = cycleAt(world.elapsedSeconds) + 1; cycle <= last; cycle++) {
-    spring(world, cycle, elapsedAtWorldYear(world, cycle + midspring), emit)
+    spring(world, cycle, elapsedAtSeasonalYear(world, cycle + midspring), emit)
   }
 }

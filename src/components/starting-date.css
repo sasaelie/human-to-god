@@ -1,0 +1,35 @@
+.start-date {
+  margin: 0 0 12px;
+  padding: 0 12px 10px;
+  background: #10272edb;
+  border: 1px solid #d5dac436;
+  border-radius: 9px;
+  color-scheme: dark;
+  color: #e6eee6;
+  font: 500 .81rem/1.35 Inter, sans-serif;
+  text-align: left;
+}
+.start-date label, .start-date output { display: flex; align-items: center; gap: 7px; }
+.start-date label { position: relative; }
+.start-date label > svg:first-child { color: #e4c695; }
+.start-date label > svg:last-child { position: absolute; right: 0; pointer-events: none; }
+.start-date select {
+  min-height: 44px;
+  min-width: 0;
+  flex: 1;
+  padding-right: 20px;
+  text-align: right;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+.start-date select:focus-visible { outline: 2px solid #f5d490; border-radius: 5px; }
+.start-date option { background: #12282e; }
+.start-date output { flex-wrap: wrap; font-size: .73rem; color: #cbdedb; }
+.start-date output strong { color: #f0cf98; font-weight: 500; margin-left: auto; }
+@media (max-width: 700px) and (orientation: portrait) {
+  .home-menu:has(.start-date) { padding-top: clamp(54px, 17dvh, 200px); }
+}

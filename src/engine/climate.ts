@@ -1,7 +1,7 @@
 import type { WaveGroundCell, World } from '../types/simulation'
 import { isBurned } from './burnScars'
 import { isFlooded, terrainElevationAt } from './disasterTerrain'
-import { calendarSeconds, worldYearsAt } from './time'
+import { calendarSeconds, seasonalYearsAt, seasonOffset, worldYearsAt } from './time'
 import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 
 export interface Climate {
@@ -42,7 +42,7 @@ function frontSample(seed: number, front: number): number {
 }
 
 export function seasonAt(elapsedSeconds: number, calendar?: World['calendar']): Climate['season'] {
-  const years = worldYearsAt({ elapsedSeconds, calendar })
+  const years = seasonalYearsAt({ elapsedSeconds, calendar })
   return seasons[Math.floor(years * seasons.length) % seasons.length]
 }
 
@@ -51,11 +51,11 @@ export function weatherFrontAt(elapsedSeconds: number, calendar?: World['calenda
   const time = calendarSeconds(elapsedSeconds)
   const legacyEnd = Math.min(time, calendar?.legacyUntil ?? 0)
   const priorFronts = legacyEnd > 0 ? 8 * worldYearsAt({ elapsedSeconds: legacyEnd, calendar }) : 0
-  return priorFronts + (time - legacyEnd) / frontSeconds
+  return priorFronts + (time - legacyEnd + seasonOffset(calendar)) / frontSeconds
 }
 
 export function climateAt(seed: number, elapsedSeconds: number, calendar?: World['calendar']): IslandClimate {
-  const years = worldYearsAt({ elapsedSeconds, calendar })
+  const years = seasonalYearsAt({ elapsedSeconds, calendar })
   const phase = years % 1
   const season = seasons[Math.floor(years * seasons.length) % seasons.length]
   const frontTime = weatherFrontAt(elapsedSeconds, calendar)

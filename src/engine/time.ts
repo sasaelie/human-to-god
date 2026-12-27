@@ -27,6 +27,24 @@ export function worldYearsAt(world: Pick<World, 'elapsedSeconds' | 'calendar'>, 
   return calendarTime(at, world.calendar) / SECONDS_PER_YEAR
 }
 
+export function newCalendar(startDay = 1): NonNullable<World['calendar']> {
+  if (!Number.isInteger(startDay) || startDay < 1 || startDay > DAYS_PER_YEAR) throw new RangeError('Jour de départ invalide')
+  return { version: 2, legacyUntil: 0, ...(startDay !== 1 && { startDay }) }
+}
+
+export function seasonOffset(calendar?: World['calendar']): number {
+  return ((calendar?.startDay ?? 1) - 1) * SECONDS_PER_DAY
+}
+
+/** Shift recurring events, never birthdays, gestation, age, or elapsed play time. */
+export function seasonalYearsAt(world: Pick<World, 'elapsedSeconds' | 'calendar'>, at = world.elapsedSeconds): number {
+  return (calendarTime(at, world.calendar) + seasonOffset(world.calendar)) / SECONDS_PER_YEAR
+}
+
+export function elapsedAtSeasonalYear(world: Pick<World, 'calendar'>, year: number): number {
+  return elapsedAtWorldYear(world, year - seasonOffset(world.calendar) / SECONDS_PER_YEAR)
+}
+
 /** Translate a calendar event (such as the start of spring) back to the engine clock. */
 export function elapsedAtWorldYear(world: Pick<World, 'calendar'>, year: number): number {
   const legacy = calendarSeconds(world.calendar?.legacyUntil ?? 0)
@@ -40,7 +58,7 @@ export function worldAgeYears(elapsedSeconds: number, calendar?: World['calendar
 }
 
 export function worldDayOfYear(elapsedSeconds: number, calendar?: World['calendar']): number {
-  return 1 + Math.floor(calendarTime(elapsedSeconds, calendar) / SECONDS_PER_DAY) % DAYS_PER_YEAR
+  return 1 + Math.floor((calendarTime(elapsedSeconds, calendar) + seasonOffset(calendar)) / SECONDS_PER_DAY) % DAYS_PER_YEAR
 }
 
 export function dayProgress(elapsedSeconds: number, calendar?: World['calendar']): number {

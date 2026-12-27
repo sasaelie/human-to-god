@@ -1,3 +1,4 @@
+import { StartingDate, useStartingDate, type NewWorldChoice } from './StartingDate'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArchiveRestore, Clock3, FolderOpen, House, Save, TriangleAlert, X } from 'lucide-react'
 
@@ -10,7 +11,8 @@ interface GameMenuProps {
   confirmRestore?: boolean
   onSave: () => void
   onRetry: () => void
-  onReset: () => void
+  fixedSeed?: number
+  onReset: (choice: NewWorldChoice) => void
   onClose: () => void
   onHome: () => void
 }
@@ -41,8 +43,9 @@ const progressText = {
 } as const
 
 export function GameMenu({
-  status, lastSavedAt, error, confirmRestore = false, onSave, onRetry, onReset, onClose, onHome,
+  fixedSeed, status, lastSavedAt, error, confirmRestore = false, onSave, onRetry, onReset, onClose, onHome,
 }: GameMenuProps) {
+  const start = useStartingDate(fixedSeed)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
@@ -92,7 +95,7 @@ export function GameMenu({
   function confirm() {
     if (busy) return
     setConfirmation(null)
-    if (confirmation === 'reset') onReset()
+    if (confirmation === 'reset') onReset(start.choice)
     if (confirmation === 'restore' && canRestore) onRetry()
   }
 
@@ -120,6 +123,7 @@ export function GameMenu({
         {copy ? (
           <>
             <p id={warningId}>{copy.message}</p>
+            {confirmation === 'reset' && <StartingDate {...start} disabled={busy} />}
             <div className="game-menu-choices">
               <button type="button" ref={cancelButton} onClick={() => setConfirmation(null)}>Annuler</button>
               <button
