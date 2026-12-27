@@ -162,3 +162,20 @@ test('en cherchant à manger, un voyageur épuisé peut récupérer les forces n
   const ripe = { ...prey, id: 'edible-fruit', kind: 'berry_safe' as const }
   assert.deepEqual(chooseSurvival({ ...scene, nearby: [ripe, prey] })?.decision, { type: 'interact', targetId: ripe.id })
 })
+
+test('réduire le temps prévu vers le seul secours urgent ne déclenche pas un retour vers une recherche sans piste', () => {
+  const { world, human } = viewpoint({ x: 13, freshwater: 'spring' })
+  Object.assign(human, { hunger: 100, thirst: 94, energy: 7 })
+  const view = { ...perceive(world, human), travelSpeed: 0.65 }
+  const start = chooseSurvival(view)
+  assert.equal(start?.intent.need, 'water')
+  assert.ok(start?.intent.destination)
+  // The route gets shorter after a better approach is seen, crossing the estimated deadline.
+  const sight = { ...view, time: 1, thirst: 95, travelSpeed: 2.4 }
+  const near = chooseSurvival(sight, start.intent)
+  assert.equal(near?.intent.need, 'water')
+  assert.ok(near?.urgent)
+  const berry = { id: 'ripe-fruit', kind: 'berry_safe' as const, x: view.x, y: view.y, inReach: true }
+  assert.deepEqual(chooseSurvival({ ...sight, nearby: [...sight.nearby, berry] }, start.intent)?.decision,
+    { type: 'interact', targetId: berry.id })
+})

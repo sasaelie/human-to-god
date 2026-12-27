@@ -80,6 +80,12 @@ function morePressing(first: Assessment, second: Assessment): Assessment {
     if (first.option.ready !== second.option.ready) return first.option.ready ? first : second
     return first.remaining <= second.remaining ? first : second
   }
+  // Once an urgent destination is reachable, improving the arrival estimate must not send the
+  // traveller back into a blind search. A new alternative, obstruction or threat reopens the choice.
+  const keepLeg = (a: Assessment) => a.continuing && a.option?.complete &&
+    a.option.riskCost === 0 && a.margin <= safetyReserve
+  if (!second.option && keepLeg(first)) return first
+  if (!first.option && keepLeg(second)) return second
   if (first.margin <= 0 && second.margin <= 0) {
     if (!first.option && second.option) return second
     if (!second.option && first.option) return first

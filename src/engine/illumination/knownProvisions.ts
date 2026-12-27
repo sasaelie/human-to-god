@@ -113,13 +113,14 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     if (!best || rank < bestRank) { best = option; bestRank = rank }
     if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
   }
-  function canPursue(id: string, seconds: number): boolean {
+  function canPursue(id: string | undefined, seconds: number): boolean {
     // A real pursuit also spends energy getting to contact. Budget walking and the capture before setting off.
     const exertion = PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * Math.abs(view.thermalLoad ?? 0) / 100)
-    const ongoing = huntState?.id === id && huntState.retryAt === undefined
+    const ongoing = id !== undefined && huntState?.id === id && huntState.retryAt === undefined
     const expected = WILDLIFE.huntAttemptEnergy + (ongoing ? 0 : seconds * exertion)
     if (view.energy >= expected) return true
-    huntReserve = Math.min(huntReserve ?? Infinity, expected)
+    // A sighting is a lead. It cannot force the traveller to wait for an animal they cannot see.
+    if (id !== undefined) huntReserve = Math.min(huntReserve ?? Infinity, expected)
     return false
   }
   function approach(target: Destination, reach: number, extra: number, reason: string,
@@ -130,7 +131,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     let path = direct?.complete && !direct.dangerSeconds && !arrivalRisk(view, direct.destination)
       ? direct : routeTo(view, target, reach)
     if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
-    if (!path || path.distance <= 0.001 || (options.hunt && target.id && !canPursue(target.id, path.seconds))) return
+    if (!path || path.distance <= 0.001 || (options.hunt && !canPursue(target.id, path.seconds))) return
     const uncertainty = path.complete ? 0 : safetyReserve / 2
     const riskCost = (path.dangerSeconds ?? 0) + riskHorizon * arrivalRisk(view, path.destination)
     const decision: AgentDecision = { type: 'move', direction: path.direction, waypoint: path.waypoint,
@@ -188,10 +189,13 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
   }
   // A mobile animal or perishable portion is a lead, never a reserve for a later expedition.
   if (need === 'food') for (const { site, subject, confidence } of foragingClues(view)) {
-    if (subject === 'prey' && view.energy < WILDLIFE.huntAttemptEnergy) continue
-    approach({ x: site.x, y: site.y }, 1, (2 - confidence) * (subject === 'prey' ? pursuitAllowance : DECISION_SECONDS),
-      subject === 'prey' ? 'Je vais vérifier le dernier endroit où j’ai vu du gibier.' : 'Je vais vérifier la viande que j’ai vue.',
-      { recall: 'remembered', uncertainFood: true })
+    const hunt = subject === 'prey'
+    if (hunt && (view.energy < WILDLIFE.huntAttemptEnergy || (huntState?.retryAt !== undefined && huntState.id === site.id))) continue
+    // Keep only the seen position. Walking and acquisition cost the same energy as for a visible prey.
+    const uncertainty = DECISION_SECONDS + (1 - confidence) * (hunt ? pursuitAllowance : DECISION_SECONDS)
+    approach({ x: site.x, y: site.y }, hunt ? WILDLIFE.contactRange : materialReach * 0.95, uncertainty,
+      hunt ? 'Je vais vérifier le dernier endroit où j’ai vu du gibier.' : 'Je vais vérifier la viande que j’ai vue.',
+      { recall: 'remembered', uncertainFood: true, hunt })
   }
   if (previous?.need === need && previous.evidence !== 'remembered' && !previous.searching && previous.destination && (!previous.hunt || previous.hunt.id !== previous.destination.id)) {
     recall(previous.destination, 1, previous.evidence === 'reported' ? 'reported' : 'remembered')
