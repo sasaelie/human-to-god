@@ -225,8 +225,10 @@ export class SimulationEngine {
         const signs = apparitionPerception(this.world, human, true) ?? null
         const observed = perceive(this.world, human, context, perceptionIndex, signs)
         const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
-        const view = observer || estimates || (this.learning.curiosity === false && observed.passageCounts)
-          ? { ...observed, ...(observer && { compareProjects: true as const }), routeEstimates: estimates, passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
+        const compare = observed.illuminated && (this.learning.trace !== false || observer !== undefined)
+        const view = compare || estimates || (this.learning.curiosity === false && observed.passageCounts)
+          ? { ...observed, ...(compare && { compareProjects: true as const }), routeEstimates: estimates,
+              passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
           : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })

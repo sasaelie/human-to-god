@@ -57,3 +57,13 @@ test('une pause ne termine pas le repos, le bilan utilise uniquement le gain mes
   assert.ok(!validDecisionTrail([{ at: 0, source: 'trial', intent: 'x' }, { at: 1, source: 'trial', intent: 'y' }], 2))
   assert.ok(!validDecisionTrail([{ at: 0, source: 'inconnu', intent: 'x' }], 0))
 })
+
+test('la sauvegarde refuse les projets impossibles, les doublons et les bilans mal formés', () => {
+  const event = { at: 1, source: 'seen', intent: 'Je compare deux projets.', choice: ['hut', 'canoe'] }
+  assert.ok(validDecisionTrail([event], 1))
+  for (const change of [{ choice: null }, { choice: ['hut', 'hut'] }, { choice: ['canoe'] }, { choice: ['canoe', 'absent'] },
+    { interrupted: true }, { interrupted: 'oui' }, { at: '1' }, { relief: true }, { relief: Infinity }, { result: 14 }]) {
+    assert.equal(validDecisionTrail([{ ...event, ...change }], 1), false)
+  }
+  assert.ok(!validDecisionTrail([[]], 1))
+})

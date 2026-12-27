@@ -1,6 +1,6 @@
 import type { Human } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
-import type { Intention } from '../illumination/mind'
+import { pursuits, type Intention, type Pursuit } from '../illumination/mind'
 import { describeActionOutcome } from './describeThought'
 
 export const traceLimit = 4
@@ -14,6 +14,8 @@ export interface DecisionTrace {
   at: number
   source: keyof typeof evidenceLabels
   intent: string
+  choice?: readonly [Pursuit, Pursuit]
+  interrupted?: true
   result?: string
   relief?: number
 }
@@ -63,7 +65,16 @@ export function finishTrace(human: Human): void {
 export function recordTrace(human: Human, view: AgentPerception, decision: AgentDecision, intent: string, plan?: Intention): void {
   const trail = human.decisionTrail ??= []
   const result = observed(human, view.time, false)
-  trail.push({ at: view.time, source: evidence(view, decision, plan), intent: intent.slice(0, 240), ...(result && { result }) })
+  const record: DecisionTrace = { at: view.time, source: evidence(view, decision, plan), intent: intent.slice(0, 240) }
+  const comparison = plan?.comparison
+  if (comparison && !plan.interrupted && !plan.survival && plan.pursuit === comparison[0].pursuit &&
+      decision.type === comparison[0].action && comparison[0].pursuit !== comparison[1].pursuit) {
+    record.choice = [comparison[0].pursuit, comparison[1].pursuit]
+  }
+  const mind = view.illuminationMind
+  if (plan?.interrupted && !mind?.suspended && (mind?.project || mind?.survival)) record.interrupted = true
+  if (result) record.result = result
+  trail.push(record)
   if (trail.length > traceLimit) trail.shift()
 }
 
@@ -75,12 +86,18 @@ export function traceResult(human: Human, trace: DecisionTrace): string {
 export function validDecisionTrail(data: unknown, now: number): data is DecisionTrace[] {
   if (!Array.isArray(data) || data.length > traceLimit) return false
   let last = -1
-  for (const [i, record] of data.entries()) {
-    if (!record || typeof record !== 'object' || !Number.isFinite(record.at) || record.at < 0 ||
+  for (const [i, raw] of (data as unknown[]).entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+    const record = raw as Partial<DecisionTrace>
+    const choice = record.choice
+    if (choice !== undefined && (!Array.isArray(choice) || choice.length !== 2 || choice[0] === choice[1] ||
+        !pursuits.includes(choice[0]) || !pursuits.includes(choice[1]) || record.interrupted)) return false
+    if (record.interrupted !== undefined && record.interrupted !== true) return false
+    if (typeof record.at !== 'number' || !Number.isFinite(record.at) || record.at < 0 ||
         record.at <= last || record.at > now || typeof record.source !== 'string' || !Object.hasOwn(evidenceLabels, record.source) ||
         typeof record.intent !== 'string' || record.intent.length > 240 ||
         (record.result === undefined ? i !== data.length - 1 : typeof record.result !== 'string' || record.result.length > 320) ||
-        (record.relief !== undefined && (!Number.isFinite(record.relief) || record.relief <= 0 || record.relief > 200))) return false
+        (record.relief !== undefined && (typeof record.relief !== 'number' || !Number.isFinite(record.relief) || record.relief <= 0 || record.relief > 200))) return false
     last = record.at
   }
   return true

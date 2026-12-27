@@ -1,5 +1,6 @@
 import type { SmolPilot } from '../lab/pilot'
 import { SmolPanel } from '../lab/SmolPanel'
+import { projectLabel } from '../lab/choice'
 import { humanSex } from '../engine/humanSex'
 import { frightLevel } from '../engine/apparitionExperience'
 import type { GuideResponse } from '../types/apparitionMemory'
@@ -346,15 +347,17 @@ function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number;
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
-      {human.consolidation && <section>
+      <section>
         <h3>Apprentissage pendant le sommeil</h3>
+        {!human.consolidation ? <p>Au prochain sommeil, cet humain pourra revoir jusqu’à trois expériences encore en mémoire. La première demande trois secondes de sommeil continu.</p> : <>
         {human.consolidation.session && <p>Sommeil continu · {coordinate.format(at - human.consolidation.session.since)} s</p>}
         <p>Expériences revues · {human.consolidation.episodes} · Étapes de trajet réévaluées · {human.consolidation.routes}</p>
         {human.consolidation.last ? <p className="obs-memory-example">
           <strong>{experienceLabel(human.consolidation.last.kind)} · il y a {coordinate.format(at - human.consolidation.last.at)} s</strong>
           Effet estimé dans la situation vécue, de {decimal.format(human.consolidation.last.before)} à {decimal.format(human.consolidation.last.after)} sur une échelle de −1 à +1.
         </p> : <p>Après trois secondes de sommeil sans interruption, la personne peut revoir une expérience encore en mémoire.</p>}
-      </section>}
+        </>}
+      </section>
       {!!human.planning?.rows.length && <section>
         <h3>Anticipation des trajets</h3>
         <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
@@ -364,7 +367,8 @@ function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number;
         <h3>Du choix au résultat</h3>
         {human.decisionTrail.slice().reverse().map(trace => <p className="obs-memory-example" key={trace.at}>
           <strong>{evidenceLabels[trace.source]} · il y a {coordinate.format(Math.max(0, at - trace.at))} s</strong>
-          {trace.intent} {traceResult(human, trace)}
+          {trace.choice && <>Projet retenu · {projectLabel[trace.choice[0]]}. Autre possibilité · {projectLabel[trace.choice[1]]}.<br /></>}
+          {trace.interrupted && <>Plan interrompu. </>}{trace.intent} {traceResult(human, trace)}
           {trace.relief !== undefined && <> Le froid a ensuite diminué sous la peau.</>}
         </p>)}
       </section>}

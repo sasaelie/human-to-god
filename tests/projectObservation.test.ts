@@ -23,6 +23,10 @@ test('la comparaison reçoit deux projets en concurrence et un geste constaté s
   assert.ok(rows.length)
   const row = rows[0], q = row.question
   assert.equal(row.firstStep, 'progress')
+  const trace = engine.world.humans[0].decisionTrail?.find(event => event.at === row.at)
+  assert.ok(trace?.choice)
+  assert.equal(trace.choice[0], row.selected)
+  assert.deepEqual(new Set(trace.choice), new Set(q.options.map(item => item.pursuit)))
   assert.equal(row.id, id)
   assert.notEqual(q.options[0].pursuit, q.options[1].pursuit)
   assert.ok(q.options.some(o => o.pursuit === row.selected))

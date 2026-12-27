@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
-import { rehearse, finishJourney, situation, validPlanning, type PlanningMemory } from '../src/engine/brain/dynaPlanning'
+import { rehearse, finishJourney, situation, transitionLimit, validPlanning, type PlanningMemory } from '../src/engine/brain/dynaPlanning'
 import { surveyCost, travelValue } from '../src/engine/brain/routeLearning'
 import { perceive } from '../src/engine/systems/interactionSystem'
 import type { World } from '../src/types/simulation'
@@ -94,4 +94,27 @@ test('une nouvelle obstruction invalide la transition attendue, sans chemin imag
   assert.equal(memory.rows.at(-1)?.trials, 2)
   assert.equal(memory.pending, undefined)
   assert.ok(validPlanning(memory, 25, 25, 5))
+})
+
+test('les anciennes transitions cèdent la place et une seule issue est retenue par situation et direction', () => {
+  const { human, before } = journey(true)
+  const memory = human.planning!
+  const width = 110
+  const settle = (n: number) => {
+    const x = 1 + (n % 36) * 2, y = 1 + Math.floor(n / 36) * 2
+    const from = situation({ ...before, x, y }, width)
+    memory.pending = { at: n + 4, from, action: 0, energy: 70 }
+    human.lastAction = { at: n + 4, state: 'arrived', kind: 'move', distance: 2,
+      position: { x: x + 2, y }, direction: { x: 1, y: 0 } }
+    finishJourney(human, { ...before, time: n + 5, x: x + 2, y, energy: 69 }, width)
+    assert.equal(memory.pending, undefined)
+  }
+  for (let i = 0; i < transitionLimit + 6; i++) settle(i)
+  assert.equal(memory.rows.length, transitionLimit)
+  assert.equal(memory.rows[0].at, 10)
+  const saved = JSON.parse(JSON.stringify(memory)) as unknown
+  assert.ok(validPlanning(saved, width, width, 80))
+  assert.ok(!validPlanning({ ...memory, rows: [memory.rows[0], ...memory.rows] }, width, width, 80))
+  assert.ok(!validPlanning({ ...memory, pending: { at: 4, from: 0, action: 0, energy: 99 } }, width, width, 80))
+  assert.ok(!validPlanning({ ...memory, cursor: transitionLimit }, width, width, 80))
 })

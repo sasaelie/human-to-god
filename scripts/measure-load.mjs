@@ -27,18 +27,23 @@ const duration = Number(process.argv[3] ?? 30)
 const repeats = Number(process.argv[4] ?? 1)
 for (const population of [1, 25, 100]) {
   const initial = setup(population)
-  const samples = []
+  const samples = [], cpu = []
   const speedSeconds = []
   const benchmark = (speed, warmup) => {
     const engine = new SimulationEngine(structuredClone(initial), undefined, undefined, JSON.parse(process.env.LEARNING || '{}'))
     engine.setSpeed(speed)
     let sum = 0
     for (let i = 0; i < (warmup ? 5 : duration); i++) {
+      const usage = process.cpuUsage()
       const t = performance.now()
       const ticks = engine.advance(1 / speed)
       const ms = performance.now() - t
       assert.equal(ticks, 20)
-      if (!warmup) samples.push(ms)
+      if (!warmup) {
+        const cost = process.cpuUsage(usage)
+        cpu.push((cost.user + cost.system) / 1000)
+        samples.push(ms)
+      }
       sum += ms
     }
     if (!warmup) speedSeconds.push({ speed, ms: Math.round(sum), people: engine.world.humans.length })
@@ -52,9 +57,10 @@ for (const population of [1, 25, 100]) {
     assert.deepEqual(world, reference, 'same simulated duration must yield the same world')
   }
   samples.sort((a,b) => a - b)
-  const at = p => +samples[Math.ceil(p * samples.length) - 1].toFixed(2)
+  cpu.sort((a,b) => a - b)
+  const at = (p, values = samples) => +values[Math.ceil(p * values.length) - 1].toFixed(2)
   console.log(JSON.stringify({ population, duration, repeats, p50: at(0.5), p95: at(0.95),
-    simulatedSecondsPerCpuSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
+    cpuP95: at(0.95, cpu), simulatedSecondsPerWallSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
     rawCognitionBytes: Buffer.byteLength(JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
       ({ decisionTrail, passages, planning, consolidation })))),
     speedSeconds }))
