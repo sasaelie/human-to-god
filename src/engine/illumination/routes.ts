@@ -371,14 +371,20 @@ function findRoute(view: AgentPerception, target: Readonly<Position>, reach: num
     const remaining = Math.max(0, distance(pos,target) - reach)
     if (!known) {
       if (node === origin || remaining + 0.5 >= distance(view,target) - reach) continue
-      // A reported or previously seen place can outlive memory of the path to it. Only approach a gap
-      // in that path from which new ground can actually be observed in the direction of the lead.
-      if (missingLink && remembered && !cardinal.some(([dx, dy]) =>
-        dx * (target.x - pos.x) + dy * (target.y - pos.y) > 0 &&
-        remembered(Math.floor(pos.x) + dx, Math.floor(pos.y) + dy) === unseen)) continue
-      // Approximate only the unseen leg. The endpoint and first movement are on observed, connected ground.
       const estimate = tree.costs[node] + 1.5 * remaining
-      if (estimate < best) { best = estimate; chosen = node; end = pos; onward = remaining }
+      if (estimate >= best) continue
+      // A partial route must lead beyond sight. An already surveyed cul-de-sac is not progress
+      // just because it is closer to a rumoured resource on the far side of the water.
+      if (remembered && !cardinal.some(([dx, dy]) => {
+        if (dx * (target.x - pos.x) + dy * (target.y - pos.y) <= 0) return false
+        const next = { x: pos.x + dx, y: pos.y + dy }
+        const cell = indexOf(nav, next)
+        if (cell >= 0 && nav.cells[cell] !== unseen) return false
+        const ground = remembered(Math.floor(next.x), Math.floor(next.y))
+        return ground === unseen || (!missingLink && ground === open)
+      })) continue
+      // Approximate only the unseen leg. The endpoint and first movement are on observed, connected ground.
+      best = estimate; chosen = node; end = pos; onward = remaining
       continue
     }
     // Final approach can begin from a bordering tile; do not jump over hazards by ray-casting from far away.
@@ -390,7 +396,11 @@ function findRoute(view: AgentPerception, target: Readonly<Position>, reach: num
     const estimate = tree.costs[node] + distance(pos,finish) * (1 + 8 * risk * risk)
     if (estimate < best) { best = estimate; chosen = node; end = finish; onward = 0 }
   }
-  if (end) return itinerary(view,tree,chosen,end,onward)
+  if (end) {
+    const path = itinerary(view, tree, chosen, end, onward)
+    if (!known) path.complete = false
+    return path
+  }
   if (known && prior?.length) return recalledContact(view, tree, target, reach, prior)
 }
 

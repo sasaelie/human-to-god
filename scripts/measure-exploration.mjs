@@ -24,9 +24,19 @@ for (let seed = startSeed; seed < startSeed + count; seed++) {
   const seen = new Map()
   const pending = new Map()
   const survey = new Map()
+  const debugging = process.env.TRACE_REVERSALS === '1' ? new Map() : undefined
   class Reader extends NeuralLearningBrain {
     decide(view, random, report) {
       const decision = super.decide(view, random, report)
+      const trace = debugging && (debugging.get(view.id) ?? { count: 0, events: [] })
+      if (trace) {
+        const previous = world.humans.find(h => h.id === view.id)
+        trace.events.push({ at: view.time, x: view.x, y: view.y, hunger: view.hunger, thirst: view.thirst, energy: view.energy,
+          health: view.health, strain: view.thermalLoad, decision, preceding: previous?.thought?.text,
+          plan: view.illuminationMind?.survival, passages: view.passageCounts, values: view.routeEstimates })
+        if (trace.events.length > 7) trace.events.shift()
+        debugging.set(view.id, trace)
+      }
       if (!survey.has(view.id)) survey.set(view.id, { cells: new Set(), legs: [], search: [] })
       const { cells, legs, search } = survey.get(view.id)
       // Count newly observed tiles (the active field of vision only).
@@ -72,7 +82,10 @@ for (let seed = startSeed; seed < startSeed + count; seed++) {
       else {
         const tile = Math.floor(view.x) + Math.floor(view.y) * world.width
         if (search.at(-1) !== tile) {
-          if (search.length >= 3 && search.at(-2) === tile && search.at(-3) === search.at(-1)) metrics.reversals++
+          if (search.length >= 3 && search.at(-2) === tile && search.at(-3) === search.at(-1)) {
+            metrics.reversals++
+            if (trace && trace.count++ < 2) console.error(JSON.stringify({ seed, id: view.id, trail: trace.events }))
+          }
           search.push(tile)
           if (search.length > 3) search.shift()
         }
