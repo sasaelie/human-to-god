@@ -201,3 +201,34 @@ test('un passage déjà traversé reste utile si le souvenir à rejoindre est en
   assert.ok(route && !route.complete && route.direction.x > 0)
   assert.deepEqual(route.destination, { x: 6.5, y: 0.5 })
 })
+
+test('un trajet trop long pour une promenade reste praticable par étapes lorsque la réserve est vide', () => {
+  const world = atlas(36, 1, { x: 1.5, y: 0.5 })
+  const person = world.humans[0]
+  Object.assign(person, { energy: 0, health: 35, hunger: 0, thirst: 0, thermalLoad: -72 })
+  const body = perceive(world, person)
+  const heading = { x: 1, y: 0 }
+  assert.equal(chooseOrdinarySurvey(body, heading), undefined, 'la promenade peut attendre')
+  for (const need of [{ thirst: 100 }, { hunger: 100 }]) {
+    const route = chooseOrdinarySurvey({ ...body, ...need }, heading)
+    assert.ok(route && route.seconds > 2 && route.direction.x > 0)
+  }
+  person.thirst = 100
+  const decision = brain.decide(perceive(world, person), () => 0.9)
+  assert.ok(decision.type === 'move' && decision.reason === 'explore')
+  const engine = new SimulationEngine(world, brain)
+  engine.advance(1)
+  assert.ok(person.x > 1.5 && person.x < 2.5, 'la fatigue réduit encore le déplacement')
+  assert.equal(person.energy, 0)
+  assert.equal(person.thirst, 100)
+})
+
+test('la privation ne crée ni issue fictive, ni chemin à travers la mer', () => {
+  const world = atlas(30, 1, { x: 1.5, y: 0.5 }, sea)
+  world.tiles[1] = { ...dry }
+  const person = world.humans[0]
+  Object.assign(person, { thirst: 100, hunger: 100, energy: 0 })
+  const view = perceive(world, person)
+  assert.equal(chooseOrdinarySurvey(view, { x: 1, y: 0 }), undefined)
+  assert.notEqual(brain.decide(view, () => 0.9).type, 'move')
+})
