@@ -1,16 +1,18 @@
 import { useSyncExternalStore } from 'react'
 import { BrainCircuit, Compass, Eye, Moon, Square, Trash2 } from 'lucide-react'
 import type { Human } from '../types/simulation'
+import { projectMemoryLimits } from '../engine/brain/projectMemory'
 import type { ProjectMemoryHint } from '../engine/illumination/projectObservation'
 import type { SmolPilot } from './pilot'
 import { projectLabel } from './choice'
 import { downloadSize, type Part } from './assets'
-import type { LabError } from './messages'
+import { maxQuestionBytes, type LabError } from './messages'
 
 const parts: Record<Part, string> = {
   wasm: 'Moteur de calcul', vocab: 'Vocabulaire', config: 'Configuration', weights: 'Modèle SmolLM2',
 }
 const errors: Record<LabError, string> = {
+  question: 'La demande dépasse les limites de données. Le pilotage a été arrêté avant la transmission au modèle.',
   quota: 'Stockage insuffisant pour le modèle. La sauvegarde reste séparée.',
   download: 'Téléchargement interrompu. Relancez le chargement pour récupérer les fichiers manquants.',
   access: 'Accès refusé. Rouvrez le dernier lien de partage du jeu puis réessayez.',
@@ -65,8 +67,9 @@ function LastAnswer({ answer }: { answer: Answer }) {
   </div>
 }
 
-function SmolPanel({ pilot, id, onPlay }: { pilot: SmolPilot; id: string; onPlay?: () => void }) {
-  const { phase, mode, speed, latest, consistent, unstable, late, applied, declined, percent, owner, error, failedPart } =
+function SmolPanel({ pilot, human, onPlay }: { pilot: SmolPilot; human: Human; onPlay?: () => void }) {
+  const { id, projectMemory } = human
+  const { phase, mode, speed, latest, consistent, unstable, late, applied, declined, percent, owner, error, failedPart, peakQuestionBytes } =
     useSyncExternalStore(pilot.subscribe, pilot.snapshot)
   const active = phase === 'loading' || phase === 'ready' || phase === 'thinking'
   const own = owner === id
@@ -126,6 +129,16 @@ function SmolPanel({ pilot, id, onPlay }: { pilot: SmolPilot; id: string; onPlay
     {own && latest && <LastAnswer answer={latest} />}
     {own && (control ? applied + declined + late : consistent + unstable + late) > 0 &&
       <p>{control ? <>Choix appliqués · {applied} · Écartés · {declined}</> : <>Avis rendus · {consistent} · Écartés · {unstable}</>} · Expirés · {late}</p>}
+    <details className="lab-result lab-budget">
+      <summary>Mémoire locale et limites</summary>
+      <dl>
+        <div><dt>Décisions récentes</dt><dd>{projectMemory?.episodes.length ?? 0} / {projectMemoryLimits.episodes}</dd></div>
+        <div><dt>Leçons de projet</dt><dd>{projectMemory?.lessons.length ?? 0} / {projectMemoryLimits.lessons}</dd></div>
+        {own && peakQuestionBytes > 0 && <div><dt>Plus grande demande</dt><dd>{peakQuestionBytes} / {maxQuestionBytes} octets</dd></div>}
+      </dl>
+      <p>Les décisions les plus anciennes laissent place aux nouvelles. Chaque type de projet garde une seule leçon que {human.name} peut réviser.</p>
+      <p>SmolLM2 compare deux projets sur cet appareil. Chaque demande est limitée à {maxQuestionBytes} octets. Seule la taille maximale de la session est mesurée, sans journal des demandes.</p>
+    </details>
     {!active && phase !== 'cleared' && <button className="lab-clear" type="button" disabled={phase === 'clearing'} onClick={remove}>
       <Trash2 size={15} aria-hidden />Effacer le modèle
     </button>}
@@ -142,7 +155,7 @@ export function ConsciousnessPanel({ human, at, pilot, onPlay }: { human: Human;
       <p>{thought ?? 'En attente de la première décision après le don.'}</p>
       {latest && <p className="lab-focus">Dernier projet · {projectLabel[latest.pursuit]} · Choisi par {latest.source === 'smol' ? 'SmolLM2' : 'le cerveau local'}</p>}
     </section>
-    {pilot && <SmolPanel pilot={pilot} id={human.id} onPlay={onPlay} />}
+    {pilot && <SmolPanel pilot={pilot} human={human} onPlay={onPlay} />}
     <section className="lab-episodes">
       <h3>Du projet au résultat</h3>
       {episodes?.length ? <ol>{episodes.slice().reverse().map(episode =>

@@ -17,6 +17,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const assets = await loadAssets(wasmUrl, percent => post({ type: 'progress', percent }))
       downloading = false
       session = await smolRanker(assets.weights, assets.vocab, assets.config, assets.wasm)
+      await assets.cleanup()
       post({ type: 'ready' })
     } else if (data.type === 'evaluate' && session) {
       const scores = await session.evaluate(data.question)

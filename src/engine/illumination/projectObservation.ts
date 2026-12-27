@@ -48,6 +48,12 @@ export interface MeasuredChoice extends ProjectCase {
   feedback?: string
 }
 
+// Keep a fixed set of scalar fields even if a future planner attaches its whole route to an offer.
+function compactOffer({ pursuit, action, seconds, riskSeconds, novelty }: ProjectOffer): ProjectOffer {
+  return { pursuit, action, ...(seconds !== undefined && { seconds }), ...(riskSeconds !== undefined && { riskSeconds }),
+    ...(novelty !== undefined && { novelty }) }
+}
+
 export function projectCase(view: AgentPerception, pair: ProjectPair): ProjectCase {
   const hint = (kind: 'food' | 'water'): Evidence => {
     const subject = kind === 'food' ? 'berry_safe' : 'fresh_water'
@@ -61,7 +67,7 @@ export function projectCase(view: AgentPerception, pair: ProjectPair): ProjectCa
   return { id: view.id, at: view.time, selected: best.pursuit, question: {
     health: Math.round(view.health), hunger: Math.round(view.hunger), thirst: Math.round(view.thirst ?? 0),
     energy: Math.round(view.energy), thermal: Math.round(view.thermalLoad ?? 0), food: hint('food'), water: hint('water'),
-    options: swap ? [{ ...alternative }, { ...best }] : [{ ...best }, { ...alternative }],
+    options: swap ? [compactOffer(alternative), compactOffer(best)] : [compactOffer(best), compactOffer(alternative)],
   } }
 }
 

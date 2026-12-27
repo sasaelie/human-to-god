@@ -125,3 +125,6 @@ import './strategy.test'
 import './sleepDebt.test'
 import './canoeVitals.test'
 import './vitalDecisions.test'
+
+import './smolCache.test'
+import './smolBudget.test'

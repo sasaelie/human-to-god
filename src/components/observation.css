@@ -335,6 +335,9 @@
 .lab-smol button:disabled { opacity: .6; }
 .lab-result { border-left: 2px solid #80acc0; margin: 12px 0 8px; padding-left: 9px; }
 .lab-result summary { cursor: pointer; min-height: 44px; align-content: center; color: var(--obs-cyan); }
+.lab-budget { border: 0; padding: 0; margin: 4px 0 0; }
+.lab-budget dl > div { gap: 6px; flex-wrap: wrap; }
+.lab-budget dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lab-episode-head { flex-wrap: wrap; }
 .lab-episode-head small { margin-left: auto; font-size: .72rem; }
 .lab-episode-head span { font-size: .74rem; }

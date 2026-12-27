@@ -1,7 +1,7 @@
 import type { SimulationEngine } from '../engine/SimulationEngine'
 import type { ProjectCase, ProjectMemoryHint } from '../engine/illumination/projectObservation'
 import type { StrategyPort, StrategyResult } from '../engine/illumination/strategy'
-import type { LabError, Request, ResponseMessage } from './messages'
+import { measureQuestion, type LabError, type Request, type ResponseMessage } from './messages'
 import { labCache, type Part } from './assets'
 
 export interface LabPort {
@@ -25,12 +25,13 @@ interface State {
   applied: number
   declined: number
   late: number
+  peakQuestionBytes: number
   error?: LabError
   failedPart?: Part
   latest?: Result
 }
 function idle(speed: number): State {
-  return { phase: 'idle', speed, mode: 'observe', percent: 0, consistent: 0, unstable: 0, applied: 0, declined: 0, late: 0 }
+  return { phase: 'idle', speed, mode: 'observe', percent: 0, consistent: 0, unstable: 0, applied: 0, declined: 0, late: 0, peakQuestionBytes: 0 }
 }
 
 /** Lifetime is one game session, independent of which inspector happens to be open. */
@@ -84,8 +85,11 @@ export class SmolPilot {
   private ask = (row: ProjectCase, answer: Parameters<StrategyPort['request']>[1]): boolean => {
     if (!this.connection || this.state.phase !== 'ready' || this.answer ||
         this.game.speed > 1 || row.id !== this.state.owner || !this.owner()) return false
+    const size = measureQuestion(row.question)
+    if (size === undefined) { this.fail('question'); return false }
     this.answer = answer
-    this.update({ phase: 'thinking', latest: { at: row.at, local: row.selected,
+    // A single high-water mark, reset with the session. No log of queries or measurements.
+    this.update({ phase: 'thinking', peakQuestionBytes: Math.max(size, this.state.peakQuestionBytes), latest: { at: row.at, local: row.selected,
       memories: row.question.memories ?? [], status: 'pending' } })
     this.timeout(45_000)
     try { this.connection.send({ type: 'evaluate', serial: ++this.serial, question: row.question }) }

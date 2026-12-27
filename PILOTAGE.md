@@ -1,4 +1,4 @@
-# Conscience et pilotage expérimental • 0.23.1
+# Conscience et pilotage expérimental • 0.24.1
 
 ## Règles de conception
 
@@ -14,9 +14,19 @@ La première étape, le bilan du projet et le souvenir révisé en dormant sont 
 
 Comparer les modes à partir des mêmes mondes. Vérifier séparément la permutation des options, l’influence d’un souvenir, l’effet physique du choix, la sécurité, l’annulation, la reprise et le fonctionnement sans réseau. Le contrôle reste une expérience explicitement activée. La meilleure survie ou une augmentation du nombre de chantiers terminés doivent être démontrées avant toute généralisation.
 
+## Mémoire locale et limites
+
+Dans **Conscience → SmolLM2 → Mémoire locale et limites**, la fiche affiche le nombre de décisions et de leçons de cet illuminé. Chaque individu garde ses huit derniers arbitrages et une leçon révisable par type de projet, soit neuf au maximum. Ces emplacements sont communs aux choix du cerveau local et à ceux de SmolLM2. La croissance de la population et les archives des familles peuvent toujours agrandir la sauvegarde du monde.
+
+Le pilote mesure chaque question en octets UTF-8 du JSON avant transmission au processus local. Elle contient les indicateurs du corps, des indices sur l’eau et la nourriture, deux projets et jusqu’à deux leçons. Au-delà de 1 024 octets ou en cas de structure invalide détectée, le pilote s’arrête et le cerveau local garde la main. Chaque projet est évalué séparément, avec au plus 150 jetons. La fiche indique la plus grande demande de la session. Cette mesure est remise à zéro au redémarrage du pilote. Aucun journal des demandes n’est enregistré.
+
+L’installation facultative charge trois fichiers depuis Hugging Face et un moteur WebAssembly depuis le site du jeu. Les questions restent sur l’appareil. Après un chargement réussi du modèle, le jeu tente de retirer les anciennes versions des fichiers de ses deux caches dédiés. Il reporte le nettoyage en cas de mise à jour concurrente détectée. Les quatre fichiers courants totalisent environ 154 Mo par origine web. Deux adresses de préversion distinctes peuvent donc nécessiter deux installations. Ce volume ne mesure pas la mémoire vive du navigateur.
+
+Le test `tests/smolBudget.test.ts` répète 100 000 arbitrages et révisions sans lancer le modèle. Dans ce cas de test, la mémoire des projets d’un seul illuminé passe de 2 480 octets après 100 arbitrages à 2 603 après 100 000. Les dates, les compteurs et les textes peuvent faire varier ces tailles. Le test vérifie les limites à quatre étapes et l’arrêt en cas de dépassement. Le contrôle `SMOL_DOWNLOAD=1` vérifie séparément la mesure avec le vrai modèle.
+
 ## Essai du joueur
 
-Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.23.1. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
+Ouvrir `/?conscience=1&seed=2403&layout=landscape` sur la version 0.24.1. Ce lien a son propre emplacement de sauvegarde. **Nouvelle partie** ouvre le monde en pause sur la fiche de Kael. Toucher **Illumination**, puis **Charger et confier les projets**. Attendre la proposition et toucher **Jouer à ×1**. Le bouton **Fiche de Kael** rouvre **Conscience**. La rubrique **Du projet au résultat** indique le premier geste et le bilan.
 
 Dans une partie ordinaire, ouvrir la fiche d’un illuminé et choisir **Conscience**. **Charger et observer** permet de comparer les avis sans changer les gestes. Le téléchargement facultatif représente jusqu’à 155 Mo, avec les poids, le vocabulaire et le moteur WebAssembly. Le [modèle quantifié](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac) s’exécute dans un Worker sur l’appareil. Les fichiers vérifiés sont mis en cache. Fermer la fiche laisse la session active. Masquer la page ou recharger la partie l’arrête. Supprimer le modèle conserve les souvenirs.
 

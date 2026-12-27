@@ -3,6 +3,7 @@ import type { LabError } from './messages'
 
 export class InvalidAsset extends Error {}
 const maxRetryBytes = 2_500_000
+const parts = Object.keys(files) as Part[]
 
 export class InstallationError extends Error {
   constructor(readonly reason: LabError, readonly part?: Part) { super(reason) }
@@ -75,12 +76,44 @@ export async function downloadAsset(request: Request, part: Part, notify: (bytes
   }
 }
 
+type CacheIndex = Pick<Cache, 'keys' | 'delete'>
+interface CacheDirectory {
+  has(name: string): Promise<boolean>
+  open(name: string): Promise<CacheIndex>
+}
+
+/** Call only after ONNX accepted the installation. Compare keys without reading
+ * the weights again. A concurrent update or an unavailable cache can wait. */
+export async function pruneInstalledAssets(storage: CacheDirectory, before: readonly Request[], wasmUrl: string, scriptUrl: string) {
+  try {
+    if (!await storage.has(labCache)) return
+    const model = await storage.open(labCache)
+    const active = new Set(parts.map(part => assetRequest(part, wasmUrl, scriptUrl).url))
+    const stored = new Set((await model.keys()).map(key => key.url))
+    for (const url of active) if (!stored.has(url)) return
+
+    const workerKey = labCache + '-worker'
+    const worker = await storage.has(workerKey) ? await storage.open(workerKey) : undefined
+    const scripts = await worker?.keys()
+    // Cache.keys() is in insertion order. An older tab must not discard a newer
+    // worker, or the prior offline version if this script was never cached.
+    if (scripts?.length && scripts.at(-1)?.url !== scriptUrl) return
+    for (const entry of before) {
+      if (!active.has(entry.url)) await model.delete(entry)
+    }
+    if (worker && scripts) for (const script of scripts) {
+      if (script.url !== scriptUrl) await worker.delete(script)
+    }
+  } catch {
+    // Storage maintenance must never prevent an already loaded model from running.
+  }
+}
+
 export async function loadAssets(wasmUrl: string, progress: (percent: number) => void) {
   const cache = await caches.open(labCache).catch(() => { throw new InstallationError('storage') })
   let previous = -1, received = 0
   const estimate = await navigator.storage?.estimate?.().catch(() => undefined)
   const capacity = estimate?.quota === undefined ? undefined : estimate.quota - (estimate.usage ?? 0)
-  const parts: Part[] = ['vocab', 'config', 'wasm', 'weights']
   const entries = await cache.keys()
   const request = (part: Part) => assetRequest(part, wasmUrl, location.href)
   const needed = parts.reduce((sum, part) => sum + (entries.some(r => r.url === request(part).url) ? 0 : files[part].size), 0)
@@ -119,5 +152,5 @@ export async function loadAssets(wasmUrl: string, progress: (percent: number) =>
   }
   const vocab = parse(await load('vocab')), config = parse(await load('config'))
   const wasm = await load('wasm'), weights = new Uint8Array(await load('weights'))
-  return { vocab, config, wasm, weights }
+  return { vocab, config, wasm, weights, cleanup: () => pruneInstalledAssets(caches, entries, wasmUrl, location.href) }
 }

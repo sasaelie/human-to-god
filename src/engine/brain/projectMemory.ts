@@ -29,7 +29,8 @@ export interface ProjectMemory {
   lessons: ProjectMemoryHint[]
 }
 
-const historyLimit = 8
+/** Fixed-size history plus one running estimate per kind of project. */
+export const projectMemoryLimits = { episodes: 8, lessons: pursuits.length, feedback: 240 } as const
 const horizon = 8 * DECISION_SECONDS
 // These scores estimate progress on a voluntary goal, never a physical benefit or an untried alternative.
 const target: Record<Verdict, number | undefined> = {
@@ -57,7 +58,7 @@ function close(memory: ProjectMemory, entry: Episode, now: number, result: Verdi
 
 function measure(memory: ProjectMemory, entry: Episode, now: number, outcome: Verdict, feedback?: string): void {
   entry.first ??= outcome
-  if (feedback) entry.feedback = feedback.slice(0, 240)
+  if (feedback) entry.feedback = feedback.slice(0, projectMemoryLimits.feedback)
   if (outcome === 'progress') entry.advanced = true
   else close(memory, entry, now, outcome)
 }
@@ -135,9 +136,11 @@ export function recordProject(human: Human, view: AgentPerception, decision: Age
     if (!strategy && !intention.comparison?.some(choice => choice.pursuit === goal && choice.action === decision.type)) return
     if (entry && entry.at >= now) return
     memory = human.projectMemory ??= { episodes: [], lessons: [] }
-    entry = { at: now, pursuit: goal, source: strategy ? 'smol' : 'local', ...strategy }
+    // A future strategy may carry diagnostics. Never persist the request or a nested history.
+    entry = strategy ? { at: now, pursuit: goal, source: 'smol', local: strategy.local, requestedAt: strategy.requestedAt }
+      : { at: now, pursuit: goal, source: 'local' }
     memory.episodes.push(entry)
-    if (memory.episodes.length > historyLimit) memory.episodes.shift()
+    if (memory.episodes.length > projectMemoryLimits.episodes) memory.episodes.shift()
   }
   const receipt = human.lastAction
   if (receipt?.at === now) {
@@ -214,8 +217,8 @@ const pursuit = (key: unknown): key is Pursuit => pursuits.some(name => name ===
 const verdict = (name: unknown): name is Verdict => typeof name === 'string' && Object.hasOwn(target, name)
 
 export function validProjectMemory(value: unknown, now: number): boolean {
-  if (!fields(value) || !Array.isArray(value.episodes) || !value.episodes.length || value.episodes.length > historyLimit ||
-      !Array.isArray(value.lessons) || value.lessons.length > pursuits.length) return false
+  if (!fields(value) || !Array.isArray(value.episodes) || !value.episodes.length || value.episodes.length > projectMemoryLimits.episodes ||
+      !Array.isArray(value.lessons) || value.lessons.length > projectMemoryLimits.lessons) return false
   const lessons = new Map<Pursuit, Record<string, unknown>>()
   for (const lesson of value.lessons as unknown[]) {
     if (!fields(lesson) || !pursuit(lesson.pursuit) || lessons.has(lesson.pursuit) ||
@@ -230,7 +233,7 @@ export function validProjectMemory(value: unknown, now: number): boolean {
     if (!fields(entry) || !pursuit(entry.pursuit) || !numberIn(entry.at, end, now) || entry.at <= previous || entry.at < 0 ||
         (entry.source === 'smol' ? !pursuit(entry.local) || !numberIn(entry.requestedAt, 0, entry.at)
           : entry.source !== 'local' || entry.local !== undefined || entry.requestedAt !== undefined) ||
-        (entry.feedback !== undefined && (typeof entry.feedback !== 'string' || entry.feedback.length > 240)) ||
+        (entry.feedback !== undefined && (typeof entry.feedback !== 'string' || entry.feedback.length > projectMemoryLimits.feedback)) ||
         (entry.first !== undefined && !verdict(entry.first))) return false
     previous = entry.at
     if (entry.result === undefined) {
