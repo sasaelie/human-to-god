@@ -1,8 +1,8 @@
 import type { Human, Position, World } from '../../types/simulation'
-import { maxRefuges, sameRefuge, type RefugeMemory } from '../brain/refugeMemory'
+import { maxRefuges, sameRefuge, thermalStopRadius, type RefugeMemory } from '../brain/refugeMemory'
 import { caveAt } from '../caves'
 import { DECISION_SECONDS } from '../constants'
-import { coverAt, hazardAtRefuge, thermalInterval } from '../exposure'
+import { coverAt, hazardAtRefuge, restHorizon, thermalInterval, THERMAL_STRAIN_DAMAGE } from '../exposure'
 import { nearHearth } from '../hearth'
 import { hutAt } from '../hutStructure'
 import { canSeeAcrossRelief } from '../sight'
@@ -26,6 +26,35 @@ export function revisitRefuges(world: World, human: Human): void {
       place.issue = issue
     } else if (!issue && place.issue !== 'worse') delete place.issue
   }
+}
+
+/** A first improvement is not evidence that the site remains sufficient.
+ * The body has spent a decision interval waiting, with no other recorded
+ * action. Extrapolate only its own measured improvement over a short stop.
+ * Erase the local expectation of relief, not the memory of the shelter. */
+export function assessThermalPause(world: World, human: Human, previous: number, current: number): boolean {
+  const load = Math.abs(current)
+  if (human.activity !== 'idle' || human.lastAction || load <= THERMAL_STRAIN_DAMAGE ||
+      human.thought && world.elapsedSeconds - human.thought.at < DECISION_SECONDS - 1e-8 ||
+      Math.abs(previous) <= THERMAL_STRAIN_DAMAGE || current * previous <= 0 ||
+      load + (load - Math.abs(previous)) * restHorizon / DECISION_SECONDS <= THERMAL_STRAIN_DAMAGE) return false
+  const against = current < 0 ? 'cold' : 'heat'
+  const relief = current < 0 ? 'coldRelief' : 'heatRelief'
+  let revised = false
+  for (const place of human.refuges ?? []) {
+    if (place.against !== against || place.issue || !sameRefuge(place, human) || shelter(world, human) !== place.kind) continue
+    place.confidence *= 0.5
+    place.issue = 'worse'
+    revised = true
+  }
+  for (let i = human.spatialMemory.length - 1; i >= 0; i--) {
+    const place = human.spatialMemory[i]
+    if (place.kind === relief && Math.hypot(place.x - human.x, place.y - human.y) < thermalStopRadius) {
+      human.spatialMemory.splice(i, 1)
+      revised = true
+    }
+  }
+  return revised
 }
 
 /** A physical change at this position must precede the first positive memory.

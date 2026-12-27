@@ -148,3 +148,37 @@ test('se rapprocher vraiment de la grotte compte face à une piste facultative, 
   assert.equal(chooseRecovery(approaching, body, { ...water, urgent: true }), undefined)
   assert.equal(chooseRecovery({ ...approaching, restSites: [], refuges: [] }, body, water), undefined)
 })
+
+test('un mieux provisoire ne justifie pas une attente indéfinie quand la douleur persiste sur place', () => {
+  for (const sign of [-1, 1]) {
+    const { w, h, brain, feel } = setup(false)
+    Object.assign(h, { hunger: 20, thirst: 20, energy: 70, activity: 'acting' })
+    feel(sign * 84, sign * 75)
+    const memory = h.refuges?.[0]
+    assert.ok(memory)
+    const wait = brain.decide(perceive(w, h), () => 0.9)
+    assert.deepEqual(wait, { type: 'idle', reason: 'thermalRelief' })
+    h.activity = 'idle'
+    feel(sign * 75, sign * 74.95)
+    assert.equal(h.refuges?.[0].issue, 'worse')
+    const after = brain.decide(perceive(w, h), () => 0.9)
+    assert.ok(after.type !== 'idle' || after.reason !== 'thermalRelief')
+    assert.ok(!h.spatialMemory.some(p => p.kind === (sign > 0 ? 'heatRelief' : 'coldRelief')))
+    feel(sign * 74.95, sign * 60)
+    assert.equal(h.refuges?.[0].issue, undefined, 'un nouveau soulagement permet une révision')
+  }
+})
+
+test('une amélioration lente qui approche du seuil sûr et une simple traversée préservent le souvenir', () => {
+  const { h, feel } = setup(false)
+  h.activity = 'acting'
+  feel(-84, -72)
+  feel(-72, -72)
+  assert.ok(h.refuges?.[0])
+  assert.equal(h.refuges[0].issue, undefined)
+  h.activity = 'idle'
+  feel(-58, -57.2)
+  assert.equal(h.refuges[0].issue, undefined)
+  feel(-55, -54.99)
+  assert.equal(h.refuges[0].issue, undefined)
+})

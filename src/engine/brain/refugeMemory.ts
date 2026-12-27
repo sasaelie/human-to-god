@@ -3,6 +3,8 @@ import type { AgentPerception } from './AgentBrain'
 import { SECONDS_PER_DAY } from '../worldUnits'
 
 export const maxRefuges = 6
+/** Radius within which a short-term observation can justify waiting on site. */
+export const thermalStopRadius = 1.25
 export const refugeKinds = ['cave', 'hut', 'hearth', 'cover'] as const
 export const refugeIssues = ['flood', 'smoke', 'fire', 'occupied', 'gone', 'worse'] as const
 export interface RefugeMemory extends Position {

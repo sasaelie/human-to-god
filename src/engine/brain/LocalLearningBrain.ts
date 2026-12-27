@@ -9,7 +9,7 @@ import { DECISION_SECONDS, HIDE_EXTRACTION_ENERGY, HYDRATION, PHYSIOLOGY, RESOUR
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { chooseOrdinarySurvey } from '../ordinaryExploration'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
-import { recallStrength, sameRefuge } from './refugeMemory'
+import { recallStrength, sameRefuge, thermalStopRadius } from './refugeMemory'
 import { alternativeRetreat } from './retreat'
 import { walkTime } from '../systems/humanMovement'
 import { bodySignals, injuryForecast, needPressure, restBeforeWork, walkingDuration, type BodySignals } from './bodySignals'
@@ -485,9 +485,9 @@ function thermalOptions(view: AgentPerception, destinationsOnly = false): ToolOp
     const heading = { x: place.x - view.x, y: place.y - view.y }
     if (place.kind === relief) {
       const step = steer(view, heading, 'thermalRecall')
-      if (range < 1.25 ? !recentSetback :
+      if (range < thermalStopRadius ? !recentSetback :
           step.type === 'move' && step.direction.x * heading.x + step.direction.y * heading.y > 0) {
-        options.push({ decision: range < 1.25 ? { type: 'idle', reason: 'thermalRelief' } : step,
+        options.push({ decision: range < thermalStopRadius ? { type: 'idle', reason: 'thermalRelief' } : step,
           score: 1.7 * evidence / (1 + range * 0.09), trialWeight: 0 })
       }
     } else if (!destinationsOnly && range < 4) {

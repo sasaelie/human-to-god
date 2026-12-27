@@ -441,7 +441,7 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
         <ul className="obs-places">{human.refuges.map((refuge, index) => {
           const label = { cave: 'Grotte', hut: 'Cabane', hearth: 'Bord du feu', cover: 'Couvert' }[refuge.kind]
           const issue = refuge.issue && { fire: 'En feu', smoke: 'Fumée', flood: 'Inondé', occupied: 'Complet',
-            gone: 'Abri disparu', worse: 'Inconfort accru' }[refuge.issue]
+            gone: 'Abri disparu', worse: 'Protection insuffisante' }[refuge.issue]
           return <li key={index}><MapPin size={18} aria-hidden="true" />
             <div><strong>{label} · {refuge.against === 'cold' ? 'froid' : 'chaleur'} −{coordinate.format(refuge.relief)}</strong>
               <span className="obs-number">x {coordinate.format(refuge.x)} · y {coordinate.format(refuge.y)}</span>

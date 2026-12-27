@@ -1,4 +1,4 @@
-import { experienceRefuge, revisitRefuges } from './refugeObservation'
+import { assessThermalPause, experienceRefuge, revisitRefuges } from './refugeObservation'
 import { assessRetreat } from '../brain/retreat'
 import { revisionRate } from '../brain/cognition'
 import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
@@ -322,7 +322,14 @@ export function learnFromExposure(world: World, human: Human, brain: AgentBrain,
   }
   if (previous === undefined || Math.max(Math.abs(previous), Math.abs(current)) < 18) return
   const deltaDiscomfort = Math.abs(current) - Math.abs(previous)
-  if (Math.abs(deltaDiscomfort) < 1.4 || previous * current < 0) return
+  if (previous * current < 0) return
+  if (Math.abs(deltaDiscomfort) < 1.4) {
+    if (assessThermalPause(world, human, previous, current)) {
+      logHuman(human, current < 0 ? 'Même en restant ici, le froid continue de me blesser.' :
+        'Même en restant ici, la chaleur continue de me blesser.', world)
+    }
+    return
+  }
   if (context.temperature !== undefined) experienceRefuge(world, human, previous, current, context.temperature)
   const cold = (current || previous) < 0
   const relief = cold ? 'coldRelief' : 'heatRelief', strain = cold ? 'coldStress' : 'heatStress'
