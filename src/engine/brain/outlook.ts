@@ -2,7 +2,7 @@ import type { AgentPerception } from './AgentBrain'
 import type { BodySignals } from './bodySignals'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from '../constants'
 import { restHorizon, thermalInterval } from '../exposure'
-import { awakeEnergyRate, humanMetabolicRates } from '../humanMetabolism'
+import { awakeEnergyRate, humanMetabolicRates, sleepEnergyRate } from '../humanMetabolism'
 
 interface Stop {
   /** Time already needed to walk, gather or assemble a remedy. */
@@ -65,6 +65,23 @@ export function outlook(view: AgentPerception, body: BodySignals, plan: { stop?:
 
 function energyChange(stop: Stop | undefined, strain: number): number {
   return stop?.sleepRate ?? -awakeEnergyRate(stop ? 'idle' : 'acting', strain)
+}
+
+/** A stationary resource can wait for a short rest. Budget the walk and the
+ * effort still missing on arrival. The next perception must confirm that the
+ * object is still there and that the body has actually recovered. */
+export function preparationDelay(view: AgentPerception, body: BodySignals, walk: number, effort: number) {
+  const missing = effort - Math.max(0, view.energy - walk * body.energyRate)
+  if (missing <= 0) return 0
+  if (effort > 100 || view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16 ||
+      (view.restHere?.smokeRate ?? 0) > 0) return Infinity
+  const rate = view.restHere?.sleepRate ?? sleepEnergyRate(view, 1)
+  if (rate <= 0) return Infinity
+  const wait = Math.ceil(missing / rate / DECISION_SECONDS) * DECISION_SECONDS
+  const stop = { after: walk, seconds: wait, sleepRate: rate,
+    equilibrium: view.restHere?.equilibrium ?? view.thermalLoad ?? 0 }
+  const forecast = outlook(view, body, { stop }, walk + wait + DECISION_SECONDS)
+  return forecast.loss < view.health ? wait : Infinity
 }
 
 /** A trip to shelter can add the same distance again on the way out. Leave time

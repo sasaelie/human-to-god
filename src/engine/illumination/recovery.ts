@@ -82,7 +82,7 @@ export function chooseRecovery(view: AgentPerception, body: BodySignals, surviva
     const path = routeTo(view, site)
     if (!path?.complete || path.distance < 0.1 || path.dangerSeconds) continue
     const walk = walkingDuration(body, path.seconds)
-    const remaining = budget(walk)
+    const remaining = Math.min(budget(walk), (site.warmthSeconds ?? Infinity) - walk)
     const sustained = !!(site.relievesStrain && (site.protected || site.improvesStrain))
     const urgentTravel = action?.type === 'move' && (survival?.urgent || fixed)
     // A passing step can only earn one step of relief. A genuine recovery

@@ -12,7 +12,8 @@ import { THERMAL_STRAIN_DAMAGE } from '../exposure'
 import { recallStrength, sameRefuge } from './refugeMemory'
 import { alternativeRetreat } from './retreat'
 import { walkTime } from '../systems/humanMovement'
-import { bodySignals, needPressure, restBeforeWork, type BodySignals } from './bodySignals'
+import { bodySignals, injuryForecast, needPressure, restBeforeWork, walkingDuration, type BodySignals } from './bodySignals'
+import { preparationDelay } from './outlook'
 import { sensoryOptions } from './sensoryLearning'
 import { cookingExposure, mealOptions } from '../cooking'
 import { gestureEffort, materialReach } from '../materials'
@@ -371,12 +372,18 @@ function chooseHide(view: AgentPerception, energy: number, warmth: number): Tool
   let route: ReturnType<typeof routeTo>
   if (!first.inReach && view.illuminated && view.navigation) {
     let bestTime = Infinity
+    const body = bodySignals(view)
     for (const candidate of view.visibleHides ?? [first]) {
       if (candidate.carryBlocked) continue
       // A hide lies on the ground. Unlike drinking from the bank, taking it requires continuous access to its cell.
-      const path = routeTo(view, candidate)
+      const reach = candidate.kind === 'remains' ? RESOURCES.eatRadius : materialReach
+      const path = routeTo(view, candidate, candidate.directPathBlocked ? 0 : reach - 0.05)
       if (!path?.complete || path.distance < 1e-8) continue
-      const time = path.seconds + (path.dangerSeconds ?? 0)
+      const walk = walkingDuration(body, path.seconds)
+      const effort = candidate.kind === 'remains' ? HIDE_EXTRACTION_ENERGY : gestureEffort.take + gestureEffort.wear
+      const wait = preparationDelay(view, body, walk, effort)
+      if (!Number.isFinite(wait) || injuryForecast(body, walk + wait).total >= view.health) continue
+      const time = walk + wait + (path.dangerSeconds ?? 0)
       if (time < bestTime) { bestTime = time; hide = candidate; route = path }
     }
     if (!route) return []

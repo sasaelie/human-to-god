@@ -1,6 +1,6 @@
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { walkingDuration, workWindow, type BodySignals } from '../brain/bodySignals'
+import { bodySignals, walkingDuration, workWindow, type BodySignals } from '../brain/bodySignals'
 import { DECISION_SECONDS } from '../constants'
 import { canHarvestMeat, cookingExposure, foodStage, meatCutEnergy, meatServingKg } from '../cooking'
 import { caveAt } from '../caves'
@@ -227,7 +227,13 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
   function score(s: Site) {
     return (s.fire ? 100 : 0) + (s.cell === remembered ? 12 : 0) + 3 * Math.min(2, staged(s, 'stone')) - distance(view, s) * 0.2
   }
-  const candidate = [...seen.sites].sort((a, b) => score(b) - score(a)).find(s => s.adjacent || s.margin.some(p => routeTo(view, p, 0.15)?.complete))
+  const candidate = [...seen.sites].sort((a, b) => score(b) - score(a)).find(s => s.adjacent || s.margin.some(p => {
+    const path = routeTo(view, p, 0.15)
+    if (!path?.complete) return false
+    if (!s.fire?.hearth) return true
+    const travel = walkingDuration(heating ?? bodySignals(view), path.seconds)
+    return travel + DECISION_SECONDS <= s.fire.fuel / HEARTH_BURN_KG_PER_SECOND
+  }))
   if (!candidate) return
   const site: Site = candidate
   const camp = { cell: site.cell }

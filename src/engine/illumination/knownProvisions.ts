@@ -1,5 +1,6 @@
 import { travelValue } from '../brain/routeLearning'
 import { bodySignals, injuryForecast, walkingDuration } from '../brain/bodySignals'
+import { preparationDelay } from '../brain/outlook'
 import { foragingClues } from '../brain/foragingMemory'
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
@@ -115,7 +116,8 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     if (fatal && evidence !== 'seen') return
     const cost = seconds + extra + riskCost + (harm?.total ?? 0) - (committed ? DECISION_SECONDS : 0)
     const rank = cost - learned
-    const option = { target, decision, seconds, cost, riskCost, complete, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
+    const option = { target, decision, seconds, cost, riskCost, complete, reason,
+      ready: mode === 'land' && decision.type !== 'move' && decision.type !== 'sleep', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
     if (!best || rank < bestRank) { best = option; bestRank = rank }
     if (canBudget && !fatal && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
@@ -139,7 +141,8 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     if (!path || path.distance <= 0.001) return
     const travel = walkingDuration(state, path.seconds)
     if (options.hunt && !canPursue(target.id, travel)) return
-    if (options.cutting && view.energy < travel * state.energyRate + (view.campCooking?.cutEnergy ?? 0)) return
+    const wait = options.cutting ? preparationDelay(view, state, travel, view.campCooking?.cutEnergy ?? 0) : 0
+    if (!Number.isFinite(wait)) return
     const uncertainty = path.complete ? 0 : safetyReserve / 2
     const riskCost = (path.dangerSeconds ?? 0) + riskHorizon * arrivalRisk(view, path.destination)
     const decision: AgentDecision = { type: 'move', direction: path.direction, waypoint: path.waypoint,
@@ -148,7 +151,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
     const canBudget = path.complete && !options.uncertainFood && (!options.recall || !observesCell(view, target))
-    offer(target, decision, travel + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
+    offer(target, decision, travel + wait + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
   }
   for (const subject of view.nearby) {
     const hunt = subject.kind === 'prey'
@@ -178,8 +181,16 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     if (body) offer({ x: view.x, y: view.y, id: body }, { type: 'cutMeat', targetId: body }, 2 * DECISION_SECONDS, 0, 'Je peux prélever une portion sur cette dépouille fraîche, puis la manger.')
     const camp = view.campCooking
     if (camp) for (const piece of camp.supplies) {
-      if (piece.held || piece.atHand || (piece.kind !== 'body' && piece.kind !== 'cooked' && piece.kind !== 'raw')) continue
-      if (piece.kind === 'body' && (camp.freeKg < piece.mass || view.energy < camp.cutEnergy)) continue
+      if (piece.held || (piece.kind !== 'body' && piece.kind !== 'cooked' && piece.kind !== 'raw')) continue
+      if (piece.kind === 'body' && camp.freeKg < piece.mass) continue
+      if (piece.atHand) {
+        if (piece.kind === 'body' && !body && view.energy < camp.cutEnergy) {
+          const wait = preparationDelay(view, state, 0, camp.cutEnergy)
+          if (Number.isFinite(wait)) offer(piece, { type: 'sleep' }, wait + 2 * DECISION_SECONDS, 0,
+            'Je reprends juste assez de forces pour prélever une portion sur la dépouille à portée.')
+        }
+        continue
+      }
       approach(piece, materialReach * 0.95, 0,
         piece.kind === 'body' ? 'Je vais prélever de quoi manger sur la dépouille que je vois.' : 'Je rejoins la portion comestible que je vois au sol.',
         { cutting: piece.kind === 'body' })

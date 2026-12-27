@@ -190,8 +190,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,
-    ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections),
-      ...observeRestSites(world, human, walkableDirections) }),
+    ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
@@ -256,10 +255,12 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const local: AgentPerception = { ...observed, woodcutting: observeWoodcutting(world, human), availableStrength: effectiveStrength(human),
     travelSpeed: navigation.speed,
     illuminationMind: illuminationMind && { ...structuredClone(illuminationMind), landmarks } }
-  return { ...local, courtship: meetingOpportunity(world, human, visiblePeers, peer => routeTo(local, peer, PHYSIOLOGY.reproductionRadius * 0.9)),
+  const campCooking = perceiveCampCooking(world, human, local, surroundings)
+  return { ...local, ...observeRestSites(world, human, walkableDirections, campCooking),
+    courtship: meetingOpportunity(world, human, visiblePeers, peer => routeTo(local, peer, PHYSIOLOGY.reproductionRadius * 0.9)),
     illuminationProject: observeProject(world, human, local, surroundings),
     workshop: observeWorkshop(world, human, local, surroundings), canoe: perceiveCanoe(world, human, local),
-    campCooking: perceiveCampCooking(world, human, local, surroundings), socialLife: observeSocialLife(world, human, visiblePeers) }
+    campCooking, socialLife: observeSocialLife(world, human, visiblePeers) }
 }
 
 function recordNeuralOutcome(world: World, human: Human, brain: AgentBrain, experience: Experience, context?: NeuralContext): void {

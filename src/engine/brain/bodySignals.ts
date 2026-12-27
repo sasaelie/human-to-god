@@ -1,4 +1,5 @@
 import type { AgentPerception } from './AgentBrain'
+import { preparationDelay } from './outlook'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, sleepThresholds } from '../constants'
 import { humanMetabolicRates, awakeEnergyRate } from '../humanMetabolism'
 import { criticalReserve, reducedEffort, sleepThreshold, thermalInjuryRate, vitalSigns, THERMAL_STRAIN_DAMAGE } from '../vitals'
@@ -99,12 +100,6 @@ export function finishShortRest(view: AgentPerception, state: BodySignals): bool
  * a hypothetical task. A nearby, usable resource can justify a short recovery. */
 export function canRestForEffort(view: AgentPerception, state: BodySignals, effort?: number): boolean {
   if (view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return false
-  if (!view.restHere || view.restHere.relievesStrain) return true
-  if (effort === undefined || effort > 100) return false
-  const seconds = Math.max(DECISION_SECONDS, (effort - view.energy) / Math.max(0.001, view.restHere.sleepRate))
-  const load = (view.thermalLoad ?? 0) / 100
-  const rates = humanMetabolicRates('sleeping', Math.max(0, load), Math.max(0, -load))
-  const resting = { ...state, thermalLoss: view.restHere.damageRate,
-    foodTime: state.signs.nutrition / rates.hungerRate, waterTime: state.signs.hydration / rates.thirstRate }
-  return injuryForecast(resting, seconds + DECISION_SECONDS).total < view.health
+  if (effort === undefined) return !view.restHere || view.restHere.relievesStrain
+  return Number.isFinite(preparationDelay(view, state, 0, effort))
 }

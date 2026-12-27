@@ -1,7 +1,8 @@
 import type { RefugeMemory } from './brain/refugeMemory'
 import { SECONDS_PER_DAY } from './worldUnits'
 import { canEnterCave, caveAt, caveClimateTemperature, shelteredCave, worldCaves } from './caves'
-import { nearHearth, torchHeatAt } from './hearth'
+import { HEARTH_BURN_KG_PER_SECOND, HEARTH_WARM_RADIUS, nearHearth, torchHeatAt } from './hearth'
+import type { CampCookingView } from './illumination/campCooking'
 import { isImmersedGround } from './groundSurface'
 import type { MaterialObject } from '../types/materials'
 import type { Human, Position, World } from '../types/simulation'
@@ -111,6 +112,8 @@ export interface BodyExposure {
 }
 
 export interface RestSite extends Position {
+  /** Upper bound for an observed, fuel-limited heat source, including the walk. */
+  warmthSeconds?: number
   energyGain: number
   healthSaved: number
   immediateHealthSaved?: number
@@ -160,7 +163,7 @@ export function hazardAtRefuge(world: World, human: Human, spot: Position): Refu
 }
 
 /** Compare staying exposed with a nearby visible place to rest under the current weather. */
-export function observeRestSites(world: World, human: Human, directions: readonly Position[]) {
+export function observeRestSites(world: World, human: Human, directions: readonly Position[], camp?: CampCookingView) {
   const strain = Math.abs(human.thermalLoad ?? 0)
   if (strain < 18 && !human.illuminationMind?.suspended && human.activity !== 'sleeping') return
   const climate = climateOf(world)
@@ -189,6 +192,7 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     const distance = Math.hypot(point.x - human.x, point.y - human.y)
     if (distance < 0.1 || distance > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, point) ||
         hazardAtRefuge(world, human, point)) return
+    if (sites.some(site => site.x === point.x && site.y === point.y)) return
     const alternative = rest(point)
     const energyGain = alternative.gain - current.gain
     const healthSaved = current.healthLoss - alternative.healthLoss
@@ -196,7 +200,10 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     if (healthSaved < 0 || (energyGain <= 0 && healthSaved === 0)) return
     const immediateHealthSaved = healthSaved <= 0 ? 0 :
       (immediateLoss ??= rest(human, DECISION_SECONDS).healthLoss) - rest(point, DECISION_SECONDS).healthLoss
+    const warmthSeconds = camp && !shelteredCave(world, { id: human.id, x: point.x, y: point.y }) && !shelteredHut(world, point, human.id)
+      ? remainingWarmth(camp, point) : undefined
     sites.push({ x: point.x, y: point.y, energyGain, healthSaved, immediateHealthSaved, sleepRate: alternative.sleepRate,
+      ...(warmthSeconds !== undefined && { warmthSeconds }),
       equilibrium: alternative.equilibrium, protected: protectedAt(point), smokeRate: alternative.smokeRate,
       relievesStrain: alternative.relievesStrain, improvesStrain: alternative.improvesStrain })
   }
@@ -206,9 +213,24 @@ export function observeRestSites(world: World, human: Human, directions: readonl
   for (const remembered of human.refuges ?? []) if (!remembered.issue) consider(remembered)
   for (const cave of worldCaves(world)) consider(cave)
   for (const hut of world.huts ?? []) consider(hut)
+  // The cooking observation has already checked sight, water and the burning
+  // cell. The same safe margins are available to a tired or hungry traveller.
+  if ((human.thermalLoad ?? 0) <= -18 && camp) {
+    for (const site of camp.sites) if (site.fire?.hearth) for (const margin of site.margin) consider(margin)
+  }
   return { restSites: sites.length ? sites : undefined,
     restHere: { sleepRate: current.sleepRate, damageRate: current.healthLoss / interval, relievesStrain: current.relievesStrain,
       protected: protectedHere, equilibrium: current.equilibrium, travelEquilibrium, smokeRate: current.smokeRate } }
+}
+
+function remainingWarmth(camp: CampCookingView, point: Position): number | undefined {
+  let seconds = 0
+  for (const site of camp.sites) {
+    if (site.fire?.hearth && Math.hypot(site.x - point.x, site.y - point.y) <= HEARTH_WARM_RADIUS) {
+      seconds = Math.max(seconds, site.fire.fuel / HEARTH_BURN_KG_PER_SECOND)
+    }
+  }
+  return seconds || undefined
 }
 
 /** Project the effect of current, visible conditions on a copy of the person's body. */
@@ -285,7 +307,7 @@ function hearthWarmSeconds(world: World, point: Position, fire: FireHeat | null 
   let duration = 0
   if (fire) for (const [cell, flame] of fire.cells) {
     if (flame.source === 'hearth' && (cell % world.width + 0.5 - point.x) ** 2 +
-        (Math.floor(cell / world.width) + 0.5 - point.y) ** 2 <= 1.6 ** 2) duration = Math.max(duration, flame.duration - from)
+        (Math.floor(cell / world.width) + 0.5 - point.y) ** 2 <= HEARTH_WARM_RADIUS ** 2) duration = Math.max(duration, flame.duration - from)
   }
   return Math.min(seconds, duration)
 }

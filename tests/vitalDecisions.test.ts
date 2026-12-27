@@ -120,3 +120,55 @@ test('un refuge visible au-delà de huit cases compte pour un corps en danger, s
   hut.x += 3
   assert.ok(!read().restSites?.some(s => s.x === hut.x && s.y === hut.y))
 })
+
+test('un foyer visible peut servir au repos malgré la fatigue, à condition de brûler encore à l’arrivée', () => {
+  const { world, human, read, decide } = site()
+  Object.assign(human, { energy: 7, thermalLoad: -80, wetness: 100 })
+  const cell = 4 * world.width + 10
+  world.fires = [{ cell, hearth: true, fuel: 0.6, intensity: 1 }]
+  const view = read()
+  const margins = view.restSites?.filter(place => place.warmthSeconds)
+  assert.ok(margins?.length)
+  assert.ok(margins.every(place => place.warmthSeconds === 100 &&
+    Math.floor(place.y) * world.width + Math.floor(place.x) !== cell))
+  const toward = decide(view)
+  assert.ok(toward.type === 'move' && toward.reason === 'anticipateExposure' && toward.direction.x > 0)
+  assert.ok(toward.waypoint && margins.some(p => p.x === toward.waypoint?.x && p.y === toward.waypoint.y))
+  world.fires[0].fuel = 0.0006
+  const weak = decide(read())
+  assert.ok(weak.type !== 'move' || weak.reason !== 'anticipateExposure' ||
+    !margins.some(p => p.x === weak.waypoint?.x && p.y === weak.waypoint.y))
+  world.fires = []
+  assert.ok(!read().restSites?.some(place => place.warmthSeconds))
+})
+
+test('un repas à découper reste une possibilité à énergie nulle, sans le compter comme un repas prêt', () => {
+  const { world, human, read, decide } = site()
+  Object.assign(human, { energy: 0, hunger: 98, thirst: 10, health: 85, thermalLoad: -73 })
+  world.remains = [{ x: human.x, y: human.y, species: 'deer', decay: 0.1, sourceId: 'animal-12' }]
+  const view = read()
+  assert.equal(view.meals?.bodyId, undefined)
+  assert.equal(chooseSurvival(view)?.decision.type, 'sleep')
+  assert.equal(decide(view).type, 'sleep')
+  assert.notEqual(chooseSurvival({ ...view, health: 0.01 })?.decision.type, 'sleep')
+  const berry = { id: 'fruit', kind: 'berry_safe' as const, x: human.x, y: human.y, inReach: true }
+  assert.deepEqual(chooseSurvival({ ...view, nearby: [berry] })?.decision, { type: 'interact', targetId: 'fruit' })
+  const g = new SimulationEngine(world)
+  g.advance(1)
+  assert.ok(human.energy > 0 && !human.hide)
+  g.advance(8)
+  assert.ok(human.hunger < 90)
+  world.remains = []
+  assert.notEqual(chooseSurvival(read())?.decision.type, 'cutMeat')
+})
+
+test('le temps de trajet et les forces nécessaires pour utiliser une protection comptent avant le départ', () => {
+  const { human, read, decide } = site()
+  Object.assign(human, { energy: 0, thermalLoad: -81 })
+  const view = read()
+  const hide = { id: 'animal-6', kind: 'remains' as const, x: 13.5, y: human.y, inReach: false }
+  const action = decide({ ...view, visibleHide: hide })
+  assert.ok(action.type === 'move' && action.reason === 'seekHide')
+  const late = decide({ ...view, visibleHide: hide, health: 0.5 })
+  assert.ok(late.type !== 'move' || late.reason !== 'seekHide')
+})
