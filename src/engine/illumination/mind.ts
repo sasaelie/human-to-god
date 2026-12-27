@@ -105,8 +105,9 @@ export function recordIntention(human: Human, view: AgentPerception, decision: A
     const old = mind.occupation
     mind.occupation = { focus, since: old?.focus === focus ? old.since : view.time,
       attempted: { ...old?.attempted, [focus]: view.time } }
-    if (intention.survey) mind.survey = { ...intention.survey }
   }
+  // Looking for safety can use a frontier without opening a voluntary project.
+  if (intention?.survey && committed) mind.survey = { ...intention.survey }
   const visited = mind.visited ??= []
   if (!visited.some(place => Math.hypot(view.x - place.x, view.y - place.y) < 5)) {
     visited.push({ x: view.x, y: view.y })

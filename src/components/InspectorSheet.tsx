@@ -24,13 +24,13 @@ import { recent, SIGHTING_SECONDS, WARNING_SECONDS } from '../engine/brain/colle
 import type { MaterialAction } from '../types/materials'
 import type { NeuralKind, SleepMemory } from '../types/neural'
 import { sleepThresholds } from '../engine/brain/sleepLearning'
-import { THERMAL_STRAIN_DAMAGE } from '../engine/exposure'
 import { biologicalAge, effectiveStrength, ILLUMINATION_YEARS } from '../engine/humanLife'
 import { PHYSIOLOGY } from '../engine/constants'
+import { THERMAL_STRAIN_DAMAGE, vitalAlerts } from '../engine/vitals'
 import { animalNames, type FamilyDetails } from '../engine/family'
 import { formatIslandDate, formatIslandDuration } from './worldDate'
 import { ObservedResources } from './ObservedResources'
-import { HumanVitals } from './HumanVitals'
+import { HumanVitals, readGauges } from './HumanVitals'
 import { FamilyPanel } from './FamilyPanel'
 import { formatIndividualAge } from './formatIndividualAge'
 import { SpeechPanel, type Speak } from './SpeechPanel'
@@ -154,7 +154,7 @@ export function TraitProfile({ dna }: { dna: DNA }) {
 }
 
 const experiencedBenefits = [
-  ['hungerRelief', 'faim apaisée'], ['thirstRelief', 'soif apaisée'],
+  ['hungerRelief', 'nutrition améliorée'], ['thirstRelief', 'hydratation améliorée'],
   ['energyRelief', 'énergie retrouvée'], ['healthRelief', 'santé améliorée'],
 ] as const
 
@@ -460,7 +460,8 @@ function ThermalConditions({ human, nearbyClimate, canopyCover, objectCover }: {
   const load = human.thermalLoad ?? 0
   const magnitude = Math.abs(load)
   const consequence = Math.round(magnitude) === 0 ? 'Son corps est à l’équilibre.' :
-    load < 0 ? 'Le froid augmente sa faim et le coût de ses efforts.' : 'La chaleur augmente ses besoins en eau.'
+    load < 0 ? 'Le froid accélère la baisse de sa nutrition et de son énergie.' :
+      'Le corps perd son eau et son énergie plus vite par forte chaleur.'
   return <section className="natural-details obs-thermal">
     <h3>Ce que ressent {human.name}</h3>
     <p>{consequence} {magnitude > THERMAL_STRAIN_DAMAGE && 'Cette exposition menace sa santé.'}</p>
@@ -535,6 +536,7 @@ function InspectorContent({
   }, [activeTab, illuminated])
   const strain = Math.round(human.thermalLoad ?? 0)
   const sensation = strain < 0 ? 'Froid ressenti' : strain > 0 ? 'Chaleur ressentie' : 'Confort thermique'
+  const alerts = vitalAlerts(human).slice(0, 3)
   const firstGeneration = human.generation === 1 && human.parentIds === null
 
   function showJournal() {
@@ -567,11 +569,14 @@ function InspectorContent({
         </div>
         <CloseObservation onClose={onClose} />
       </header>
-      <HumanVitals human={human} />
-      <dl className="obs-exposure" aria-label="Exposition à la météo">
-        <div><dt><Droplets aria-hidden="true" size={14} />Humidité corporelle</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
-        <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
-      </dl>
+      <HumanVitals readings={readGauges(human)} />
+      <section className="obs-exposure" aria-label="État du corps">
+        {alerts.length > 0 && <p className="obs-vital-alert" role="status">{alerts.join(' · ')}</p>}
+        <dl aria-label="Exposition à la météo">
+          <div><dt><Droplets aria-hidden="true" size={14} />Corps mouillé</dt><dd>{Math.round(human.wetness ?? 0)} %</dd></div>
+          <div><dt><Thermometer aria-hidden="true" size={14} />{sensation}</dt><dd>{strain ? `${Math.abs(strain)}/100` : 'Stable'}</dd></div>
+        </dl>
+      </section>
       <div ref={tabList} className="obs-tabs" role="tablist" aria-label="Informations individuelles">
         {tabs.map((tab, index) => (
           <button type="button" role="tab" key={tab} id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
@@ -615,7 +620,9 @@ function InspectorContent({
                 </section>}
                 <section className="natural-details"><h3>Reproduction</h3>
                   <dl><div><dt>Sexe</dt><dd>{humanSex(human) === 'female' ? 'Féminin' : 'Masculin'}</dd></div></dl>
-                  <p>Deux adultes de sexes différents, sans parenté proche et âgés d’au moins {PHYSIOLOGY.adultAge} ans, à {PHYSIOLOGY.reproductionRadius} cases de distance au plus, peuvent avoir un enfant si chacun a plus de {PHYSIOLOGY.reproductionMinHealth} de santé, moins de {PHYSIOLOGY.reproductionMaxHunger} de faim, moins de {PHYSIOLOGY.reproductionMaxThirst} de soif et plus de {PHYSIOLOGY.reproductionMinEnergy} d’énergie. Chacun doit choisir de rejoindre l’autre. Une blessure, un danger ressenti ou un abri sans place pour le nouveau-né peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
+                  <p>Deux adultes de sexes différents, sans parenté proche et âgés d’au moins {PHYSIOLOGY.adultAge} ans, doivent choisir de se rejoindre à {PHYSIOLOGY.reproductionRadius} cases de distance au plus.</p>
+                  <p>Chacun doit avoir plus de {PHYSIOLOGY.reproductionMinHealth} en santé, plus de {100 - PHYSIOLOGY.reproductionMaxHunger} en nutrition, plus de {100 - PHYSIOLOGY.reproductionMaxThirst} en hydratation et plus de {PHYSIOLOGY.reproductionMinEnergy} en énergie.</p>
+                  <p>Les privations, le froid, la chaleur, un danger ressenti ou un abri sans place pour le nouveau-né peuvent interrompre la rencontre. Après la naissance, chacun attend {formatIslandDuration(PHYSIOLOGY.reproductionCooldown)}.</p>
                   {human.courtship && <p>Souhaite se rapprocher de {contacts[human.courtship.targetId] ?? human.courtship.targetId}.</p>}
                   {human.reproductionCooldown > 0 && <p>Repos restant pour {human.name} · {formatIslandDuration(human.reproductionCooldown)}</p>}
                 </section>

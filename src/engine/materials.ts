@@ -498,7 +498,7 @@ export function breakBarkGuard(world: World, human: Human): void {
   if (piece) breakPiece(world, human, piece, 0.45)
 }
 
-const gestureEffort = { take: 0.35, drop: 0, wear: 0.35, detach: 0.35, rub: 0.8, join: 1 } as const satisfies Record<MaterialAction['gesture'], number>
+export const gestureEffort = { take: 0.35, drop: 0, wear: 0.35, detach: 0.35, rub: 0.8, join: 1 } as const satisfies Record<MaterialAction['gesture'], number>
 
 /** Locally visible gestures; no potential reward, future transformation or target behind water is exposed. */
 function loosePiece(object: MaterialObject): boolean {

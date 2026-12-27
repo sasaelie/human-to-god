@@ -18,12 +18,12 @@
 .map-person h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 1.24rem/1.1 var(--display); }
 .map-person button { display: flex; align-items: center; justify-content: center; pointer-events: auto; }
 .map-person__clear { width: 40px; min-height: 40px; flex-shrink: 0; color: #cad7d3; }
-.map-person__vitals { display: grid; gap: 7px; padding: 0 12px 9px; margin: 0; }
+.map-person__vitals { display: grid; gap: 7px; padding: 0 10px 9px; margin: 0; }
 .map-person__vitals > div { position: relative; display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 4px; }
-.map-person__vitals dt { display: inline-flex; gap: 6px; align-items: center; font-size: .73rem; }
+.map-person__vitals dt { display: inline-flex; gap: 4px; align-items: center; font-size: .73rem; }
 .map-person__vitals dd { margin: 0; }
 .map-person__vitals .obs-number { font-size: .74rem; }
-.map-person__vitals small { position: absolute; clip-path: inset(50%); }
+.map-person__vitals small { position: absolute; left: 0; clip-path: inset(50%); }
 .map-person__vitals .obs-track { position: absolute; inset: auto 0 0; height: 2px; }
 .map-person__inspect { width: 100%; gap: 5px; min-height: 38px; border-top: 1px solid #b6c8c42c; color: #b7e0e5; font: 600 .77rem var(--sans, sans-serif); }
 .map-person button:focus-visible { outline-offset: -3px; border-radius: 8px; }
@@ -40,8 +40,15 @@
   .map-person__vitals { gap: 2px; padding-bottom: 5px; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
-  .map-person { width: 188px; }
-  .map-person__vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+  .map-person { width: 234px; }
+  .map-person__vitals { grid-template-columns: 1.15fr 1fr; gap: 4px 10px; padding-inline: 8px; }
   .map-person__vitals dt { gap: 3px; font-size: .68rem; }
   .map-person__vitals dt svg { width: 11px; }
+}
+@media (orientation: landscape) and (max-width: 500px) {
+  .map-person__vitals dt svg { display: none; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  .map-person h2 { margin-right: 68px; }
+  .map-person__inspect { position: absolute; top: 0; right: 44px; width: 68px; border-top: 0; }
 }

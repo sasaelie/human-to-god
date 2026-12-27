@@ -82,8 +82,10 @@
 .obs-close { flex: none; margin: -4px -7px 0 0; align-self: flex-start; width: 42px; height: 42px; display: grid; place-items: center; background: transparent; color: #d8e1d9; border: 1px solid transparent; border-radius: 50%; }
 .obs-close:hover { background: #c7ddcf12; }
 .obs-dialog :focus-visible { outline: 2px solid #e9c485; outline-offset: -2px; }
-.obs-vitals { margin: 0 21px; padding: 11px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--obs-edge); }
-.obs-exposure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; padding: 7px 0; margin: 0 21px 4px; }
+.obs-vitals { margin: 0 21px; padding: 11px 0; display: grid; grid-template-columns: 1fr 1.15fr 1.35fr 1fr; border-block: 1px solid var(--obs-edge); }
+.obs-exposure { padding: 7px 0; margin: 0 21px 4px; }
+.obs-exposure dl { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.obs-vital-alert { margin: 0 0 5px; font-size: .75rem; font-weight: 500; color: #f7c693; }
 .obs-exposure div, .obs-exposure dt { display: flex; align-items: center; gap: 4px; }
 .obs-exposure dt { color: var(--obs-muted); font-size: .72rem; }
 .obs-exposure dt svg { color: var(--obs-cyan); }
@@ -93,9 +95,15 @@
 .obs-vitals > div:last-child { padding-right: 0; }
 .obs-dialog dt, .obs-dialog dd { margin: 0; }
 .obs-vitals dt, .obs-traits dt, .obs-census dt, .obs-holders dt, .obs-ecology dt { display: flex; align-items: center; gap: 6px; }
-.obs-vitals dt { font-size: .75rem; color: #d4dfd8; }
-.obs-vitals .obs-number { display: block; line-height: 1.5; margin: 2px 0 3px; font-size: .96rem; }
+.obs-vitals dt { font-size: .75rem; color: #d4dfd8; gap: 4px; }
+.obs-vitals .obs-number { line-height: 1.5; margin: 2px 0 3px; font-size: .96rem; }
 .obs-vitals small { color: #a9b8b2; font-size: .64rem; padding-left: 2px; }
+.human-gauge .obs-number { display: flex; align-items: baseline; color: var(--gauge-warning, inherit); }
+.human-gauge .obs-number svg { align-self: center; margin-left: 4px; }
+.human-gauge[data-level="watch"] { --gauge-warning: #f5dba8; }
+.human-gauge[data-level="low"] { --gauge-warning: #f9b37e; }
+.human-gauge:is([data-level="critical"], [data-level="empty"]) { --gauge-warning: #ff9a8d; }
+.human-gauge:is([data-level="critical"], [data-level="empty"]) .obs-track { background: #e668564a; }
 .obs-track { display: block; height: 3px; border-radius: 4px; background: #c6d6cf28; overflow: hidden; }
 .obs-track > i { display: block; height: 100%; border-radius: inherit; background: #82b5ad; }
 .obs-tabs { margin: 0 20px; display: flex; flex: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; border-bottom: 1px solid var(--obs-edge); }
@@ -347,6 +355,14 @@
 @media (max-width: 610px) and (max-height: 700px) {
   .obs-inspector[data-profile] { height: 90dvh; }
 }
+@media (max-width: 369px) {
+  .obs-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+  .obs-vitals > div { display: flex; align-items: baseline; justify-content: space-between; padding: 0 0 5px; position: relative; border: 0; }
+  .obs-vitals .obs-track { position: absolute; inset: auto 0 0; }
+  .obs-vitals .obs-number { margin: 0; font-size: .83rem; }
+  .obs-vitals small { position: absolute; left: 0; clip-path: inset(50%); }
+  .obs-exposure dl { gap: 4px 9px; }
+}
 @media (min-width: 540px) and (max-height: 500px) {
   .obs-inspector[open][data-profile] {
     display: grid;
@@ -363,7 +379,7 @@
   .obs-inspector[data-profile] .obs-head { grid-area: 1 / 1; padding-inline: 12px; }
   .obs-inspector[data-profile] .obs-vitals { grid-area: 2 / 1; grid-template-columns: repeat(2, 1fr); margin-inline: 12px; gap: 5px 0; }
   .obs-inspector[data-profile] .obs-vitals > div:nth-child(odd) { border-left: none; padding-left: 0; }
-  .obs-inspector[data-profile] .obs-exposure { grid-area: 3 / 1; margin-inline: 12px; align-content: start; overflow-y: auto; }
+  .obs-inspector[data-profile] .obs-exposure { grid-area: 3 / 1; margin-inline: 12px; overflow-y: auto; }
   .obs-inspector[data-profile] .obs-actions { grid-area: 4 / 1; padding-inline: 12px; }
   .obs-inspector .obs-tabs { grid-area: 1 / 2 / 5; margin: 0 12px; align-self: start; }
   .obs-inspector .obs-tabs button { min-height: 44px; }

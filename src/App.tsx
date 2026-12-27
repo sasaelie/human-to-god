@@ -13,6 +13,7 @@ import { CompassRose } from './components/CompassRose'
 import { GodDock, initialChoices } from './components/GodDock'
 import { InspectorSheet, type HumanInspection } from './components/InspectorSheet'
 import { SelectedHumanPanel, type SelectedHuman } from './components/SelectedHumanPanel'
+import { readGauges } from './components/HumanVitals'
 import { LandmarkInspector, surveyLandmark, type LandmarkView } from './components/LandmarkInspector'
 import type { LandmarkHit } from './renderer/landmarkIllustration'
 import { MaterialInspector, materialDetails, summarizeObject, type MaterialLink, type MaterialSubject } from './components/MaterialInspector'
@@ -57,13 +58,10 @@ function entityCounts(world: World) {
 function readSelectedHuman(world: World, id: string, previous: SelectedHuman | null = null): SelectedHuman | null {
   const human = world.humans.find(candidate => candidate.id === id && candidate.health > 0)
   if (!human) return null
-  const health = Math.round(human.health)
-  const hunger = Math.round(human.hunger)
-  const thirst = human.thirst === undefined ? undefined : Math.round(human.thirst)
-  const energy = Math.round(human.energy)
-  if (previous?.id === id && previous.name === human.name && previous.health === health &&
-      previous.hunger === hunger && previous.thirst === thirst && previous.energy === energy) return previous
-  return { id, name: human.name, health, hunger, thirst, energy }
+  const readings = readGauges(human)
+  if (previous?.id === id && previous.name === human.name && readings.every(({ value, level }, i) =>
+    previous.readings[i].value === value && previous.readings[i].level === level)) return previous
+  return { id, name: human.name, readings }
 }
 
 type Observation = ({ kind: 'person' } & HumanInspection) |

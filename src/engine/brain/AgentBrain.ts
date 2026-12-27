@@ -74,9 +74,10 @@ export interface AgentPerception extends Readonly<Position> {
   readonly illuminationProject?: ProjectPerception
   readonly travelSpeed?: number
   readonly availableStrength?: number
-  readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number }
+  readonly anticipatedRelief?: { direction: Readonly<Position>; waypoint?: Readonly<Position>; score: number; improvesStrain?: boolean }
   readonly recoveringInPlace?: boolean
   readonly restSites?: readonly import('../exposure').RestSite[]
+  readonly restHere?: { readonly sleepRate: number; readonly damageRate: number; readonly relievesStrain: boolean }
   readonly neuralContext?: Readonly<NeuralContext>
   readonly neuralMemory?: NeuralMemory
   readonly materialOptions?: readonly Readonly<MaterialOpportunity>[]
@@ -86,6 +87,8 @@ export interface AgentPerception extends Readonly<Position> {
   /** The person is standing in flames during this decision. */
   readonly onBurningGround?: boolean
   readonly thermalLoad?: number
+  readonly smokeLoad?: number
+  readonly sleepDebt?: number
   readonly thermalPrediction?: number
   readonly thirst?: number
   readonly waterKnowledge?: Readonly<Record<WaterKind, Readonly<Knowledge>>>

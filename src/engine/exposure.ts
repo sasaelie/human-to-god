@@ -10,9 +10,14 @@ import { materialPosition, materialShelterAt } from './materials'
 import { radiantHeat, type FireHeat } from './fireHeat'
 import { canEnterHut, shelteredHut } from './hutStructure'
 import { aboardCanoe } from './illumination/canoes'
-import { DECISION_SECONDS, PHYSIOLOGY } from './constants'
+import { DECISION_SECONDS } from './constants'
 import { canSeeAcrossRelief } from './sight'
-import { caveSmokeAt } from './caveSmoke'
+import { breatheCaveAir, caveSmokeAt } from './caveSmoke'
+import { SIGHT_RADIUS } from './systems/perceptionIndex'
+import { sleepEnergyRate } from './humanMetabolism'
+import { MAX_THERMAL_DAMAGE_PER_SECOND, THERMAL_STRAIN_DAMAGE } from './vitals'
+
+export { MAX_THERMAL_DAMAGE_PER_SECOND, THERMAL_STRAIN_DAMAGE }
 
 interface Crown {
   tree: ForestTree
@@ -76,10 +81,7 @@ function outdoorCover(world: World, x: number, y: number, exclude?: MaterialObje
   return 1 - (1 - canopy) * (1 - shelter)
 }
 
-export const THERMAL_STRAIN_DAMAGE = 55
 const exchangeRate = 18 / SECONDS_PER_DAY
-const maximumDailyThermalDamage = 120
-export const MAX_THERMAL_DAMAGE_PER_SECOND = maximumDailyThermalDamage / SECONDS_PER_DAY
 
 /** Integrate only the part of an exponential body-load curve above the given threshold. */
 function loadAbove(start: number, end: number, target: number, seconds: number, threshold: number): number {
@@ -111,39 +113,51 @@ export interface RestSite extends Position {
   energyGain: number
   healthSaved: number
   immediateHealthSaved?: number
+  /** Does staying here actually bring the body back below the damage threshold? */
+  relievesStrain?: boolean
+  improvesStrain?: boolean
   sleepRate: number
 }
 
 /** Compare staying exposed with a nearby visible place to rest under the current weather. */
-export function observeRestSites(world: World, human: Human, directions: readonly Position[]): RestSite[] | undefined {
+export function observeRestSites(world: World, human: Human, directions: readonly Position[]) {
   if (Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
   const climate = climateOf(world)
   const interval = 15 * DECISION_SECONDS
-  const rest = (point: Position, duration = interval) => updateBodyExposure(world, { ...human, x: point.x, y: point.y,
-    activity: 'sleeping', moveDirection: undefined }, climate, duration)
+  function rest(point: Position, duration = interval) {
+    const body: Human = { ...human, x: point.x, y: point.y, activity: 'sleeping', moveDirection: undefined }
+    const exposure = updateBodyExposure(world, body, climate, duration)
+    const healthLoss = exposure.healthLoss + breatheCaveAir(world, body, duration)
+    const sleepRate = sleepEnergyRate(body, exposure.restEfficiency)
+    return { healthLoss, sleepRate, gain: Math.min(100 - body.energy, duration * sleepRate),
+      relievesStrain: Math.abs(body.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE,
+      improvesStrain: Math.abs(body.thermalLoad ?? 0) + 1 < Math.abs(human.thermalLoad ?? 0) }
+  }
   const current = rest(human)
   let immediateLoss: number | undefined
   const sites: RestSite[] = []
   function consider(point: Position) {
     const distance = Math.hypot(point.x - human.x, point.y - human.y)
-    if (distance < 0.1 || distance > 8 || !canSeeAcrossRelief(world, human, point) ||
+    if (distance < 0.1 || distance > SIGHT_RADIUS || !canSeeAcrossRelief(world, human, point) ||
         !canEnterCave(world, human, point) || !canEnterHut(world, human, point)) return
     const cell = Math.floor(point.y) * world.width + Math.floor(point.x)
     if (world.fires?.some(fire => fire.cell === cell && fire.fuel > 0 && fire.intensity > 0) ||
         caveSmokeAt(world, point.x, point.y, human) > 0.14) return
     const alternative = rest(point)
-    const energyGain = interval * PHYSIOLOGY.sleepEnergyPerSecond * (alternative.restEfficiency - current.restEfficiency)
+    const energyGain = alternative.gain - current.gain
     const healthSaved = current.healthLoss - alternative.healthLoss
     // A longer walk will be priced using the route the traveller can actually follow.
     if (healthSaved < 0 || (energyGain <= 0 && healthSaved === 0)) return
     const immediateHealthSaved = healthSaved <= 0 ? 0 :
       (immediateLoss ??= rest(human, DECISION_SECONDS).healthLoss) - rest(point, DECISION_SECONDS).healthLoss
-    sites.push({ x: point.x, y: point.y, energyGain, healthSaved, immediateHealthSaved, sleepRate: PHYSIOLOGY.sleepEnergyPerSecond * alternative.restEfficiency })
+    sites.push({ x: point.x, y: point.y, energyGain, healthSaved, immediateHealthSaved, sleepRate: alternative.sleepRate,
+      relievesStrain: alternative.relievesStrain, improvesStrain: alternative.improvesStrain })
   }
   for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
   for (const cave of worldCaves(world)) consider(cave)
   for (const hut of world.huts ?? []) consider(hut)
-  return sites.length ? sites : undefined
+  return { restSites: sites.length ? sites : undefined,
+    restHere: { sleepRate: current.sleepRate, damageRate: current.healthLoss / interval, relievesStrain: current.relievesStrain } }
 }
 
 /** Project the effect of current, visible conditions on a copy of the person's body. */
@@ -170,7 +184,8 @@ export function anticipateExposure(world: World, human: Human, directions: reado
   }
   if (direction && current - best > 1) {
     // The benefit was measured at this point. Faster bodies must stop there to reassess it.
-    return { anticipatedRelief: { direction, waypoint: { x: human.x + direction.x, y: human.y + direction.y }, score: (current - best) / 20 } }
+    return { anticipatedRelief: { direction, waypoint: { x: human.x + direction.x, y: human.y + direction.y },
+      improvesStrain: best + 1 < Math.abs(human.thermalLoad ?? 0), score: (current - best) / 20 } }
   }
   if (Math.abs(human.thermalLoad ?? 0) - current > 1 && worst - current > 1) return { recoveringInPlace: true as const }
 }
@@ -284,7 +299,7 @@ export function updateBodyExposure(world: World, human: Human, climate: WeatherC
   const heat = positiveMean / 100, cold = Math.max(0, positiveMean - mean) / 100
   const dose = loadAbove(previous, human.thermalLoad, target, seconds, THERMAL_STRAIN_DAMAGE) +
     loadAbove(-previous, -human.thermalLoad, -target, seconds, THERMAL_STRAIN_DAMAGE)
-  const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * maximumDailyThermalDamage / SECONDS_PER_DAY
+  const healthLoss = dose / (100 - THERMAL_STRAIN_DAMAGE) * MAX_THERMAL_DAMAGE_PER_SECOND
   const restEfficiency = (1 - coldAir * (0.14 + 0.48 * meanWetness / 100 + 0.32 * Math.min(1, wind / 36))) * (1 - heat * 0.55)
   return { ambientExchange, retention: decay, restEfficiency, heat, cold, healthLoss }
 }

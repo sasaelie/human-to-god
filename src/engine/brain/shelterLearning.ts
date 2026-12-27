@@ -7,7 +7,9 @@ import { shelteredCave } from '../caves'
 import { canopyCoverAt, coverAt, isWadingAt } from '../exposure'
 import { cellAt } from '../disasterTerrain'
 import { logHuman } from '../islandJournal'
-import { canBind, materialNames, previewMaterialPickup, type BindingPiece, materialShelterAt, supportedArea } from '../materials'
+import { canBind, gestureEffort, materialNames, previewMaterialPickup, type BindingPiece, materialShelterAt, supportedArea } from '../materials'
+import { DECISION_SECONDS } from '../constants'
+import { bodySignals, injuryForecast } from './bodySignals'
 
 const perceptible = 0.025
 const list = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
@@ -151,6 +153,19 @@ export function shelterChoice(view: AgentPerception): { action: MaterialAction; 
     }
   }
   if (!action) return
+  if (!assembled && memory.source === 'revelation') {
+    // At most two pieces form the proposed roof. A roof already in hand is free to put down.
+    const whole = pickups.some(piece => piece.id === action.targetId && piece.kinds.length === materials.length)
+    const takes = whole ? 1 : Math.max(0, 2 - held.filter(piece => missingKinds(materials, piece.kinds) !== undefined).length)
+    const joins = whole ? 0 : 1
+    const work = (takes + joins) * DECISION_SECONDS
+    const state = bodySignals(view)
+    if (view.energy < takes * gestureEffort.take + joins * gestureEffort.join + work * state.energyRate ||
+        injuryForecast(state, work).total >= view.health) return
+    // A very small improvement cannot justify spending the last reserves on assembly.
+    const stay = Math.min(15, state.waterTime, state.foodTime) - work
+    if (state.alarm && gain * stay < work * 0.5) return
+  }
   const wet = (view.neuralContext?.wetness ?? 0) / 100, cold = Math.max(0, -(view.thermalLoad ?? 0) / 100)
   const score = memory.expectedRelief * (1 + wet + cold) * (1 - (view.neuralContext?.canopyCover ?? 0))
   return { action, score }

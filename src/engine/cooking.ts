@@ -252,7 +252,7 @@ export function resolveMeal(world: World, human: Human, action: MealAction): Mea
   human.activity = 'acting'
   const deltaHunger = human.hunger - hunger
   const relief = Math.round(-deltaHunger)
-  const effect = relief > 0 ? ` Sa faim a diminué de ${relief} points.` : ''
+  const effect = relief > 0 ? ` Sa nutrition a augmenté de ${relief} points.` : ''
   logHuman(human, `A mangé de la viande ${stage === 'cooked' ? 'cuite' : 'crue'}.${effect}`, world)
   return { stage, deltaHunger, deltaEnergy: human.energy - energy }
 }

@@ -189,7 +189,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,
     ...(human.illuminatedAtAge !== undefined && { illuminated: true, ...anticipateExposure(world, human, walkableDirections),
-      restSites: observeRestSites(world, human, walkableDirections) }),
+      ...observeRestSites(world, human, walkableDirections) }),
     senses: perceiveSenses(world, human, nearby, walkableDirections, surroundings.held),
     meals: perceiveMeals(world, human, surroundings, SIGHT_RADIUS),
     materialOptions,
@@ -202,6 +202,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     onBurningGround: world.fires?.some(fire => fire.fuel > 0 && fire.intensity > 0 &&
       fire.cell === Math.floor(human.y) * world.width + Math.floor(human.x)),
     thermalLoad: human.thermalLoad ?? 0,
+    smokeLoad: human.smokeLoad ?? 0,
+    sleepDebt: human.sleepDebt ?? 0,
     neuralMemory: human.neuralMemory && cloneNeuralMemory(human.neuralMemory),
     thirst: human.thirst ?? HYDRATION.initialThirst,
     waterKnowledge: { fresh_water: perceivedNourishment(human, 'fresh_water', waterKnowledge.fresh_water), salt_water: { ...waterKnowledge.salt_water } },
@@ -408,8 +410,8 @@ function drink(world: World, human: Human, site: DrinkSite, brain: AgentBrain, e
     action: 'drink', kind: site.kind, position: { x: site.x, y: site.y }, deltaThirst, deltaHealth, deltaHunger: 0,
   }, brain, emit, context)
   const effect: string[] = []
-  if (deltaThirst < 0) effect.push(`sa soif a diminué de ${amount(-deltaThirst)}`)
-  if (deltaThirst > 0) effect.push(`sa soif a augmenté de ${amount(deltaThirst)}`)
+  if (deltaThirst < 0) effect.push(`son hydratation a augmenté de ${amount(-deltaThirst)}`)
+  if (deltaThirst > 0) effect.push(`son hydratation a diminué de ${amount(deltaThirst)}`)
   if (deltaHealth < 0) effect.push(`sa santé a baissé de ${amount(-deltaHealth)}`)
   const source = site.kind === 'fresh_water' ? 'douce' : 'salée'
   logHuman(human, `A bu de l’eau ${source}${effect.length ? `, ${effect.join(' et ')}` : ''}.`, notable ? world : undefined)
@@ -764,8 +766,8 @@ export function applyDecision(
     noteConsumption(outcome, target.kind, deltaHunger, deltaEnergy, deltaHealth)
     const notable = learn(world, human, { kind: target.kind, position, deltaHealth, deltaHunger, deltaEnergy, action: 'taste' }, brain, emit, context)
     const effect = deltaHealth < 0 ? ` et perdu ${amount(-deltaHealth)} points de santé`
-      : deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
-    const energy = deltaEnergy > 0 ? ` et repris ${amount(deltaEnergy)} points d’énergie` : ''
+      : deltaHunger < 0 ? ` et repris ${amount(-deltaHunger)} points de nutrition` : ''
+    const energy = deltaEnergy > 0 ? ` et ${deltaHunger < 0 ? '' : 'repris '}${amount(deltaEnergy)} points d’énergie` : ''
     logHuman(human, `A goûté ${nouns[target.kind]}${effect}${energy}.`, notable ? world : undefined)
   } else if (target.kind === 'prey') {
     if (human.energy < WILDLIFE.huntAttemptEnergy) return
@@ -774,7 +776,7 @@ export function applyDecision(
     if (caught) noteConsumption(outcome, 'prey', deltaHunger, human.energy - beforeEnergy, human.health - beforeHealth)
     else outcome.state = 'performed'
     const notable = learn(world, human, { kind: target.kind, position, deltaHealth: human.health - beforeHealth, deltaHunger, deltaEnergy: human.energy - beforeEnergy, action: 'hunt' }, brain, emit, context)
-    const effect = deltaHunger < 0 ? ` et réduit sa faim de ${amount(-deltaHunger)}` : ''
+    const effect = deltaHunger < 0 ? ` et repris ${amount(-deltaHunger)} points de nutrition` : ''
     logHuman(human, caught ? `A capturé une proie${effect}.` : 'A tenté de chasser une proie qui lui a échappé.', notable ? world : undefined)
   } else {
     // An actual bite already supplied the outcome for this pair during this tick.

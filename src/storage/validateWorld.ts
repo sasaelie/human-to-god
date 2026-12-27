@@ -271,7 +271,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
         between(a.startedAt, 0, elapsedSeconds) && optional(a.retryAt, nonNegative))) return false
   if (!optional(person.courtship, signal => record(signal) && text(signal.targetId) && signal.targetId !== person.id &&
       between(signal.at, 0, elapsedSeconds) && gauge(signal.healthAtChoice))) return false
-  if (!optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
+  if (!optional(person.sleepDebt, gauge) || !optional(person.smokeLoad, dose => between(dose, 0, 1)) ||
       !validSensoryMemory(person.sensoryMemory, elapsedSeconds, point => inside({ ...point }))) return false
   if (!optional(person.apparitionMemory, memory => record(memory) &&
       optional(memory.fright, sight => encounter(sight) && between(sight.strength, 0, 1)) &&

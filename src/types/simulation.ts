@@ -130,6 +130,8 @@ export interface Human extends Entity {
   health: number
   hunger: number
   thirst?: number
+  /** Sleep pressure from 0 to 100. Absent in older worlds and initially zero. */
+  sleepDebt?: number
   /** Moisture on the body from 0 (dry) to 100 (soaked); missing in older worlds. */
   wetness?: number
   courtshipAttempt?: { targetId: string; startedAt: number; retryAt?: number }

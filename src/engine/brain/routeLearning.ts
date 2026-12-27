@@ -1,4 +1,5 @@
-import { THERMAL_STRAIN_DAMAGE } from '../exposure'
+import { needsProtection } from './bodySignals'
+import { reducedEffort, sleepThreshold } from '../vitals'
 import { PHYSIOLOGY } from '../constants'
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
@@ -53,9 +54,8 @@ export function localPassages(human: Human): number[] | undefined {
 
 /** Recording a journey is always useful. An optional bias may not divert a body in distress. */
 export function canAdjustRoute(view: AgentPerception): boolean {
-  return Math.max(view.hunger, view.thirst ?? 0) < PHYSIOLOGY.criticalNeed && view.health >= 40 &&
-    view.energy >= PHYSIOLOGY.fatigueThreshold && Math.abs(view.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE &&
-    !view.onBurningGround && (view.senses?.air?.pressure ?? 0) < 0.16
+  return Math.max(view.hunger, view.thirst ?? 0) < PHYSIOLOGY.criticalNeed && view.health >= reducedEffort.health &&
+    view.energy >= PHYSIOLOGY.fatigueThreshold && (view.sleepDebt ?? 0) < sleepThreshold.start && !needsProtection(view)
 }
 
 /** Use only to break ties among reachable routes. No proposal can create a route. */

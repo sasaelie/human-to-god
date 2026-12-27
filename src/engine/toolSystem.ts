@@ -1,3 +1,4 @@
+import { HIDE_EXTRACTION_ENERGY } from './constants'
 import type { BerryKind, Human, PredatorSpecies, World } from '../types/simulation'
 import type { CraftExperience, EntityExperience, ToolDecision } from './brain/AgentBrain'
 import { logHuman } from './brain/cognitiveMemory'
@@ -42,7 +43,7 @@ export function useTool(
   if (human.health <= 0 || !world.humans.includes(human)) return
   const basket = human.basket
   if (decision.type === 'takeHide') {
-    const effort = 4
+    const effort = HIDE_EXTRACTION_ENERGY
     if (human.energy < effort || typeof decision.targetId !== 'string') return
     const body = hideWithinReach(world, human, decision.targetId)
     if (!body) return

@@ -1,9 +1,9 @@
 import { ChevronRight, X } from 'lucide-react'
 import type { Human } from '../types/simulation'
-import { HumanVitals } from './HumanVitals'
+import { HumanVitals, type readGauges } from './HumanVitals'
 import './selected-human.css'
 
-export type SelectedHuman = Pick<Human, 'id' | 'name' | 'health' | 'hunger' | 'thirst' | 'energy'>
+export type SelectedHuman = Pick<Human, 'id' | 'name'> & { readings: ReturnType<typeof readGauges> }
 
 export function SelectedHumanPanel({ human, onInspect, onClear }: {
   human: SelectedHuman
@@ -18,7 +18,7 @@ export function SelectedHumanPanel({ human, onInspect, onClear }: {
           <X size={15} aria-hidden="true" />
         </button>
       </header>
-      <HumanVitals human={human} compact />
+      <HumanVitals readings={human.readings} compact />
       <button type="button" className="map-person__inspect" aria-label={`Fiche de ${human.name}`} aria-haspopup="dialog" onClick={onInspect}>
         Fiche <ChevronRight size={14} aria-hidden="true" />
       </button>

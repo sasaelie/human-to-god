@@ -4,6 +4,7 @@ import type { Human } from '../../types/simulation'
 import type { MaterialAction } from '../../types/materials'
 import type { ActionOutcome } from '../actionOutcome'
 import { materialNames } from '../materials'
+import { sleepThreshold } from '../vitals'
 
 const subjects: Record<PerceivedEntity['kind'], string> = {
   berry_safe: 'les baies ambrées', berry_toxic: 'les baies pourpres',
@@ -141,7 +142,8 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
     }
     case 'warnPeer': return decision.predatorId ? 'Je vais signaler le loup que je vois à cette personne.' : 'Je vais montrer à cette personne où la morsure a eu lieu.'
     case 'rally': return 'Je vais essayer un geste commun avec les autres.'
-    case 'sleep': return view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
+    case 'sleep': return (view.sleepDebt ?? 0) >= sleepThreshold.start ? 'Je manque de sommeil. Je vais dormir ici.' :
+      view.energy < 40 ? 'Je manque d’énergie. Je vais dormir.' : 'Je vais essayer de dormir ici.'
     case 'weave': return 'Je vais essayer de tresser ces fibres.'
     case 'makeGuard': return 'Je vais essayer de façonner cette écorce.'
     case 'takeHide': return decision.purpose ?

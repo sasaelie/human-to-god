@@ -294,6 +294,14 @@ La vue locale distingue un renard d’un loup. Pour un loup, le cerveau tient co
 
 Lorsque ses besoins lui laissent du temps, l’Illuminé peut choisir un site sec, rejoindre une grotte ou rassembler des matériaux compatibles, les porter, les assembler et déposer leur structure. Il peut revenir constater la protection de son ouvrage sous les précipitations et envisager de le renforcer. La fiche donne l’intention du moment. Les six dernières décisions sont conservées dans le journal individuel et, au décès, avec la cause physique. Ces souvenirs ne confèrent aucune expérience à un autre habitant. Les anciennes sauvegardes commencent à enregistrer les intentions à la reprise.
 
+### Le corps guide les décisions (0.24.0)
+
+La fiche et le suivi affichent quatre réserves de 0 à 100. Plus la valeur est haute, mieux va l’habitant. La santé représente sa vie. La nutrition et l’hydratation sont les compléments des déficits de faim et de soif conservés dans les sauvegardes. L’énergie représente sa capacité à soutenir un effort. Elle peut tomber à zéro sans tuer le personnage. Le froid, la chaleur, les vêtements mouillés, la fumée et le manque de sommeil expliquent les écarts entre deux corps apparemment semblables.
+
+Les réserves modifient l’effort, la récupération et le temps de trajet. Une nouvelle perception peut interrompre ou relancer une action. Un humain ordinaire compare ce qu’il a réellement appris. L’Illumination donne accès aux conséquences physiques prévues et aux coûts des gestes. Un abri posé au sol n’accompagne personne en chemin. Une peau portée suit son porteur. Les projets facultatifs et les préférences du modèle expérimental restent subordonnés aux urgences.
+
+Le [diagnostic, les sources et les essais comparatifs](PHYSIOLOGIE.md) précisent les seuils et les limites de ces approximations.
+
 ### Temps et subsistance en version 0.11.0
 
 | Durée sur l’île | À ×1 | À ×50 |

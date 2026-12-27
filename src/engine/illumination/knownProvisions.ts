@@ -1,8 +1,9 @@
 import { travelValue } from '../brain/routeLearning'
+import { bodySignals, injuryForecast, walkingDuration } from '../brain/bodySignals'
 import { foragingClues } from '../brain/foragingMemory'
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
-import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
+import { DECISION_SECONDS, HYDRATION, RESOURCES, WILDLIFE } from '../constants'
 import { materialReach } from '../materials'
 import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { SECONDS_PER_DAY } from '../worldUnits'
@@ -39,7 +40,7 @@ export interface Opportunity {
 }
 
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
-const pursuitAllowance = 4 * DECISION_SECONDS
+export const pursuitAllowance = 4 * DECISION_SECONDS
 const placeName = { water: 'un point d’eau', food: 'un lieu où trouver à manger' } as const
 export const safetyReserve = SECONDS_PER_DAY / 10
 
@@ -97,6 +98,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
   previous?: Readonly<SurvivalIntent>): { best?: Opportunity; returnSupply?: Opportunity; huntReserve?: number } {
   let best: Opportunity | undefined, fastest: Opportunity | undefined, returnSupply: Opportunity | undefined
   let huntReserve: number | undefined, bestRank = Infinity
+  const state = bodySignals(view)
   const riskHorizon = safetyReserve * (1 + view.dna.caution * 0.5 + (100 - view.health) / 100)
   function offer(target: Destination, decision: AgentDecision, seconds: number, extra: number, reason: string,
     riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true, evidence: Opportunity['evidence'] = 'seen',
@@ -106,18 +108,21 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     const learned = decision.type === 'move' && mode === 'land' && complete && riskCost === 0 && !committed
       ? 0.45 * travelValue(view, decision.direction) : 0
     // The estimated value can decide between routes. It cannot change a vital deadline or reserve.
-    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
+    const harm = decision.type === 'move' ? injuryForecast(state, seconds) : undefined
+    // A fatal projection cannot finance an outing. A visible last resort can still be
+    // approached when no safer choice exists, but do not chase a lethal, unverified lead.
+    const fatal = harm && harm.total >= view.health
+    if (fatal && evidence !== 'seen') return
+    const cost = seconds + extra + riskCost + (harm?.total ?? 0) - (committed ? DECISION_SECONDS : 0)
     const rank = cost - learned
     const option = { target, decision, seconds, cost, riskCost, complete, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
     if (!best || rank < bestRank) { best = option; bestRank = rank }
-    if (canBudget && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
+    if (canBudget && !fatal && (!returnSupply || cost < returnSupply.cost)) returnSupply = option
   }
   function canPursue(id: string | undefined, seconds: number): boolean {
-    // A real pursuit also spends energy getting to contact. Budget walking and the capture before setting off.
-    const exertion = PHYSIOLOGY.actionEnergyPerSecond * (1 + 0.5 * Math.abs(view.thermalLoad ?? 0) / 100)
-    const ongoing = id !== undefined && huntState?.id === id && huntState.retryAt === undefined
-    const expected = WILDLIFE.huntAttemptEnergy + (ongoing ? 0 : seconds * exertion)
+    // The remaining path still costs energy after the first step, especially if the prey fled.
+    const expected = WILDLIFE.huntAttemptEnergy + seconds * state.energyRate
     if (view.energy >= expected) return true
     // A sighting is a lead. It cannot force the traveller to wait for an animal they cannot see.
     if (id !== undefined) huntReserve = Math.min(huntReserve ?? Infinity, expected)
@@ -131,7 +136,10 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     let path = direct?.complete && !direct.dangerSeconds && !arrivalRisk(view, direct.destination)
       ? direct : routeTo(view, target, reach)
     if (path && path.distance <= 0.001) path = routeTo(view, target, 0)
-    if (!path || path.distance <= 0.001 || (options.hunt && !canPursue(target.id, path.seconds))) return
+    if (!path || path.distance <= 0.001) return
+    const travel = walkingDuration(state, path.seconds)
+    if (options.hunt && !canPursue(target.id, travel)) return
+    if (options.cutting && view.energy < travel * state.energyRate + (view.campCooking?.cutEnergy ?? 0)) return
     const uncertainty = path.complete ? 0 : safetyReserve / 2
     const riskCost = (path.dangerSeconds ?? 0) + riskHorizon * arrivalRisk(view, path.destination)
     const decision: AgentDecision = { type: 'move', direction: path.direction, waypoint: path.waypoint,
@@ -140,7 +148,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
     const canBudget = path.complete && !options.uncertainFood && (!options.recall || !observesCell(view, target))
-    offer(target, decision, path.seconds + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
+    offer(target, decision, travel + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
   }
   for (const subject of view.nearby) {
     const hunt = subject.kind === 'prey'

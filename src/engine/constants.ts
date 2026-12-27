@@ -4,6 +4,7 @@ import { SECONDS_PER_DAY, SECONDS_PER_YEAR } from './worldUnits'
 export const TICK_SECONDS = 1 / 20
 export const BONES_DECAY_START = 0.74
 export const DECISION_SECONDS = 1
+export const HIDE_EXTRACTION_ENERGY = 4
 
 export const PHYSIOLOGY = {
   // Daily needs for a temperate resting adult. Movement and sleep modulate them.

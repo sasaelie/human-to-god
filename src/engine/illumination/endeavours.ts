@@ -1,7 +1,7 @@
 import { effectiveCuriosity } from '../brain/cognition'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY } from '../constants'
-import { humanMetabolicRates } from '../humanMetabolism'
+import { bodySignals, needsProtection, walkingDuration } from '../brain/bodySignals'
 import { workTargetId } from '../workResult'
 import { chooseCanoe } from './canoes'
 import { chooseExperiment } from './experiments'
@@ -44,13 +44,12 @@ function survey(view: AgentPerception): Reconnaissance | undefined {
   const riskSeconds = (route.dangerSeconds ?? 0) + safetyReserve * arrivalRisk(view, route.destination)
   if (riskSeconds >= safetyReserve * (1 - 0.5 * view.dna.caution) * (view.health / 100)) return
 
-  const roundTrip = route.seconds * 2
-  const load = (view.thermalLoad ?? 0) / 100
-  const rates = humanMetabolicRates('acting', Math.max(0, load), Math.max(0, -load))
+  const rates = bodySignals(view)
+  const roundTrip = walkingDuration(rates, route.seconds * 2)
   if ((view.thirst ?? HYDRATION.initialThirst) + (roundTrip + (water ?? 0)) * rates.thirstRate >= 80 ||
       view.hunger + (roundTrip + (food ?? 0)) * rates.hungerRate >= 80 ||
-      (supplied ? view.energy - roundTrip * PHYSIOLOGY.actionEnergyPerSecond < PHYSIOLOGY.fatigueThreshold :
-        view.energy - route.seconds * PHYSIOLOGY.actionEnergyPerSecond < 25)) return
+      (supplied ? view.energy - roundTrip * rates.energyRate < PHYSIOLOGY.fatigueThreshold :
+        view.energy - walkingDuration(rates, route.seconds) * rates.energyRate < 25)) return
 
   // Only terrain around a known reachable frontier can contribute to the expected discoveries.
   const memory = rememberTerrain(view, view.illuminationMind?.terrain)
@@ -121,7 +120,8 @@ function score(view: AgentPerception, work: Work): number {
 
 /** Voluntary projects compete after local safety and before the survival forecast in deliberate. */
 export function chooseEndeavour(view: AgentPerception, alternative?: (candidate: Work) => void): Work | undefined {
-  if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70 || view.isSleeping) return
+  if (view.energy < 25 || view.hunger >= 70 || (view.thirst ?? 0) >= 70 || view.isSleeping ||
+      bodySignals(view).alarm || needsProtection(view)) return
   const search = continueStoneSearch(view)
   if (search && !justRefused(view, search.decision)) return search
   const candidates: Work[] = []

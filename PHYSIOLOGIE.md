@@ -1,0 +1,59 @@
+# Corps, besoins et décisions
+
+## Diagnostic de la version 0.23.1
+
+Sur le monde 2403 en paysage, donner l’Illumination uniquement à Ayo, le troisième fondateur, au départ. Sans modèle externe ni autre intervention, avancer de 199,5 secondes simulées. La version d4db8bc reproduit la capture.
+
+| Instant simulé | Observation dans le moteur |
+| ---|--- |
+| 179 s | Ayo mange une baie, ce qui lui rend notamment 10 points d’énergie. |
+| 180 à 187 s | Il prend et repose trois fois l’objet 117 sur le chemin de l’eau. La protection théorique de 4,31 % s’applique seulement là où il le pose. Il repart aussitôt. |
+| 193 s | Il boit. La soif diminue de 40. |
+| 199,5 s | Santé 32,16, faim 97,85, soif 8,29, énergie 0, froid 72,82. Les prises ont eu lieu **avant** l’épuisement total. |
+
+### Causes repérées avant modification
+
+- **Présentation.** La santé et l’énergie augmentaient quand l’état s’améliorait. La faim et la soif évoluaient en sens inverse. La fiche et le suivi arrondissaient à des moments différents.
+- **Physique.** La pluie, l’humidité, le vent, les abris et les vêtements influençaient déjà la charge thermique. Le froid augmentait les besoins en nourriture, la chaleur ceux en eau. En revanche, la vitesse et la force à âge et énergie identiques étaient les mêmes quelles que soient les blessures et les carences. Dormir à jeun rendait autant d’énergie qu’après un repas.
+- **Prévision.** Le coût de la poursuite d’une proie disparaissait une fois la chasse commencée. Le choix du lieu de repos surestimait parfois le gain possible, y compris dans la fumée. L’estimation de certains trajets ignorait les dégâts thermiques. Une piste ancienne pouvait donc paraître accessible à un corps qui n’aurait plus le temps de l’atteindre.
+- **Arbitrage.** Dans `illumination/deliberate.ts`, toute protection contre les intempéries pouvait interrompre un trajet non urgent. Dans `brain/shelterLearning.ts`, la fraction de pluie interceptée était valorisée indépendamment de la durée du séjour. L’énergie disponible ne suffisait parfois même pas à effectuer la séquence de gestes. Les priorités d’un humain ordinaire, des projets de l’illuminé et du modèle externe divergeaient.
+- **Interprétation.** À charge constante de 73, les dégâts du froid valent 0,40 point de santé par seconde simulée. La privation alimentaire à saturation coûte environ 0,033 point et la déshydratation à saturation 0,375. La jauge la plus impressionnante ne désigne donc pas nécessairement la meilleure action.
+
+## Bases et limites
+
+[Keramati et Gutkin, eLife 2014](https://doi.org/10.7554/eLife.04811) modélisent la valeur d’un résultat en fonction du besoin qu’il réduit. [Sterling, 2012](https://doi.org/10.1016/j.physbeh.2011.06.004) propose une régulation prédictive. [Khalsa et coll., 2018](https://doi.org/10.1016/j.bpsc.2017.12.004) décrivent l’intégration des signaux du corps. Les perceptions internes ne révèlent pas la nature d’un aliment inconnu.
+
+La [revue sur le froid](https://doi.org/10.1016/j.autneu.2016.02.009), la [revue sur l’hypohydratation](https://doi.org/10.1007/s40279-017-0738-7), le [consensus sur la faible disponibilité énergétique](https://doi.org/10.1136/bjsports-2023-106994) et [Van Dongen et coll. sur la restriction du sommeil](https://doi.org/10.1093/sleep/26.2.117) éclairent la direction des effets. Les études sportives ou de privation contrôlée ne fournissent aucune conversion en points de jeu. Tous les coefficients, les seuils et le temps comprimé sont des choix de simulation. Une blessure, la dénutrition et une nuit écourtée restent des simplifications.
+
+Pour le choix d’action, [David Graham, Game AI Pro, chapitre 9](https://www.gameaipro.com/GameAIPro/GameAIPro_Chapter09_An_Introduction_to_Utility_Theory.pdf), en particulier la section 9.7 sur l’inertie, explique comment éviter deux décisions alternées. La persistance doit céder si le danger change, si le geste échoue ou si la ressource disparaît.
+
+## Règles vérifiables en 0.24.0
+
+| Signal | Effet sur le corps ou le choix |
+| --- | --- |
+| Santé | Une seule réserve de vie. Sous 55, la force et la vitesse diminuent progressivement. Sous 50, le sommeil rend aussi moins d’énergie. À 0, l’habitant meurt. |
+| Nutrition | 100 moins la faim. Sous 25, les carences commencent à pénaliser l’effort et le sommeil. À 0, la privation coûte 4 points de santé par jour simulé. |
+| Hydratation | 100 moins la soif. L’effort et la chaleur accélèrent sa baisse. Sous 30, pénalité de capacité et de récupération. À 0, la privation coûte 45 points de santé par jour simulé. |
+| Énergie | La marche et la force s’affaiblissent sous 35. À 0, il reste 40 % du facteur d’effort avant les autres pénalités. Un geste exigeant une dépense immédiate doit être finançable. |
+| Sommeil | Un jour éveillé ajoute 100 points de dette, un jour de sommeil en retire 200. La dette est bornée entre 0 et 100. Le besoin se manifeste à 75 et persiste pendant le sommeil jusqu’à moins de 40. Une urgence peut réveiller l’habitant. Les anciennes sauvegardes commencent avec une dette nulle. |
+| Exposition | Dès que la valeur absolue de la charge thermique dépasse 55, l’exposition coûte de la santé. Le corps mouillé et le vent aggravent le froid. Une cavité enfumée peut être un mauvais refuge. |
+| Récupération | Le sommeil rend de l’énergie même quand la guérison est impossible. La guérison exige notamment une nutrition et une hydratation supérieures à 60, peu de stress thermique et une respiration suffisamment saine. |
+
+La fiche signale une santé critique à 25 ou moins et une autre réserve critique à 10 ou moins. Elle montre jusqu’à trois alertes à la fois. Seul un zéro réel s’affiche comme zéro. La couleur et les réactions sont calculées sur la mesure avant arrondi.
+
+### Choisir une action
+
+1. Le moteur calcule les coûts réels de chaque intervalle simulé. La perception transmet les besoins, les indices sensoriels, les gestes possibles et les souvenirs personnels. Le signal de faim ne révèle ni l’identité d’une plante comestible ni sa position.
+2. En présence de plusieurs privations, l’humain ordinaire pondère les effets appris par le délai avant dommage. La comparaison à court terme porte sur les huit prochaines secondes simulées. Une expérience nouvelle peut encore renverser sa préférence. Un repos ou une exploration ne remplace pas un soulagement déjà connu à portée.
+3. L’Illuminé estime la durée des déplacements terrestres en tenant compte de la fatigue croissante. Les blessures prévisibles s’additionnent pendant les intervalles concernés. Il écarte une piste ancienne estimée mortelle. Une occasion vue peut rester un dernier recours. À chaque perception, une chasse doit encore laisser assez d’énergie pour atteindre la proie et tenter la capture.
+4. La comparaison des refuges porte sur quinze secondes de sommeil hypothétique et utilise la même visibilité que le repérage des lieux. Le geste peut être interrompu dès la décision suivante. Un petit gain de confort en passant et un vrai arrêt pour récupérer ont des valeurs différentes. En exposition dangereuse, aucune attente prolongée ne se justifie pour un gibier hypothétique. Une récupération courte peut rendre une prise ou une protection à portée accessible.
+5. Les projets de construction, d’exploration volontaire et de rencontre peuvent reprendre lorsque le corps le permet. L’alerte, la protection des proches et l’évitement du danger gardent leurs propres conditions. La navigation tient compte de l’épuisement et des destinations d’approvisionnement encore atteignables. Il faut débarquer pour dormir.
+
+Les estimations de trajet prolongent les conditions ressenties. Le terrain, la météo, la vitesse d’une proie ou l’arrivée d’un prédateur peuvent invalider la prévision. Il n’y a aucune garantie de survie. Cette version concerne les humains. Les animaux conservent leurs propres mécanismes physiologiques.
+
+## Vérifications et limites observées
+
+- **Même monde au même instant.** Après compilation des tests, lancer `node scripts/check-vitals.mjs <ancien-src-compilé>` avec le répertoire compilé de d4db8bc. Les deux moteurs reçoivent une copie du même monde à 180 s. Ils utilisent le même état aléatoire de départ et les mêmes souvenirs. Les six manipulations disparaissent. Ayo boit à 186 s au lieu de 193 s. À 199,5 s sa santé passe de 32,16 à 32,94 et sa charge de froid de 72,82 à 70,94. Il reste épuisé et presque à jeun. Il a eu sept secondes supplémentaires pour consommer l’eau bue.
+- **Nouvelle partie complète.** Sur 2403 en paysage, avec l’Illumination d’Ayo dès le départ, les choix changent bien avant 180 s. Il boit, mange, chasse et se couvre d’une peau de cerf. Elle amortit une attaque puis se déchire. Une morsure de loup le tue vers 187 s. Ce parcours ne sert pas à comparer deux états identiques.
+- **Apprentissage ordinaire.** Dans les vingt micro-mondes de `tests/shelterLearning.test.ts`, six essais aboutissent à une découverte. Sur un nouveau terrain, cinq reconstructions avec le souvenir et zéro en retirant uniquement ce souvenir. Ces cas déterministes vérifient un mécanisme. Ils ne mesurent pas la probabilité de survie dans toutes les îles.
+- **Contrôles ciblés.** Les suites `bodyReserves`, `sleepDebt`, `vitalDecisions` et `canoeVitals` comparent les choix, les capacités et les effets physiques. `scripts/check-upgrade.mjs` vérifie la reprise, le retour à l’ancienne version et une nouvelle lecture sur deux cartes dans une base de test isolée.

@@ -469,7 +469,10 @@ test('deux repas et trois boissons durant une journée modifient les réserves r
   const supplied = oneDay(true), deprived = oneDay(false)
   closeGauge(deprived.human.hunger, 84)
   closeGauge(deprived.beforeSleep, 20)
-  closeGauge(deprived.human.energy, 80)
+  // Sleep is still restorative under deprivation, but a full 60-point gain needs supplies.
+  const gain = deprived.human.energy - deprived.beforeSleep
+  assert.ok(gain > 0 && gain < 60)
+  closeGauge(supplied.human.energy, Math.min(100, supplied.beforeSleep + 60))
   assert.equal(deprived.human.thirst, 100)
   assert.ok(deprived.human.health > 80 && deprived.human.health < 100)
   assert.equal(supplied.human.health, 100)
