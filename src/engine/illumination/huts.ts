@@ -1,3 +1,4 @@
+import { deliveryTarget } from '../brain/deliveries'
 import { refused, type WorkResult } from '../workResult'
 import type { MaterialKind, MaterialObject } from '../../types/materials'
 import type { Human, Position, World } from '../../types/simulation'
@@ -43,11 +44,12 @@ export function observeHuts(world: World, human: Human): HutPerception | undefin
   return sites.length ? { sites: sites.sort((a, b) => range(a, human) - range(b, human)), wetWeather: climateOf(world).weather !== 'clear' } : undefined
 }
 
-function walk(view: AgentPerception, site: Position, reach: number, thought: string): Choice | undefined {
-  const way = routeTo(view, site, reach)
+function walk(view: AgentPerception, site: Position, reach: number, thought: string, delivering = false): Choice | undefined {
+  const delivery = delivering ? deliveryTarget('hut', site) : undefined
+  const way = routeTo(view, site, reach, delivery)
   if (!way?.complete || way.distance <= 0.001) return
   return { thought, excursionSeconds: way.seconds,
-    decision: { type: 'move', reason: 'approach', direction: way.direction, waypoint: way.waypoint } }
+    decision: { type: 'move', reason: 'approach', direction: way.direction, waypoint: way.waypoint, ...(delivery && { delivery }) } }
 }
 
 function gatherNearby(view: AgentPerception, pieces: ProjectPerception['pieces']): Choice | undefined {
@@ -77,7 +79,7 @@ function continueHutTrip(view: AgentPerception, survey: ProjectPerception, trip:
   const pieces = survey.pieces.filter(piece => piece.parts.length === 1 && needs(piece.parts[0].kind))
   const delivering = pieces.some(piece => piece.held)
   const choice = delivering ?
-    walk(view, trip.site, workReach * 0.8, 'Je rapporte les matériaux au chantier où j’ai laissé la cabane.') :
+    walk(view, trip.site, workReach * 0.8, 'Je rapporte les matériaux au chantier où j’ai laissé la cabane.', true) :
     gatherNearby(view, pieces) ?? seekRememberedMaterial(view, trip.site, needs)
   if (choice) return { ...choice, hutTrip: trip, ...(delivering && { delivering: true }) }
 }
@@ -131,7 +133,7 @@ export function chooseHut(view: AgentPerception): Choice | undefined {
   const resume = (choice?: Choice): Choice | undefined => choice && (trip && previous === site ? { ...choice, hutTrip: trip } : choice)
   if (carried) {
     const delivery: Choice | undefined = range(view, site) > workReach || !site.direct ?
-      walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.') :
+      walk(view, site, workReach * 0.8, 'Je transporte les matériaux jusqu’au chantier de la cabane.', true) :
       { decision: { type: 'buildHut', site: { x: site.x, y: site.y }, objectId: carried.id },
         thought: budget(carried.parts[0].kind) === frame ? 'J’ajoute du bois à la charpente de la cabane commune.' : 'Je fixe de quoi couvrir la cabane commune.' }
     return delivery && resume({ ...delivery, delivering: true })

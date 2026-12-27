@@ -4,7 +4,7 @@ import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import { settleSleep } from './brain/sleepLearning'
-import { finishJourney, recordJourney } from './brain/dynaPlanning'
+import { deliveryEstimates, finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
@@ -225,9 +225,10 @@ export class SimulationEngine {
         const signs = apparitionPerception(this.world, human, true) ?? null
         const observed = perceive(this.world, human, context, perceptionIndex, signs)
         const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
+        const deliveries = this.learning.planning === false ? undefined : deliveryEstimates(human, observed, this.world.width)
         const compare = observed.illuminated && (this.learning.trace !== false || observer !== undefined)
-        const view = compare || estimates || (this.learning.curiosity === false && observed.passageCounts)
-          ? { ...observed, ...(compare && { compareProjects: true as const }), routeEstimates: estimates,
+        const view = compare || estimates || deliveries || (this.learning.curiosity === false && observed.passageCounts)
+          ? { ...observed, ...(compare && { compareProjects: true as const }), routeEstimates: estimates, deliveryEstimates: deliveries,
               passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
           : observed
         let intention: Intention | undefined

@@ -1,4 +1,5 @@
 import { surveyCost } from '../brain/routeLearning'
+import { deliveryPreference, type DeliveryTarget } from '../brain/deliveries'
 import { effectiveCuriosity } from '../brain/cognition'
 import type { Human, Position, World } from '../../types/simulation'
 import type { AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
@@ -326,8 +327,8 @@ function contactPoint(nav: IlluminationNavigation, from: Position, target: Posit
   if (clearSegment(nav,from,end)) return end
 }
 
-export function routeTo(view: AgentPerception, target: Readonly<Position>, reach = 0): KnownRoute | undefined {
-  return findRoute(view, target, reach, view.illuminationMind?.terrain)
+export function routeTo(view: AgentPerception, target: Readonly<Position>, reach = 0, delivery?: DeliveryTarget): KnownRoute | undefined {
+  return findRoute(view, target, reach, view.illuminationMind?.terrain, false, delivery)
 }
 
 export function ordinaryRouteTo(view: AgentPerception, target: Readonly<Position>, reach = 0, allowFrontier = false): KnownRoute | undefined {
@@ -341,7 +342,8 @@ export function routeToObservedPlace(view: AgentPerception, site: Readonly<Posit
   if (path && (path.complete || !site.directPathBlocked)) return path
 }
 
-function findRoute(view: AgentPerception, target: Readonly<Position>, reach: number, prior?: ExplorationMemory, allowFrontier = false): KnownRoute | undefined {
+function findRoute(view: AgentPerception, target: Readonly<Position>, reach: number, prior?: ExplorationMemory,
+  allowFrontier = false, delivery?: DeliveryTarget): KnownRoute | undefined {
   const nav = view.navigation
   if (!nav || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return
   const blocked = recentBlockedDirection(view)
@@ -406,7 +408,11 @@ function findRoute(view: AgentPerception, target: Readonly<Position>, reach: num
     if (!finish) continue
     if (node === origin && headsIntoBlock(blocked, finish.x - view.x, finish.y - view.y)) continue
     const risk = hazardsHere ? arrivalRisk(view,finish) : 0
-    const estimate = tree.costs[node] + distance(pos,finish) * (1 + 8 * risk * risk)
+    // A previous delivery may only break near ties. Keep the direct path, escape routes,
+    // incomplete approaches and the physical distance and duration of each option untouched.
+    const preference = !hazardsHere && delivery && view.deliveryEstimates
+      ? deliveryPreference(view, delivery, firstStep(view, tree, node, finish)) : 0
+    const estimate = tree.costs[node] + distance(pos,finish) * (1 + 8 * risk * risk) - preference
     if (estimate < best) { best = estimate; chosen = node; end = finish; onward = 0 }
   }
   if (end) {

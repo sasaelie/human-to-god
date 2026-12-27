@@ -16,6 +16,7 @@ import { availableShrubFiber } from '../systems/resourceSystem'
 import { traversableFraction } from '../terrainMovement'
 import { SECONDS_PER_DAY } from '../worldUnits'
 import { arrivalRisk, routeTo } from './routes'
+import { deliveryTarget } from '../brain/deliveries'
 import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
 import { chooseWoodSupply, type BuildingChoice } from './woodSupply'
 import { refused, type WorkRefusal, type WorkResult } from '../workResult'
@@ -309,10 +310,11 @@ export function perceiveCanoe(world: World, human: Human, view: AgentPerception)
 
 type Choice = BuildingChoice
 
-function walk(view: AgentPerception, point: Position, reach: number, thought: string): Choice | undefined {
-  const path = routeTo(view, point, reach)
+function walk(view: AgentPerception, point: Position, reach: number, thought: string, delivering = false): Choice | undefined {
+  const delivery = delivering ? deliveryTarget('canoe', point) : undefined
+  const path = routeTo(view, point, reach, delivery)
   if (!path?.complete || path.distance < 0.001) return
-  return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint }, thought, excursionSeconds: path.seconds }
+  return { decision: { type: 'move', reason: 'approach', direction: path.direction, waypoint: path.waypoint, ...(delivery && { delivery }) }, thought, excursionSeconds: path.seconds }
 }
 
 function voyage(view: AgentPerception, boat: Canoe, chart: WaterView): Choice {
@@ -394,7 +396,7 @@ export function chooseCanoe(view: AgentPerception): Choice | undefined {
   if (!boat && !cutting && !seen.supplies?.some(s => s.kind === 'branch')) return
   const held = stock.find(s => s.held)
   if (held) {
-    if (!beside) return walk(view, bank, workRange * 0.8, 'Je transporte les matériaux jusqu’au chantier de la pirogue.')
+    if (!beside) return walk(view, bank, workRange * 0.8, 'Je transporte les matériaux jusqu’au chantier de la pirogue.', true)
     return { decision: { type: 'canoe', verb: 'supply', objectId: held.id, bank }, thought: 'J’incorpore cette matière à la pirogue sur la berge.' }
   }
   if (cutting?.preparingCutter || cutting && freeWood <= 1e-8) return cutting

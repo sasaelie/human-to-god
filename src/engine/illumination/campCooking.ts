@@ -17,6 +17,7 @@ import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { refused, type WorkResult } from '../workResult'
 import { routeTo } from './routes'
+import { deliveryTarget, type DeliveryTarget } from '../brain/deliveries'
 import { sameProvision } from './knownProvisions'
 import type { SurvivalChoice } from './survival'
 
@@ -171,10 +172,11 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
   const remembered = previous?.cell
   const costs = humanMetabolicRates('acting', Math.max(0, (view.thermalLoad ?? 0) / 100), Math.max(0, -(view.thermalLoad ?? 0) / 100))
   const safeSeconds = Math.min((100 - (view.thirst ?? 0)) / costs.thirstRate, (100 - view.hunger) / costs.hungerRate)
-  function recallFlint(plan: CampPlan, point: Position, thought: string) {
-    const trip = routeTo(view, point, materialReach - 0.18)
+  function recallFlint(plan: CampPlan, point: Position, thought: string, delivering = false) {
+    const delivery = delivering ? deliveryTarget('hearth', point) : undefined
+    const trip = routeTo(view, point, materialReach - 0.18, delivery)
     if (!trip || !trip.distance || trip.seconds + cookingExposure + 2 >= safeSeconds) return
-    return { camp: plan, thought, decision: { type: 'move', reason: 'recall', direction: trip.direction, waypoint: trip.waypoint } } as const
+    return { camp: plan, thought, decision: { type: 'move', reason: 'recall', direction: trip.direction, waypoint: trip.waypoint, ...(delivery && { delivery }) } } as const
   }
   if (previous?.fetchId && seen.rememberedCamp) {
     const supply = supplies.find(s => s.id === previous.fetchId && s.kind === 'stone')
@@ -185,7 +187,7 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
     } else {
       const hearth = seen.sites.find(s => s.cell === previous.cell)
       if (hearth?.adjacent) return { camp: { cell: previous.cell }, decision: { type: 'setHearthPiece', targetId: supply.id, cell: previous.cell }, thought: 'Je rapporte la pierre à feu au camp.' }
-      if (hearth || distance(view, seen.rememberedCamp) > SIGHT_RADIUS) return recallFlint(previous, seen.rememberedCamp, 'Je retourne au camp avec la pierre à feu.')
+      if (hearth || distance(view, seen.rememberedCamp) > SIGHT_RADIUS) return recallFlint(previous, seen.rememberedCamp, 'Je retourne au camp avec la pierre à feu.', true)
     }
   }
   function score(s: Site) {
@@ -196,13 +198,13 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
   const site: Site = candidate
   const camp = { cell: site.cell }
   const act = (decision: AgentDecision, thought: string): Choice => ({ decision, thought, camp })
-  const walk = (target: Position, reach: number, thought: string): Choice | undefined => {
-    const route = routeTo(view, target, reach)
-    if (route?.complete && route.distance > 0.001) return act({ type: 'move', reason: 'approach', direction: route.direction, waypoint: route.waypoint }, thought)
+  const walk = (target: Position, reach: number, thought: string, delivery?: DeliveryTarget): Choice | undefined => {
+    const route = routeTo(view, target, reach, delivery)
+    if (route?.complete && route.distance > 0.001) return act({ type: 'move', reason: 'approach', direction: route.direction, waypoint: route.waypoint, ...(delivery && { delivery }) }, thought)
   }
-  function approachSite(thought: string) {
+  function approachSite(thought: string, delivery?: DeliveryTarget) {
     for (const p of [...site.margin].sort((a,b) => distance(view,a) - distance(view,b))) {
-      const step = walk(p, 0.12, thought)
+      const step = walk(p, 0.12, thought, delivery)
       if (step) return step
     }
   }
@@ -230,7 +232,8 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
     (s.held || s.atHand || routeTo(view,s,materialReach - 0.2)?.complete))
   function deliver(s: Supply, thought: string) {
     if (!s.held) return pickup(s, thought)
-    return site.adjacent ? act({ type: 'setHearthPiece', targetId: s.id, cell: site.cell }, thought) : approachSite(thought)
+    return site.adjacent ? act({ type: 'setHearthPiece', targetId: s.id, cell: site.cell }, thought) :
+      approachSite(thought, deliveryTarget('hearth', site))
   }
   if (!site.fire) {
     if (!wood && !staged(site, 'wood')) return

@@ -381,7 +381,11 @@ function MemoryPanel({ human, at, contacts, pilot }: { human: Human; at: number;
       {!!human.planning?.rows.length && <section>
         <h3>Anticipation des trajets</h3>
         <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
-        <p>Un trajet peut prendre de la valeur après avoir permis de boire ou manger. La personne doit encore vérifier sur place.</p>
+        <p>Un chemin qui a permis de boire ou de manger peut être préféré la prochaine fois. Il faut encore vérifier sur place.</p>
+        {human.planning.rows.some(row => row.delivery && row.reward > 0) &&
+          <p>Un trajet de livraison a été mémorisé. Il peut guider un prochain transport vers le même chantier.</p>}
+        {human.planning.resumeIndex !== undefined &&
+          <p>Le début du dernier trajet reste à réévaluer. Le sommeil peut aider à le faire.</p>}
       </section>}
       {!!human.decisionTrail?.length && <section>
         <h3>Du choix au résultat</h3>

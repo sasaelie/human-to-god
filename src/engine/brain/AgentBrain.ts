@@ -12,6 +12,7 @@ import type { CraftedImplementKind, MaterialAction, MaterialKind, MaterialOpport
 import type { ImplementPerception } from '../huntingEquipment'
 import type { MaterialPractice } from '../../types/materialPractice'
 import type { ActionOutcome } from '../actionOutcome'
+import type { DeliveryEstimate, DeliveryTarget } from './deliveries'
 
 /** A percept identifies an entity so consequences can later be attributed to its kind. */
 export interface PerceivedEntity extends Readonly<Position> {
@@ -60,6 +61,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly lastAction?: Readonly<ActionOutcome>
   readonly carrying?: boolean
   readonly routeEstimates?: readonly number[]
+  readonly deliveryEstimates?: readonly DeliveryEstimate[]
   /** Retain two actual offers for this person's decision trail or a read-only experiment. */
   readonly compareProjects?: true
   readonly passageCounts?: readonly number[]
@@ -146,7 +148,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; waypoint?: Position; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
+  | { type: 'move'; direction: Position; waypoint?: Position; delivery?: DeliveryTarget; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 
