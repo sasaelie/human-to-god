@@ -119,3 +119,17 @@ test('un trajet appris départage deux baies sans modifier le budget énergétiq
   assert.deepEqual(east.returnSupply, baseline.returnSupply)
   assert.deepEqual(west.returnSupply, baseline.returnSupply)
 })
+
+test('un besoin critique ou une exposition dangereuse suspend les primes sans effacer les essais', () => {
+  for (const change of [{ health: 20 }, { energy: 16 }, { hunger: 99 }, { thirst: 98 }, { thermalLoad: -60 }, { thermalLoad: 80 }]) {
+    const w = path(true), h = w.humans[0]
+    h.passages = [{ x: sector(h.x), y: sector(h.y), direction: 0, trials: 8, at: 29 }]
+    assert.ok(perceive(w, h).passageCounts)
+    Object.assign(h, change)
+    const v = perceive(w, h)
+    assert.equal(v.passageCounts, undefined)
+    assert.equal(h.passages[0].trials, 8)
+    const step = { x: v.x + 1, y: v.y }
+    assert.equal(surveyCost({ ...v, passageCounts: [8], routeEstimates: [1] }, step, 0, 1), -1)
+  }
+})

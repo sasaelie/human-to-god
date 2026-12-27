@@ -12,7 +12,7 @@ import type { Animal, Human, Knowledge, Position, Resource, World, WorldEventSin
 import type { ApparitionMemory } from '../../types/apparitionMemory'
 import type { NeuralContext } from '../../types/neural'
 import type { AgentBrain, AgentDecision, AgentPerception, EntityExperience, Experience, GuardInterception, PerceivedEntity, WaterExperience } from '../brain/AgentBrain'
-import { localPassages } from '../brain/routeLearning'
+import { canAdjustRoute, localPassages } from '../brain/routeLearning'
 import { cloneNeuralMemory, isNeuralMemory } from '../brain/neuralMemory'
 import { logHuman, remember, socialRadius } from '../brain/cognitiveMemory'
 import { getWaterKnowledge, readKnowledge, writeKnowledge, type LearningKind } from '../brain/waterKnowledge'
@@ -184,7 +184,6 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const nearby = observations.map(match => match.percept)
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
-    passageCounts: localPassages(human),
     carrying: surroundings.held.length > 0 || !!human.basket?.berry,
     ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
@@ -237,7 +236,8 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const visibleResources = visibleResourceLocations(view, priorLocations)
   const navigation = view.illuminated ? perceiveNavigation(world, human, nearby) :
     perceiveNavigation(world, human, nearby, ordinaryNavigationRadius, false)
-  const observation = { ...view, navigation, visibleResources }
+  const observation = { ...view, navigation, visibleResources,
+    passageCounts: human.passages && canAdjustRoute(view) ? localPassages(human) : undefined }
   const locationSightings = observeLocationSites(observation, priorLocations)
   const observed = { ...observation, locationSightings, resourceSightings: projectResourceSightings(locationSightings) }
   if (!view.illuminated) {

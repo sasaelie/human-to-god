@@ -1,6 +1,6 @@
 import type { Human } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
-import { bearing } from './routeLearning'
+import { bearing, canAdjustRoute } from './routeLearning'
 import { gaugeReward } from './survivalReward'
 import { PHYSIOLOGY, DECISION_SECONDS } from '../constants'
 
@@ -144,6 +144,7 @@ export function finishJourney(owner: Human, view: AgentPerception, width: number
         to: blocked ? null : current, seconds: elapsed, reward: clamp(-spent / 25 - (blocked ? 0.18 : 0)) })
     }
   }
+  if (!canAdjustRoute(view)) return
   let estimates: number[] | undefined
   for (const row of memory.rows) {
     if (row.from !== current || row.action >= movementCount) continue

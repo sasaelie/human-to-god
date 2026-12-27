@@ -43,7 +43,7 @@ const pursuitAllowance = 4 * DECISION_SECONDS
 const placeName = { water: 'un point d’eau', food: 'un lieu où trouver à manger' } as const
 export const safetyReserve = SECONDS_PER_DAY / 10
 
-function stillSame(a: Destination | undefined, b: Destination): boolean {
+export function sameProvision(a: Destination | undefined, b: Destination): boolean {
   if (!a) return false
   return a.id && b.id ? a.id === b.id : distance(a, b) < 1
 }
@@ -102,7 +102,7 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     riskCost = arrivalRisk(view, view) * DECISION_SECONDS, canBudget = true, evidence: Opportunity['evidence'] = 'seen',
     mode: Opportunity['mode'] = 'land', complete = true) {
     // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
-    const committed = previous?.need === need && stillSame(previous.destination, target)
+    const committed = previous?.need === need && !previous.searching && sameProvision(previous.destination, target)
     const learned = decision.type === 'move' && mode === 'land' && complete && riskCost === 0 && !committed
       ? 0.45 * travelValue(view, decision.direction) : 0
     // The estimated value can decide between routes. It cannot change a vital deadline or reserve.

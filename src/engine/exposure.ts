@@ -110,6 +110,7 @@ export interface BodyExposure {
 export interface RestSite extends Position {
   energyGain: number
   healthSaved: number
+  immediateHealthSaved?: number
   sleepRate: number
 }
 
@@ -118,9 +119,10 @@ export function observeRestSites(world: World, human: Human, directions: readonl
   if (Math.abs(human.thermalLoad ?? 0) < THERMAL_STRAIN_DAMAGE) return
   const climate = climateOf(world)
   const interval = 15 * DECISION_SECONDS
-  const rest = (point: Position) => updateBodyExposure(world, { ...human, x: point.x, y: point.y,
-    activity: 'sleeping', moveDirection: undefined }, climate, interval)
+  const rest = (point: Position, duration = interval) => updateBodyExposure(world, { ...human, x: point.x, y: point.y,
+    activity: 'sleeping', moveDirection: undefined }, climate, duration)
   const current = rest(human)
+  let immediateLoss: number | undefined
   const sites: RestSite[] = []
   function consider(point: Position) {
     const distance = Math.hypot(point.x - human.x, point.y - human.y)
@@ -134,7 +136,9 @@ export function observeRestSites(world: World, human: Human, directions: readonl
     const healthSaved = current.healthLoss - alternative.healthLoss
     // A longer walk will be priced using the route the traveller can actually follow.
     if (healthSaved < 0 || (energyGain <= 0 && healthSaved === 0)) return
-    sites.push({ x: point.x, y: point.y, energyGain, healthSaved, sleepRate: PHYSIOLOGY.sleepEnergyPerSecond * alternative.restEfficiency })
+    const immediateHealthSaved = healthSaved <= 0 ? 0 :
+      (immediateLoss ??= rest(human, DECISION_SECONDS).healthLoss) - rest(point, DECISION_SECONDS).healthLoss
+    sites.push({ x: point.x, y: point.y, energyGain, healthSaved, immediateHealthSaved, sleepRate: PHYSIOLOGY.sleepEnergyPerSecond * alternative.restEfficiency })
   }
   for (const step of directions) consider({ x: human.x + step.x, y: human.y + step.y })
   for (const cave of worldCaves(world)) consider(cave)

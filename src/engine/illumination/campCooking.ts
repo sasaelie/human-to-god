@@ -17,6 +17,7 @@ import { SIGHT_RADIUS } from '../systems/perceptionIndex'
 import { traversableFraction } from '../terrainMovement'
 import { refused, type WorkResult } from '../workResult'
 import { routeTo } from './routes'
+import { sameProvision } from './knownProvisions'
 import type { SurvivalChoice } from './survival'
 
 export interface SparkSite extends Position { id: string }
@@ -162,7 +163,7 @@ export function chooseCampCooking(view: AgentPerception, survival?: SurvivalChoi
   const destination = survival?.intent.destination
   if (survival?.decision.type === 'move' && destination && !survival.intent.searching &&
       trip?.need === survival.intent.need && trip.destination && !view.illuminationMind?.suspended &&
-      (destination.id ? destination.id === trip.destination.id : distance(trip.destination, destination) < 0.25) &&
+      !trip.searching && sameProvision(trip.destination, destination) &&
       leg?.kind === 'move' && leg.distance > 0 && leg.state !== 'blocked' && leg.state !== 'refused') return
   const supplies = seen.supplies
   const staged = (site: Site, kind: SupplyKind) => supplies.filter(s => !s.held && s.cell === site.cell && s.kind === kind).length

@@ -144,6 +144,11 @@ test('un ingrédient qui redevient visible ne détourne pas un trajet alimentair
   const previous = { kind: 'move', state: 'walking', direction: { x: 1, y: 0 },
     at: 0, distance: 1, position: { x: h.x, y: h.y } } as const
   assert.equal(chooseCampCooking({ ...view, lastAction: previous }, trip), undefined)
+  const memory = { ...trip.intent, destination: { x: 10.5, y: 4.5 } }
+  const returning = { ...view, lastAction: previous, illuminationMind: { survival: memory } }
+  assert.equal(chooseCampCooking(returning, trip), undefined, 'la baie remémorée redevient visible')
+  const other = { ...trip, intent: { ...trip.intent, destination: { ...destination, id: 'resource-2' } } }
+  assert.ok(chooseCampCooking({ ...view, lastAction: previous }, other), 'deux ressources identifiées restent distinctes')
   assert.ok(chooseCampCooking({ ...view, lastAction: { ...previous, state: 'blocked' } }, trip))
   assert.ok(chooseCampCooking({ ...view, lastAction: previous }, undefined))
 })

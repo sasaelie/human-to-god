@@ -117,3 +117,16 @@ test('déplacer une source hors de vue ne change pas la reconnaissance avant qu�
   while (nearer.elapsedSeconds < 18 && (nearer.humans[0].thirst ?? 0) >= 70) firstGame.advance(DECISION_SECONDS)
   assert.ok((nearer.humans[0].thirst ?? 100) < 70)
 })
+
+test('un détour thermique ne peut compter un long repos fictif pendant une recherche urgente', () => {
+  const { world, person } = clearing(36, 36, { x: 17.5, y: 17.5 })
+  person.thirst = 100
+  person.thermalLoad = -68
+  const view = { ...perceive(world, person), restSites: [
+    { x: person.x + 1, y: person.y, energyGain: 1, healthSaved: 5, sleepRate: 1, immediateHealthSaved: 0.01 },
+  ] }
+  const decision = deliberate(view)
+  assert.ok(decision?.type === 'move' && decision.reason === 'explore')
+  const withoutUrgency = deliberate({ ...view, thirst: 0 })
+  assert.ok(withoutUrgency?.type === 'move' && withoutUrgency.reason === 'anticipateExposure')
+})

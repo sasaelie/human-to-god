@@ -10,7 +10,7 @@ import { chooseCanoe } from './canoes'
 import { choosePredatorHunt } from './implements'
 import { chooseSurvival } from './survival'
 import { arrivalRisk, dangerousPredators, escapeRoute, routeOffFire, routeTo } from './routes'
-import { safetyReserve } from './knownProvisions'
+import { safetyReserve, sameProvision } from './knownProvisions'
 import type { Intention, ReportIntention } from './mind'
 
 /** Select one executable action. The engine alone settles that action against the world. */
@@ -68,8 +68,9 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   // An approaching body still has to eat or drink. Compare the remaining known leg with its health reserve
   // before letting a one-cell comfort difference repeatedly undo progress to the same supply.
   const destination = survival?.decision.type === 'move' && !survival.intent.searching ? survival.intent.destination : undefined
-  const committed = destination?.id && view.illuminationMind?.survival?.destination?.id === destination.id &&
-    !view.illuminationMind.suspended
+  const previous = view.illuminationMind?.survival
+  const committed = destination?.id && previous && !previous.searching && previous.need === survival?.intent.need &&
+    sameProvision(previous.destination, destination) && !view.illuminationMind?.suspended
   const fixedSupply = committed && (view.nearby.some(e => e.id === destination.id && (e.kind === 'berry_safe' || e.kind === 'fresh_water')) ||
     view.campCooking?.supplies.some(s => s.id === destination.id))
   const canFinish = fixedSupply && (survival?.arrivalSeconds ?? Infinity) * MAX_THERMAL_DAMAGE_PER_SECOND < view.health
@@ -86,11 +87,13 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
     let refuge: ReturnType<typeof routeTo>
     let bestGain = 0
     for (const site of view.restSites ?? []) {
-      if (site.healthSaved <= 0) continue
+      // A person who must immediately resume a search cannot claim fifteen seconds of rest.
+      const saved = survival?.urgent && survival.decision.type === 'move' ? site.immediateHealthSaved ?? 0 : site.healthSaved
+      if (saved <= 0) continue
       const path = routeTo(view, site)
       if (!path?.complete || path.distance < 0.1 || path.dangerSeconds) continue
       const travelDamage = path.seconds * MAX_THERMAL_DAMAGE_PER_SECOND
-      const gain = site.healthSaved - travelDamage
+      const gain = saved - travelDamage
       if (travelDamage < view.health && gain > bestGain) {
         refuge = path
         bestGain = gain
