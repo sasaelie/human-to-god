@@ -1,7 +1,7 @@
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception, PerceivedEntity } from './AgentBrain'
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
-import { DECISION_SECONDS } from '../constants'
+import { DECISION_SECONDS, WILDLIFE } from '../constants'
 
 /** One comparison, retained only across successive attempts against the same
  * visible pursuer. It never contains an off-screen animal's current position. */
@@ -21,7 +21,10 @@ export function assessRetreat(human: Human, nearby: readonly PerceivedEntity[], 
   const pursuer = nearby.find(entity => entity.id === prior.id && entity.kind === 'predator')
   if (!pursuer || pursuer.directPathBlocked) return
   const gain = distance(human, pursuer) - prior.range
-  const failed = gain <= 0.05
+  // Contact takes priority over the tolerance for small changes in range.
+  // A step inside biting distance never proves an escape. Conversely, even
+  // a small step can break contact when the pursuer was just within reach.
+  const failed = pursuer.inReach || (prior.range > WILDLIFE.contactRange && gain <= 0.05)
   return { id: prior.id, gain, stalled: failed && distance(human, prior) <= 0.05,
     direction: { ...prior.direction }, failures: failed ? Math.min(8, prior.failures + 1) : 0 }
 }

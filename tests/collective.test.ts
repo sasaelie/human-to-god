@@ -1,4 +1,5 @@
 import { recordRetreat } from '../src/engine/brain/retreat'
+import { WILDLIFE } from '../src/engine/constants'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
@@ -288,6 +289,32 @@ test('après deux fuites sans gagner de distance, tenter une autre direction res
     wolf.id = 'wolf'
     w.elapsedSeconds += 4
     assert.equal(perceive(w, h).retreat, undefined)
+  }
+})
+
+test('la fuite se juge d’abord au contact réel, même si la distance a augmenté', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0]
+    const h = resident(w, 'Iman', wolf.x + WILDLIFE.contactRange - 0.1)
+    if (illuminated) h.illuminatedAtAge = h.age
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    const flee = { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id } as const
+    recordRetreat(h, perceive(w, h), flee)
+    w.elapsedSeconds++
+    h.x += 1
+    wolf.x += 0.91
+    const within = perceive(w, h)
+    assert.ok(within.nearby.find(o => o.id === wolf.id)?.inReach)
+    assert.ok(within.retreat && within.retreat.gain > 0.05)
+    assert.equal(within.retreat.failures, 1)
+    recordRetreat(h, within, flee)
+    w.elapsedSeconds++
+    h.x += 1
+    wolf.x += 0.98
+    const beyond = perceive(w, h)
+    assert.equal(beyond.nearby.find(o => o.id === wolf.id)?.inReach, false)
+    assert.ok(beyond.retreat && beyond.retreat.gain < 0.05)
+    assert.equal(beyond.retreat.failures, 0)
   }
 })
 
