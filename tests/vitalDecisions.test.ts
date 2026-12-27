@@ -8,6 +8,7 @@ import { canAdjustRoute } from '../src/engine/brain/routeLearning'
 import { shelterChoice } from '../src/engine/brain/shelterLearning'
 import { HYDRATION, PHYSIOLOGY } from '../src/engine/constants'
 import { chooseSurvival } from '../src/engine/illumination/survival'
+import { travelTimeToProvision } from '../src/engine/illumination/knownProvisions'
 import { createFounder } from '../src/engine/mapGenerator'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { perceive } from '../src/engine/systems/interactionSystem'
@@ -148,6 +149,7 @@ test('un repas à découper reste une possibilité à énergie nulle, sans le co
   world.remains = [{ x: human.x, y: human.y, species: 'deer', decay: 0.1, sourceId: 'animal-12' }]
   const view = read()
   assert.equal(view.meals?.bodyId, undefined)
+  assert.equal(travelTimeToProvision(view, 'food'), undefined, 'la découpe encore impossible ne finance pas une autre sortie')
   assert.equal(chooseSurvival(view)?.decision.type, 'sleep')
   assert.equal(decide(view).type, 'sleep')
   assert.notEqual(chooseSurvival({ ...view, health: 0.01 })?.decision.type, 'sleep')

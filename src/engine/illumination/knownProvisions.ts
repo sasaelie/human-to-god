@@ -150,7 +150,9 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     const acquisition = DECISION_SECONDS + (options.hunt ? pursuitAllowance : options.cutting ? DECISION_SECONDS : 0)
     // A thirsty person may inspect an unconfirmed bank on terrain already in sight.
     // Planning an optional outing cannot reserve water there just because of that old report.
-    const canBudget = path.complete && !options.uncertainFood && (!options.recall || !observesCell(view, target))
+    // A meal that still requires resting can be a survival goal. It cannot
+    // underwrite a separate outing before the required energy is available.
+    const canBudget = wait === 0 && path.complete && !options.uncertainFood && (!options.recall || !observesCell(view, target))
     offer(target, decision, travel + wait + acquisition, extra + uncertainty, reason, riskCost, canBudget, options.recall, 'land', path.complete)
   }
   for (const subject of view.nearby) {
@@ -187,7 +189,8 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
         if (piece.kind === 'body' && !body && view.energy < camp.cutEnergy) {
           const wait = preparationDelay(view, state, 0, camp.cutEnergy)
           if (Number.isFinite(wait)) offer(piece, { type: 'sleep' }, wait + 2 * DECISION_SECONDS, 0,
-            'Je reprends juste assez de forces pour prélever une portion sur la dépouille à portée.')
+            'Je reprends juste assez de forces pour prélever une portion sur la dépouille à portée.',
+            arrivalRisk(view, view) * wait, false)
         }
         continue
       }
