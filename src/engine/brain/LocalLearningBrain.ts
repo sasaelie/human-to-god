@@ -211,7 +211,10 @@ function rememberedProvision(view: AgentPerception, place: Readonly<SpatialMemor
 function provisionSearch(view: AgentPerception, report?: ReportIntention): AgentDecision | undefined {
   const hunger = view.hunger >= PHYSIOLOGY.criticalNeed ? view.hunger / 100 : 0
   const thirst = (view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed ? (view.thirst ?? 0) / 100 : 0
-  if ((!hunger && !thirst) || (!thirst && view.energy < PHYSIOLOGY.fatigueThreshold) || view.onBurningGround ||
+  // Fatigue affects travel speed and the cost of the next step for either need.
+  // It must not hide a critical shortage from the search or let a remembered
+  // benefit of sleep override it. Actual relief and protection were checked first.
+  if ((!hunger && !thirst) || view.onBurningGround ||
       (view.senses?.air?.pressure ?? 0) >= 0.16) return
   let score = 0, choice: AgentDecision | undefined
   for (const place of view.spatialMemory) {

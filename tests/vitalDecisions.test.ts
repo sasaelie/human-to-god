@@ -174,3 +174,25 @@ test('le temps de trajet et les forces nécessaires pour utiliser une protection
   const late = decide({ ...view, visibleHide: hide, health: 0.5 })
   assert.ok(late.type !== 'move' || late.reason !== 'seekHide')
 })
+
+test('une réserve critique déclenche la recherche même sous le seuil de fatigue, sans enseigner de destination', () => {
+  const { read, decide } = site(false)
+  const base = read()
+  for (const energy of [0, PHYSIOLOGY.fatigueThreshold - 0.1, PHYSIOLOGY.fatigueThreshold + 0.1]) {
+    for (const [hunger, thirst] of [[100, 10], [10, 100], [100, 100]]) {
+      const view: AgentPerception = { ...base, health: 15, hunger, thirst, energy, thermalLoad: -80,
+        isSleeping: true, restKnowledge: { value: 0.02, confidence: 1 } }
+      const result = decide(view)
+      assert.ok(result.type === 'move' && result.reason === 'explore',
+        JSON.stringify({ hunger, thirst, energy, result }))
+      assert.equal(result.targetId, undefined)
+    }
+  }
+})
+
+test('après le traitement de la privation, la fatigue peut de nouveau justifier un repos', () => {
+  const { read, decide } = site(false)
+  const view: AgentPerception = { ...read(), energy: 7, thermalLoad: 0,
+    isSleeping: true, restKnowledge: { value: 0.02, confidence: 1 } }
+  assert.equal(decide(view).type, 'sleep')
+})
