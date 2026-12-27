@@ -361,7 +361,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
   if (!optional(person.healthHistory, value => validHealthHistory(value))) return false
   if (!optional(person.retreat, t => record(t) && inside(t) && text(t.id) && between(t.at, 0, elapsedSeconds) &&
-      nonNegative(t.range) && between(t.failures, 0, 8) && Number.isInteger(t.failures) &&
+      nonNegative(t.range) && optional(t.referenceRate, finite) && between(t.failures, 0, 8) && Number.isInteger(t.failures) &&
       record(t.direction) && between(t.direction.x, -1, 1) && between(t.direction.y, -1, 1))) return false
   if (!optional(person.refuges, entries => list(entries, place => record(place) && inside(place) &&
       refugeKinds.some(k => k === place.kind) && (place.against === 'cold' || place.against === 'heat') &&

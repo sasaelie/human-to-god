@@ -112,9 +112,10 @@ export function describeThought(view: AgentPerception, decision: AgentDecision, 
       if (decision.reason === 'recall') return 'Je retourne vers un lieu dont je me souviens.'
       if (decision.reason === 'explore') return plannedThought?.slice(0, 240) ?? 'Je vais voir ce qu’il y a par là.'
       const target = view.nearby.find(entity => entity.id === decision.targetId)
-      if (decision.reason === 'avoid' && view.retreat && view.retreat.id === decision.targetId &&
-          (view.retreat.failures >= 2 || view.retreat.stalled) &&
-          decision.direction.x * view.retreat.direction.x + decision.direction.y * view.retreat.direction.y < 0.95) {
+      if (decision.reason === 'avoid' && decision.escapeTrial === 'continue') {
+        return 'Je maintiens mieux l’écart par ici. Je garde cette direction.'
+      }
+      if (decision.reason === 'avoid' && decision.escapeTrial === 'try') {
         return 'Je n’arrive pas à distancer cet animal. Je tente une autre direction.'
       }
       if (decision.reason === 'avoid') return target ? `Je prends mes distances avec ${subjects[target.kind]}.`

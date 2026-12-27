@@ -11,6 +11,7 @@ export interface RetreatTrial extends Position {
   direction: Position
   range: number
   failures: number
+  referenceRate?: number
 }
 
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -25,7 +26,7 @@ export function assessRetreat(human: Human, nearby: readonly PerceivedEntity[], 
   // A step inside biting distance never proves an escape. Conversely, even
   // a small step can break contact when the pursuer was just within reach.
   const failed = pursuer.inReach || (prior.range > WILDLIFE.contactRange && gain <= 0.05)
-  return { id: prior.id, gain, stalled: failed && distance(human, prior) <= 0.05,
+  return { id: prior.id, gain, rate: gain / (now - prior.at), referenceRate: prior.referenceRate, stalled: failed && distance(human, prior) <= 0.05,
     direction: { ...prior.direction }, failures: failed ? Math.min(8, prior.failures + 1) : 0 }
 }
 
@@ -39,18 +40,29 @@ export function recordRetreat(human: Human, view: AgentPerception, decision: Age
     (decision.reason === 'avoid' ? e.id === decision.targetId : true))
   const length = Math.hypot(decision.direction.x, decision.direction.y)
   if (!threat || !length || !Number.isFinite(length)) return
+  const previous = view.retreat?.id === threat.id ? view.retreat : undefined
+  const referenceRate = decision.escapeTrial === 'try' ? previous?.rate :
+    decision.escapeTrial === 'continue' ? previous?.referenceRate : undefined
   human.retreat = {
     x: view.x, y: view.y, at: view.time, id: threat.id, range: distance(view, threat),
     direction: { x: decision.direction.x / length, y: decision.direction.y / length },
-    failures: view.retreat?.id === threat.id ? view.retreat.failures : 0,
+    failures: previous?.failures ?? 0,
+    ...(referenceRate !== undefined && { referenceRate }),
   }
 }
 
 /** Try a different open direction only if the previous legs failed to buy
  * distance. Avoid crossing any other known threat and prefer actual cover. */
-export function alternativeRetreat(view: AgentPerception, id: string): AgentDecision | undefined {
+export function alternativeRetreat(view: AgentPerception, id: string): Extract<AgentDecision, { type: 'move' }> | undefined {
   const trial = view.retreat
   if (!trial || trial.id !== id || (!trial.stalled && trial.failures < 2)) return
+  // One comparison per uninterrupted pursuit. Requiring a new direction at
+  // every subsequent failure creates an endless zigzag. If the pursuer closes
+  // more slowly on the tested path, keep it only while it is still usable.
+  // A new physical obstruction always permits another attempt.
+  const improving = trial.referenceRate !== undefined && trial.rate > trial.referenceRate + 0.05
+  if (!trial.stalled && !improving && (trial.failures > 2 || trial.referenceRate !== undefined)) return
+  const keep = improving && !trial.stalled
   const threats = view.nearby.filter(e => e.kind === 'predator' && !e.directPathBlocked && (e.id === id || e.species !== 'fox'))
   const pursuer = threats.find(e => e.id === id)
   if (!pursuer) return
@@ -62,7 +74,7 @@ export function alternativeRetreat(view: AgentPerception, id: string): AgentDeci
     if (!length || headsIntoBlock(blocked, step.x, step.y)) continue
     const direction = { x: step.x / length, y: step.y / length }
     const alignment = direction.x * trial.direction.x + direction.y * trial.direction.y
-    if (alignment > 0.95) continue
+    if (keep ? alignment < 0.95 : alignment > 0.95) continue
     const end = { x: view.x + direction.x, y: view.y + direction.y }
     if (view.campCooking?.sites.some(s => s.fire && Math.floor(s.x) === Math.floor(end.x) && Math.floor(s.y) === Math.floor(end.y))) continue
     const gain = distance(end, pursuer) - oldRange
@@ -74,5 +86,5 @@ export function alternativeRetreat(view: AgentPerception, id: string): AgentDeci
     if (score > best) { best = score; option = direction }
   }
   // Keep the entire walking stride available. Movement still enforces obstacles.
-  if (option) return { type: 'move', reason: 'avoid', targetId: id, direction: option }
+  if (option) return { type: 'move', reason: 'avoid', targetId: id, direction: option, escapeTrial: keep ? 'continue' : 'try' }
 }

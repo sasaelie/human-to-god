@@ -1,4 +1,4 @@
-import { recordRetreat } from '../src/engine/brain/retreat'
+import { alternativeRetreat, recordRetreat } from '../src/engine/brain/retreat'
 import { WILDLIFE } from '../src/engine/constants'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
@@ -357,5 +357,63 @@ test('se défendre après une fuite ratée exige de reconnaître, de saisir puis
     w.elapsedSeconds++
     const defense = local.decide(perceive(w, h), high)
     assert.ok(defense.type === 'defend' && defense.objectId === d.action.targetId)
+  }
+})
+
+test('un détour qui ralentit le rapprochement du poursuivant reste utilisable au pas suivant', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0], h = resident(w, 'Nia', wolf.x + 5)
+    if (illuminated) h.illuminatedAtAge = h.age
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    for (let i = 0; i < 2; i++) {
+      recordRetreat(h, perceive(w, h), { type: 'move', reason: 'avoid', targetId: wolf.id, direction: { x: 1, y: 0 } })
+      h.x += 1
+      wolf.x += 1.65
+      w.elapsedSeconds++
+    }
+    const before = perceive(w, h)
+    const probe = local.decide(before, high)
+    assert.ok(probe.type === 'move' && probe.reason === 'avoid' && Math.abs(probe.direction.y) > 0.1)
+    recordRetreat(h, before, probe)
+    // The wolf was closing at 0.65 cells/s. The new path buys time, but the
+    // distance is still shrinking. It should not be excluded just for testing it.
+    h.x += probe.direction.x
+    h.y += probe.direction.y
+    wolf.x = h.x - 3.6
+    wolf.y = h.y
+    w.elapsedSeconds++
+    const after = perceive(w, h)
+    assert.equal(after.retreat?.failures, 3)
+    const next = local.decide(after, high)
+    assert.ok(next.type === 'move' && next.reason === 'avoid')
+    assert.ok(next.direction.x * probe.direction.x + next.direction.y * probe.direction.y > 0.99)
+    assert.equal(next.escapeTrial, 'continue')
+    const blocked = { ...after, walkableDirections: [{ x: 1, y: 0 }] }
+    assert.equal(alternativeRetreat(blocked, wolf.id), undefined)
+    // An interrupted move lost 0.1 cell in 0.1 s. The same loss in one
+    // second above was an improvement. Compare actual rates, not samples.
+    w.elapsedSeconds -= 0.9
+    const interrupted = perceive(w, h)
+    assert.equal(alternativeRetreat(interrupted, wolf.id), undefined)
+    w.elapsedSeconds += 0.9
+
+    // A poorer trial must not force another one on the next three decisions.
+    wolf.x = h.x - 2.8
+    for (let i = 0; i < 3; i++) {
+      const current = perceive(w, h)
+      assert.equal(alternativeRetreat(current, wolf.id), undefined)
+      const move = local.decide(current, high)
+      assert.ok(move.type === 'move' && move.reason === 'avoid' && !move.escapeTrial)
+      recordRetreat(h, current, move)
+      h.x += 0.25
+      wolf.x += 0.35
+      w.elapsedSeconds++
+    }
+    const last = perceive(w, h)
+    recordRetreat(h, last, { type: 'move', reason: 'avoid', targetId: wolf.id, direction: { x: 1, y: 0 } })
+    w.elapsedSeconds++
+    const trapped = perceive(w, h)
+    assert.ok(trapped.retreat?.stalled)
+    assert.equal(alternativeRetreat(trapped, wolf.id)?.escapeTrial, 'try')
   }
 })

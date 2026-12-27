@@ -152,7 +152,9 @@ export function chooseProtection(view: AgentPerception, escape?: KnownRoute,
       reason: 'Je ne parviens pas à fuir. Je ramasse de quoi parer une attaque.' }
   }
   const detour = alternativeRetreat(view, threatId)
-  if (detour) return { decision: detour, threatId, reason: 'Je ne gagne pas de distance. Je tente une autre issue.' }
+  if (detour) return { decision: detour, threatId, reason: detour.escapeTrial === 'continue'
+    ? 'Je maintiens mieux l’écart avec le loup par ici. Je garde cette direction.'
+    : 'Je n’ai pas encore échappé au loup. Je tente une autre issue.' }
   if (escape) {
     return { decision: { type: 'move', reason: 'avoid', direction: escape.direction, waypoint: escape.waypoint, targetId: threatId },
       threatId, reason: 'Je prends une issue praticable pour mettre de la distance entre le loup et moi.' }
