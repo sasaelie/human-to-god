@@ -3,6 +3,7 @@ import { breedAnimals, breedingDue, type AnimalLifeInjuries } from './animalSoci
 import { observeWolfBites, resolveJointDisplays } from './collective'
 import type { Animal, DNA, Human, KnowledgeKind, Position, RunningSpeed, SimulationClock, SimulationSpeed, World, WorldEventSink, WorldStats } from '../types/simulation'
 import { DECISION_SECONDS, TICK_SECONDS } from './constants'
+import { finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
@@ -79,6 +80,7 @@ function recordClimateChange(world: World, previousTime: number): void {
 export interface LearningOptions {
   trace?: boolean
   curiosity?: boolean
+  planning?: boolean
 }
 
 export class SimulationEngine {
@@ -201,7 +203,10 @@ export class SimulationEngine {
         if (this.world.humans.length >= 24) perceptionIndex ??= new PerceptionIndex(this.world)
         const signs = apparitionPerception(this.world, human, true) ?? null
         const observed = perceive(this.world, human, context, perceptionIndex, signs)
-        const view = this.learning.curiosity === false && observed.passageCounts ? { ...observed, passageCounts: undefined } : observed
+        const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
+        const view = estimates || (this.learning.curiosity === false && observed.passageCounts)
+          ? { ...observed, routeEstimates: estimates, passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
+          : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })
         if (decision.type === 'rally') displayRequested = true
@@ -210,6 +215,7 @@ export class SimulationEngine {
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
+        if (this.learning.planning !== false) recordJourney(human, view, decision, this.world.width)
         if (this.learning.curiosity !== false) recordPassage(human, view, decision)
         if (this.learning.trace !== false) recordTrace(human, view, decision, explanation, intention)
         recordIntention(human, view, decision, intention, explanation)

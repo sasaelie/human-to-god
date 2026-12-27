@@ -1,3 +1,4 @@
+import { travelValue } from './routeLearning'
 import { animalSpecies, treeSpeciesKinds, type AnimalSpecies, type BerryKind, type Human, type Knowledge, type Position, type TreeSpecies, type WaterKind } from '../../types/simulation'
 import { craftedImplementKinds, materialKinds, type CraftedImplementKind, type MaterialAction, type MaterialKind } from '../../types/materials'
 import { HYDRATION, PHYSIOLOGY, RESOURCES } from '../constants'
@@ -359,7 +360,9 @@ export function revisitResource(view: AgentPerception): AgentDecision | undefine
     if (!Number.isFinite(delay)) continue
     const age = Math.max(0, view.time - place.seenAt)
     const evidence = Math.max(0, (known?.value ?? 0) * (known?.confidence ?? 0))
-    const score = need * (0.5 + evidence + 0.25 * view.dna.curiosity) /
+    const routeValue = route.complete && !route.dangerSeconds && need < PHYSIOLOGY.criticalNeed
+      ? travelValue(view, route.direction) : 0
+    const score = need * (0.5 + evidence + 0.25 * view.dna.curiosity) * (1 + 0.06 * routeValue) /
       ((1 + age / SECONDS_PER_DAY) * (1 + (route.seconds + (route.dangerSeconds ?? 0)) / 10 + delay))
     if (score <= best) continue
     best = score

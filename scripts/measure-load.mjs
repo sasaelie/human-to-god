@@ -55,7 +55,7 @@ for (const population of [1, 25, 100]) {
   const at = p => +samples[Math.ceil(p * samples.length) - 1].toFixed(2)
   console.log(JSON.stringify({ population, duration, repeats, p50: at(0.5), p95: at(0.95),
     simulatedSecondsPerCpuSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
-    rawCognitionBytes: JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
-      ({ decisionTrail, passages, planning, consolidation }))).length,
+    rawCognitionBytes: Buffer.byteLength(JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
+      ({ decisionTrail, passages, planning, consolidation })))),
     speedSeconds }))
 }

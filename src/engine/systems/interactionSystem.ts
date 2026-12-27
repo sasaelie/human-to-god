@@ -185,6 +185,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
   const view: AgentPerception = {
     id: human.id, x: human.x, y: human.y, time: world.elapsedSeconds,
     passageCounts: localPassages(human),
+    carrying: surroundings.held.length > 0 || !!human.basket?.berry,
     ...(human.lastAction && { lastAction: copyOutcome(human.lastAction) }),
     huts: observeHuts(world, human),
     courtship: human.illuminatedAtAge === undefined ? meetingOpportunity(world, human, visiblePeers) : undefined,

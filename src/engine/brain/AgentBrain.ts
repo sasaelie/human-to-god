@@ -58,6 +58,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
   readonly lastAction?: Readonly<ActionOutcome>
+  readonly carrying?: boolean
+  readonly routeEstimates?: readonly number[]
   readonly passageCounts?: readonly number[]
   readonly exploration?: import('../ordinaryExploration').OrdinaryExploration
   readonly illuminated?: boolean

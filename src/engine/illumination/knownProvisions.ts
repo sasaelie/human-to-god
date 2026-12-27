@@ -1,3 +1,4 @@
+import { travelValue } from '../brain/routeLearning'
 import { foragingClues } from '../brain/foragingMemory'
 import type { Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from '../brain/AgentBrain'
@@ -102,7 +103,9 @@ function opportunities(view: AgentPerception, need: Need, checked: readonly Chec
     mode: Opportunity['mode'] = 'land', complete = true) {
     // Staying with an identified target is worth one decision interval. A shorter safe alternative can still win.
     const committed = previous?.need === need && stillSame(previous.destination, target)
-    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : 0)
+    const learned = decision.type === 'move' && mode === 'land' && complete && riskCost === 0 && !committed
+      ? 0.45 * travelValue(view, decision.direction) : 0
+    const cost = seconds + extra + riskCost - (committed ? DECISION_SECONDS : learned)
     const option = { target, decision, seconds, cost, riskCost, complete, reason, ready: mode === 'land' && decision.type !== 'move', evidence, mode }
     if (!fastest || seconds < fastest.seconds) fastest = option
     if (!best || cost < best.cost) best = option

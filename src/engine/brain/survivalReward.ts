@@ -5,6 +5,12 @@ import type { Experience } from './AgentBrain'
 const clamp = (value: number) => Math.max(-1, Math.min(1, value))
 const gaugeUnits = { health: 30, hunger: 60, thirst: 35, energy: 25 } as const
 
+/** Measured changes from a single physical contact, shared by both learners. */
+export function gaugeReward(effect: { deltaHealth: number; deltaHunger: number; deltaEnergy?: number; deltaThirst?: number }): number {
+  return clamp(effect.deltaHealth / gaugeUnits.health - effect.deltaHunger / gaugeUnits.hunger -
+    (effect.deltaThirst ?? 0) / gaugeUnits.thirst + (effect.deltaEnergy ?? 0) / gaugeUnits.energy)
+}
+
 /** Weights put a measured change in each gauge on a comparable game scale. */
 export function survivalReward(experience: Experience): number {
   if (experience.action === 'wornExposure') return clamp(experience.coldRelief / 4)
@@ -13,9 +19,7 @@ export function survivalReward(experience: Experience): number {
   if (experience.action === 'witnessBite') return clamp(-experience.observedDamage / 30)
   if (experience.action === 'jointDisplay') return clamp(experience.distanceGained / 2.5 + experience.deltaEnergy / 12)
   if (experience.action === 'intercept') return experience.intercepted
-  const energy = 'deltaEnergy' in experience ? experience.deltaEnergy ?? 0 : 0
-  const hydration = 'deltaThirst' in experience ? -experience.deltaThirst / gaugeUnits.thirst : 0
-  return clamp(experience.deltaHealth / gaugeUnits.health - experience.deltaHunger / gaugeUnits.hunger + hydration + energy / gaugeUnits.energy)
+  return gaugeReward(experience)
 }
 
 /** A person's observed associations are revisable. A full gauge supplies no relief to remember. */

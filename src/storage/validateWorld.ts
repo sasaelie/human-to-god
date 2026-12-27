@@ -1,3 +1,4 @@
+import { validPlanning } from '../engine/brain/dynaPlanning'
 import { validPassages } from '../engine/brain/routeLearning'
 import { validDecisionTrail } from '../engine/brain/decisionTrace'
 import { validCampPlan } from '../engine/illumination/campCooking'
@@ -290,6 +291,7 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       !between(person.age, person.illuminatedAtAge, PHYSIOLOGY.maxAge + ILLUMINATION_YEARS)) return false
   if (!optional(person.thought, thought => record(thought) && between(thought.at, 0, elapsedSeconds) &&
       text(thought.text) && thought.text.length <= 240)) return false
+  if (!optional(person.planning, memory => validPlanning(memory, width, height, elapsedSeconds))) return false
   if (!optional(person.passages, entries => validPassages(entries, width, height, elapsedSeconds))) return false
   if (!optional(person.decisionTrail, trail => validDecisionTrail(trail, elapsedSeconds))) return false
   if (!optional(person.lastAction, outcome => validActionOutcome(outcome, elapsedSeconds, inside))) return false

@@ -1,3 +1,4 @@
+import { PHYSIOLOGY } from '../constants'
 import type { Human, Position } from '../../types/simulation'
 import type { AgentDecision, AgentPerception } from './AgentBrain'
 
@@ -40,12 +41,21 @@ export function localPassages(human: Human): number[] | undefined {
   return counts
 }
 
+/** Use only to break ties among reachable routes. No proposal can create a route. */
+export function travelValue(view: AgentPerception, direction: Position): number {
+  const estimates = view.routeEstimates
+  if (!estimates || Math.max(view.hunger, view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed || view.health < 40 ||
+      view.onBurningGround || (view.senses?.air?.pressure ?? 0) >= 0.16) return 0
+  return estimates[bearing(direction.x, direction.y)] ?? 0
+}
+
 /** MiniGrid's next-action 1/sqrt(N) reduces a single novelty credit. Recency and
  * repetition overlap, so only the larger discount applies. No bodily reward. */
 export function surveyCost(view: AgentPerception, step: Position, recent: number, novelty: number): number {
   const count = view.passageCounts?.[bearing(step.x - view.x, step.y - view.y)] ?? 0
   const discount = count ? Math.min(1.5, novelty * (1 - 1 / Math.sqrt(1 + count))) : 0
-  return Math.max(recent, discount) - novelty
+  const estimate = view.routeEstimates ? travelValue(view, { x: step.x - view.x, y: step.y - view.y }) : 0
+  return Math.max(recent, discount) - novelty - 0.6 * estimate
 }
 
 export function validPassages(data: unknown, width: number, height: number, now: number): boolean {

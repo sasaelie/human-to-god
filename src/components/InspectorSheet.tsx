@@ -343,6 +343,11 @@ function MemoryPanel({ human, at, contacts }: { human: Human; at: number; contac
           {' · '}il y a {coordinate.format(at - latest.context.time)} s simulées.
         </p>}
       </section>
+      {!!human.planning?.rows.length && <section>
+        <h3>Anticipation des trajets</h3>
+        <p>{human.planning.rows.length} transitions en mémoire · {human.planning.rehearsals} réévaluations.</p>
+        <p>Un trajet peut prendre de la valeur après avoir permis de boire ou manger. La personne doit encore vérifier sur place.</p>
+      </section>}
       {!!human.decisionTrail?.length && <section>
         <h3>Du choix au résultat</h3>
         {human.decisionTrail.slice().reverse().map(trace => <p className="obs-memory-example" key={trace.at}>

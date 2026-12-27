@@ -153,6 +153,7 @@ export interface Human extends Entity {
   /** Latest intention and any direct feedback already available from its execution. */
   thought?: { at: number; text: string }
   lastAction?: ActionOutcome
+  planning?: import('../engine/brain/dynaPlanning').PlanningMemory
   passages?: import('../engine/brain/routeLearning').Passage[]
   decisionTrail?: import('../engine/brain/decisionTrace').DecisionTrace[]
   exploration?: import('../engine/ordinaryExploration').OrdinaryExploration

@@ -561,7 +561,7 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
     const point = centerOf(tree.nav, node)
     const novelty = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
     if (!novelty || rejected(point)) continue
-    const cost = rank(point, novelty, tree.costs[node], view.passageCounts ? firstStep(view, tree, node, point) : point)
+    const cost = rank(point, novelty, tree.costs[node], view.passageCounts || view.routeEstimates ? firstStep(view, tree, node, point) : point)
     if (cost < best) { best = cost; chosen = node }
   }
   if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
@@ -570,7 +570,7 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
     const novelty = frontierGain(terrain, step.x, step.y)
     const point = { x: step.x + 0.5, y: step.y + 0.5 }
     if (!novelty || rejected(point)) continue
-    const cost = rank(point, novelty, step.cost, view.passageCounts ? firstStep(view, tree, step.via, centerOf(tree.nav, step.via)) : point)
+    const cost = rank(point, novelty, step.cost, view.passageCounts || view.routeEstimates ? firstStep(view, tree, step.via, centerOf(tree.nav, step.via)) : point)
     if (cost < best) { best = cost; distant = step }
   }
   if (distant) return followMemory(view, tree, distant)
@@ -609,7 +609,7 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
     const alignment = ((point.x - view.x) * heading.x + (point.y - view.y) * heading.y) /
       (view.passageCounts ? Math.max(1, distance(view, point)) : 1)
     const revisiting = recentPlaces.reduce((cost, place) => Math.max(cost, 1 - distance(place, point) / 3), 0)
-    const step = view.passageCounts ? firstStep(view, tree, node, point) : point
+    const step = view.passageCounts || view.routeEstimates ? firstStep(view, tree, node, point) : point
     const score = tree.costs[node] - 0.25 * alignment + surveyCost(view, step, 1.5 * revisiting, (0.25 + 0.95 * curiosity) * gain)
     if (score < best) { best = score; chosen = node }
   }
