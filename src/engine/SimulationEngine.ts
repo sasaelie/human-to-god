@@ -8,6 +8,7 @@ import { finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
+import { projectCase, closeProjectCase, type ProjectCase, type MeasuredChoice } from './illumination/projectObservation'
 import { refreshHuts } from './illumination/huts'
 import { updateCanoes } from './illumination/canoes'
 import { recordIntention, type Intention } from './illumination/mind'
@@ -90,6 +91,17 @@ export class SimulationEngine {
   private multiplier: SimulationSpeed = 1
   private lastRunningSpeed: RunningSpeed = 1
   private readonly random: SeededRandom
+
+  private observer?: { id: string; pending?: ProjectCase; receive: (result: MeasuredChoice) => void }
+
+  /** A single observer, bound to this run. No answer is ever requested from it. */
+  observeProjects(id: string, receive: (result: MeasuredChoice) => void): () => void {
+    const eligible = this.world.humans.some(p => p.id === id && p.illuminatedAtAge !== undefined && p.health > 0)
+    if (!eligible) return () => {}
+    const listener = { id, receive }
+    this.observer = listener
+    return () => { if (this.observer === listener) delete this.observer }
+  }
 
   private readonly listeners = new Set<WorldEventSink>()
   private readonly publish: WorldEventSink = event => {
@@ -197,6 +209,13 @@ export class SimulationEngine {
         if (human.health <= 0) continue
         decayMemories(human, TICK_SECONDS)
         if (this.world.elapsedSeconds + 1e-9 < (human.nextDecisionAt ?? 0)) continue
+        const observer = this.observer?.id === human.id && human.illuminatedAtAge !== undefined ? this.observer : undefined
+        if (observer?.pending) {
+          const outcome = closeProjectCase(observer.pending, human.lastAction)
+          delete observer.pending
+          // Even a broken experiment must not halt or modify the simulation.
+          try { observer.receive(outcome) } catch { if (this.observer === observer) delete this.observer }
+        }
         finishTrace(human)
         learnFromRest(this.world, human, this.brain, emit)
         considerPrayer(this.world, human)
@@ -206,11 +225,15 @@ export class SimulationEngine {
         const signs = apparitionPerception(this.world, human, true) ?? null
         const observed = perceive(this.world, human, context, perceptionIndex, signs)
         const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
-        const view = estimates || (this.learning.curiosity === false && observed.passageCounts)
-          ? { ...observed, routeEstimates: estimates, passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
+        const view = observer || estimates || (this.learning.curiosity === false && observed.passageCounts)
+          ? { ...observed, ...(observer && { compareProjects: true as const }), routeEstimates: estimates, passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
           : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })
+        if (observer && intention?.comparison && !intention.interrupted && !intention.survival &&
+            intention.pursuit === intention.comparison[0].pursuit && decision.type === intention.comparison[0].action) {
+          observer.pending = projectCase(view, intention.comparison)
+        }
         if (decision.type === 'rally') displayRequested = true
         const explanation = describeThought(view, decision, intention?.thought)
         human.thought = { at: this.world.elapsedSeconds, text: explanation }

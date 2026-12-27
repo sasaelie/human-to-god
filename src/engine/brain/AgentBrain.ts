@@ -60,6 +60,8 @@ export interface AgentPerception extends Readonly<Position> {
   readonly lastAction?: Readonly<ActionOutcome>
   readonly carrying?: boolean
   readonly routeEstimates?: readonly number[]
+  /** Request a read-only comparison only when this specific illuminated person is being observed. */
+  readonly compareProjects?: true
   readonly passageCounts?: readonly number[]
   readonly exploration?: import('../ordinaryExploration').OrdinaryExploration
   readonly illuminated?: boolean

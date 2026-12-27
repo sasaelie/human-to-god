@@ -7,6 +7,7 @@ import { chooseCanoe } from './canoes'
 import { chooseExperiment } from './experiments'
 import { chooseHut } from './huts'
 import { chooseCraft } from './implements'
+import type { ProjectOffer } from './projectObservation'
 import type { Intention, Pursuit } from './mind'
 import { chooseProject } from './projects'
 import { arrivalRisk, explorationRoute, frontierGain, type KnownRoute } from './routes'
@@ -79,6 +80,11 @@ function continuesSurvey(view: AgentPerception, work: Work): boolean {
       view.time - recent.at > 2 * DECISION_SECONDS || work.decision.type !== 'move') return false
   const { direction } = work.decision
   return direction.x * recent.direction.x + direction.y * recent.direction.y > 0.5
+}
+
+function offer(work: Work): ProjectOffer {
+  return { pursuit: work.pursuit, action: work.decision.type, seconds: work.excursionSeconds,
+    riskSeconds: work.riskSeconds, novelty: work.novelty }
 }
 
 function score(view: AgentPerception, work: Work): number {
@@ -154,10 +160,22 @@ export function chooseEndeavour(view: AgentPerception): Work | undefined {
     }
   }
   let best: Work | undefined, top = -Infinity
+  let other: Work | undefined, second = -Infinity
   for (const candidate of candidates) {
     if (justRefused(view, candidate.decision)) continue
     const value = score(view, candidate)
-    if (value > top) { top = value; best = candidate }
+    if (value > top) {
+      if (view.compareProjects) { second = top; other = best }
+      top = value
+      best = candidate
+    } else if (view.compareProjects && value > second) {
+      second = value
+      other = candidate
+    }
+  }
+  if (best && other && best.pursuit !== other.pursuit &&
+      (view.illuminationMind?.occupation?.focus !== best.pursuit || view.illuminationMind.suspended)) {
+    best.comparison = [offer(best), offer(other)]
   }
   return best
 }

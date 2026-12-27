@@ -9,5 +9,5 @@
     "rootDir": ".",
     "outDir": "node_modules/.cache/human-to-god-tests"
   },
-  "include": ["tests/**/*.ts", "src/engine/**/*.ts"]
+  "include": ["tests/**/*.ts", "src/engine/**/*.ts", "src/lab/model.ts", "src/lab/assets.ts"]
 }

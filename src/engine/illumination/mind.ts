@@ -38,6 +38,8 @@ export interface IlluminationMind {
 }
 
 export interface Intention {
+  /** Ephemeral alternatives. Never copied to the person's own mind or journal. */
+  comparison?: import('./projectObservation').ProjectPair
   woodTrip?: WoodTrip
   hutTrip?: HutTrip
   camp?: import('./campCooking').CampPlan
