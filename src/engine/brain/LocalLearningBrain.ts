@@ -10,6 +10,7 @@ import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
 import { chooseOrdinarySurvey } from '../ordinaryExploration'
 import { THERMAL_STRAIN_DAMAGE } from '../exposure'
 import { recallStrength, sameRefuge } from './refugeMemory'
+import { alternativeRetreat } from './retreat'
 import { walkTime } from '../systems/humanMovement'
 import { bodySignals, needPressure, restBeforeWork, type BodySignals } from './bodySignals'
 import { sensoryOptions } from './sensoryLearning'
@@ -99,17 +100,24 @@ function flee(view: AgentPerception, considerRememberedSites: boolean): AgentDec
       if (place.kind === 'danger') assess(place, place.strength * 0.75)
     }
   }
-  if (threat) return steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
+  if (threat) return (threatId && alternativeRetreat(view, threatId)) ||
+    steer(view, { x: view.x - threat.x, y: view.y - threat.y }, 'avoid', threatId)
 }
 
 function chooseDefense(view: AgentPerception, random: () => number): AgentDecision | undefined {
   const tool = view.implement
-  if (!tool?.heldId || view.energy < 2) return
+  if (!tool || view.energy < 2) return
   const threat = view.nearby.find(candidate => candidate.kind === 'predator' && candidate.inReach)
   if (!threat) return
   const danger = Math.max(0, -view.knowledge.predator.value * view.knowledge.predator.confidence)
   if (!danger) return
-  const willingness = danger * (0.12 * view.dna.curiosity + tool.familiarity) * (0.6 + 0.4 * view.health / 100)
+  const setbacks = view.retreat?.id === threat.id ? view.retreat.failures : 0
+  if (!tool.heldId) {
+    if (setbacks >= 2 && tool.defensivePickup) return { type: 'manipulate', action: tool.defensivePickup }
+    return
+  }
+  const trial = (0.12 + Math.min(0.65, setbacks * 0.18)) * view.dna.curiosity
+  const willingness = danger * (trial + tool.familiarity * (1 + Math.min(2, setbacks))) * (0.6 + 0.4 * view.health / 100)
   if (random() < willingness) return { type: 'defend', targetId: threat.id, objectId: tool.heldId }
 }
 

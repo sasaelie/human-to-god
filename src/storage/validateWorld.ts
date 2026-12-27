@@ -170,6 +170,7 @@ function validCooperation(value: unknown, owner: unknown, inside: (point: Fields
     optional(value.lastFollow, follow => record(follow) && otherPerson(follow.leaderId) && text(follow.predatorId) &&
       between(follow.at, 0, now) && optional(follow.hurt, flag => flag === true)) &&
     optional(value.sighting, observation) &&
+    optional(value.witnesses, witnesses => !!value.sighting && list(witnesses, otherPerson, 8)) &&
     optional(value.warning, warning => observation(warning) && otherPerson(warning.fromId) &&
       optional(warning.confirmed, flag => flag === true)) &&
     optional(value.ties, ties => list(ties, tie => {
@@ -358,6 +359,9 @@ function human(person: Fields, inside: (point: Fields) => boolean, maxGeneration
       optional(memory.observedAir, air => between(air, -100, 100)) &&
       optional(memory.thermalConfidence, confidence => between(confidence, 0, 1)) && between(memory.strength, 0, 1), 12)) return false
   if (!optional(person.healthHistory, value => validHealthHistory(value))) return false
+  if (!optional(person.retreat, t => record(t) && inside(t) && text(t.id) && between(t.at, 0, elapsedSeconds) &&
+      nonNegative(t.range) && between(t.failures, 0, 8) && Number.isInteger(t.failures) &&
+      record(t.direction) && between(t.direction.x, -1, 1) && between(t.direction.y, -1, 1))) return false
   if (!optional(person.refuges, entries => list(entries, place => record(place) && inside(place) &&
       refugeKinds.some(k => k === place.kind) && (place.against === 'cold' || place.against === 'heat') &&
       between(place.at, 0, elapsedSeconds) && between(place.air, -100, 100) &&

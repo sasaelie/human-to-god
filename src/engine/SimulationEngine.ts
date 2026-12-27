@@ -6,6 +6,7 @@ import { DECISION_SECONDS, TICK_SECONDS } from './constants'
 import { ProjectControl, type StrategyPort } from './illumination/strategy'
 import { settleProject, recordProject, projectHints } from './brain/projectMemory'
 import { settleSleep } from './brain/sleepLearning'
+import { recordRetreat } from './brain/retreat'
 import { deliveryEstimates, finishJourney, recordJourney } from './brain/dynaPlanning'
 import { recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
@@ -276,6 +277,7 @@ export class SimulationEngine {
         const explanation = describeThought(view, decision, intention?.thought)
         human.thought = { at: this.world.elapsedSeconds, text: explanation }
         human.nextDecisionAt = this.world.elapsedSeconds + DECISION_SECONDS
+        recordRetreat(human, view, decision)
         applyDecision(this.world, human, decision, this.brain, this.random.next, bites, emit, context)
         human.thought.text = withActionFeedback(explanation, describeActionOutcome(human.lastAction))
         if (this.learning.planning !== false) recordJourney(human, view, decision, this.world.width)

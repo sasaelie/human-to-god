@@ -59,6 +59,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly id: string
   readonly time: number
   readonly lastAction?: Readonly<ActionOutcome>
+  readonly retreat?: NonNullable<ReturnType<typeof import('./retreat').assessRetreat>>
   readonly carrying?: boolean
   readonly routeEstimates?: readonly number[]
   readonly deliveryEstimates?: readonly DeliveryEstimate[]

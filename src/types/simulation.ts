@@ -163,6 +163,7 @@ export interface Human extends Entity {
   decisionTrail?: import('../engine/brain/decisionTrace').DecisionTrace[]
   exploration?: import('../engine/ordinaryExploration').OrdinaryExploration
   cooperation?: Cooperation
+  retreat?: import('../engine/brain/retreat').RetreatTrial
   language?: HumanLanguage
   belief?: { confidence: number; source: 'revelation' | 'testimony'; fromId?: string; fromName?: string }
   resourceSightings?: ResourceSighting[]

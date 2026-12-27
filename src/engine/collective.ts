@@ -10,7 +10,7 @@ import { traversableFraction } from './terrainMovement'
 import { canSeeAcrossRelief } from './sight'
 import { SIGHT_RADIUS } from './systems/perceptionIndex'
 
-import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent } from './brain/collectiveChoice'
+import { CALL_RANGE, DISPLAY_RANGE, RALLY_SECONDS, SIGHTING_SECONDS, WARNING_SECONDS, recent, alreadyAlerted } from './brain/collectiveChoice'
 export { SIGHTING_SECONDS, WARNING_SECONDS } from './brain/collectiveChoice'
 
 const witnessRange = 7
@@ -45,6 +45,7 @@ export function collectivePerception(human: Human): Cooperation | undefined {
   if (!state) return
   return {
     ...state, sighting: state.sighting && { ...state.sighting }, warning: state.warning && { ...state.warning },
+    witnesses: state.witnesses?.slice(),
     ties: state.ties?.map(tie => ({ ...tie })), rally: state.rally && { ...state.rally },
     lastFollow: state.lastFollow && { ...state.lastFollow },
     displayKnowledge: state.displayKnowledge && { ...state.displayKnowledge },
@@ -90,6 +91,7 @@ export function observeWolfBites(world: World, bites: readonly WildlifeBite[], b
     const wolf = world.animals.find(animal => animal.id === bite.predatorId && animal.species === 'wolf')
     const victim = world.humans.find(human => human.id === bite.humanId)
     if (!wolf || !victim) continue
+    const witnesses: Human[] = []
     for (const observer of world.humans) {
       if (observer.health <= 0) continue
       const direct = observer === victim
@@ -102,6 +104,7 @@ export function observeWolfBites(world: World, bites: readonly WildlifeBite[], b
       }
       const state = observer.cooperation ??= {}
       state.sighting = sighting
+      witnesses.push(observer)
       const follow = state.lastFollow
       if (direct && follow && !follow.hurt && follow.predatorId === wolf.id && recent(follow.at, world.elapsedSeconds, 5)) {
         follow.hurt = true
@@ -123,6 +126,16 @@ export function observeWolfBites(world: World, bites: readonly WildlifeBite[], b
       }
       corroborate(world, observer)
     }
+    for (const observer of witnesses) {
+      const state = observer.cooperation!
+      delete state.witnesses
+      for (const peer of witnesses) {
+        if (observer === peer || !inView(world, observer, peer, CALL_RANGE)) continue
+        const present = state.witnesses ??= []
+        present.push(peer.id)
+        if (present.length === 8) break
+      }
+    }
   }
 }
 
@@ -139,6 +152,7 @@ function warn(world: World, caller: Human, targetId: string, emit?: WorldEventSi
     sight = { x: wolf.x, y: wolf.y, at: world.elapsedSeconds, predatorId: wolf.id, strength: 0.9 }
   } else if (!sight || caller.knowledge.predator.value >= 0 || peer.activity === 'sleeping' ||
       !recent(sight.at, world.elapsedSeconds, SIGHTING_SECONDS)) return
+  if (alreadyAlerted(caller.cooperation, targetId, sight.predatorId, world.elapsedSeconds)) return
   const state = caller.cooperation ??= {}
   const recipient = peer.cooperation ??= {}
   const trust = recipient.ties?.find(tie => tie.id === caller.id)?.trust ?? 0

@@ -1,9 +1,11 @@
+import { recordRetreat } from '../src/engine/brain/retreat'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { AgentBrain, Experience } from '../src/engine/brain/AgentBrain'
 import { LocalLearningBrain } from '../src/engine/brain/LocalLearningBrain'
 import { observeWolfBites, resolveJointDisplays } from '../src/engine/collective'
 import { createFounder } from '../src/engine/mapGenerator'
+import { depositMaterial } from '../src/engine/materials'
 import { SimulationEngine } from '../src/engine/SimulationEngine'
 import { applyDecision, learnFromBites, perceive } from '../src/engine/systems/interactionSystem'
 import { updateWildlife } from '../src/engine/systems/wildlifeSystem'
@@ -238,4 +240,95 @@ test('des fondateurs ignorants découvrent un geste commun par le moteur normal 
   assert.ok(world.journal?.some(entry => entry.message.includes('a vu un loup mordre')))
   assert.ok(world.journal?.some(entry => entry.humanId === follower.id && entry.message.includes(`a suivi ${leader.name} et vu le loup reculer`)))
   assert.ok(follower.cooperation?.ties?.some(tie => tie.id === leader.id && tie.trust > 0))
+})
+
+test('un témoin réserve son alerte à quelqu’un qui n’a pas déjà vu la même morsure avec lui', () => {
+  const w = clearing()
+  const victim = resident(w, 'Jo', 9.7)
+  const scout = resident(w, 'Ima', 6.5)
+  const witness = resident(w, 'Ido', 6.3)
+  const outside = resident(w, 'Awa', 1.6)
+  bite(w)
+  assert.ok(scout.cooperation?.witnesses?.includes(victim.id))
+  assert.ok(scout.cooperation?.witnesses?.includes(witness.id))
+  const alert = local.decide(perceive(w, scout), low)
+  assert.deepEqual(alert, { type: 'warnPeer', targetId: outside.id })
+  applyDecision(w, scout, { type: 'warnPeer', targetId: witness.id }, local, low)
+  assert.equal(witness.cooperation?.warning, undefined)
+  applyDecision(w, scout, alert, local, low)
+  assert.equal(outside.cooperation?.warning?.fromId, scout.id)
+  assert.equal(outside.cooperation?.witnesses, undefined)
+  assert.equal(outside.knowledge.predator.confidence, 0)
+})
+
+test('après deux fuites sans gagner de distance, tenter une autre direction reste lié au poursuivant observé', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), wolf = w.animals[0]
+    const h = resident(w, 'Malo', 12.5)
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    if (illuminated) h.illuminatedAtAge = h.age
+    for (let i = 0; i < 2; i++) {
+      const v = perceive(w, h)
+      recordRetreat(h, v, { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id })
+      wolf.x += 1.2
+      h.x += 1
+      w.elapsedSeconds++
+    }
+    const v = perceive(w, h)
+    assert.equal(v.retreat?.failures, 2)
+    const d = local.decide(v, high)
+    assert.ok(d.type === 'move' && d.reason === 'avoid' && d.direction.x > 0 && Math.abs(d.direction.y) > 0.1)
+    assert.equal(d.targetId, wolf.id)
+    recordRetreat(h, v, d)
+    w.elapsedSeconds++
+    wolf.x -= 2
+    assert.equal(perceive(w, h).retreat?.failures, 0)
+    wolf.id = 'autre-loup'
+    assert.equal(perceive(w, h).retreat, undefined)
+    wolf.id = 'wolf'
+    w.elapsedSeconds += 4
+    assert.equal(perceive(w, h).retreat, undefined)
+  }
+})
+
+test('une fuite inefficace peut justifier une défense avec un outil présent, sans révéler le danger à un novice', () => {
+  const w = clearing(), h = resident(w, 'Ida', 10)
+  const wolf = w.animals[0]
+  const move = { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id } as const
+  recordRetreat(h, perceive(w, h), move)
+  assert.equal(h.retreat, undefined)
+  const gear = { heldId: 'outil', familiarity: 0.7 }
+  h.knowledge.predator = { value: -1, confidence: 1 }
+  const v = perceive(w, h)
+  const before = local.decide({ ...v, implement: gear }, high)
+  assert.equal(before.type, 'move')
+  recordRetreat(h, v, move)
+  w.elapsedSeconds++
+  const after = perceive(w, h)
+  assert.equal(local.decide({ ...after, implement: gear }, high).type, 'defend')
+  assert.notEqual(local.decide(after, high).type, 'defend')
+})
+
+test('se défendre après une fuite ratée exige de reconnaître, de saisir puis de porter un objet utilisable', () => {
+  for (const illuminated of [false, true]) {
+    const w = clearing(), h = resident(w, 'Ida', 10)
+    const wolf = w.animals[0]
+    h.knowledge.predator = { value: -1, confidence: 1 }
+    depositMaterial(w, 'branch', h)
+    assert.equal(perceive(w, h).implement?.defensivePickup, undefined)
+    if (illuminated) h.illuminatedAtAge = h.age
+    else h.implementMemory = [{ parts: ['branch'], trials: 2, value: 1 }]
+    for (let i = 0; i < 2; i++) {
+      recordRetreat(h, perceive(w, h), { type: 'move', reason: 'avoid', direction: { x: 1, y: 0 }, targetId: wolf.id })
+      w.elapsedSeconds++
+    }
+    const v = perceive(w, h)
+    const d = local.decide(v, high)
+    assert.ok(d.type === 'manipulate' && d.action.gesture === 'take')
+    recordRetreat(h, v, d)
+    applyDecision(w, h, d, local, high)
+    w.elapsedSeconds++
+    const defense = local.decide(perceive(w, h), high)
+    assert.ok(defense.type === 'defend' && defense.objectId === d.action.targetId)
+  }
 })

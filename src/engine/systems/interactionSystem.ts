@@ -1,4 +1,5 @@
 import { experienceRefuge, revisitRefuges } from './refugeObservation'
+import { assessRetreat } from '../brain/retreat'
 import { revisionRate } from '../brain/cognition'
 import { observeLocationSites, projectLandmarks, projectResourceSightings, visibleResourceLocations } from '../brain/resourceSightings'
 import { readLocationSightings } from '../brain/legacyLocationMemory'
@@ -210,6 +211,7 @@ export function perceive(world: World, human: Human, context = senseContext(worl
     waterKnowledge: { fresh_water: perceivedNourishment(human, 'fresh_water', waterKnowledge.fresh_water), salt_water: { ...waterKnowledge.salt_water } },
     hunger: human.hunger, energy: human.energy, health: human.health, travelSpeed: PHYSIOLOGY.walkSpeed * effectiveSpeed(human),
     cooperation: collectivePerception(human),
+    retreat: assessRetreat(human, nearby, world.elapsedSeconds),
     ...(apparitions && { apparitions }),
     dna: { ...human.dna },
     heading: human.moveDirection ? { ...human.moveDirection } : undefined,
