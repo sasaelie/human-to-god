@@ -6,10 +6,15 @@ import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
 const dir = resolve(process.argv[2] ?? 'node_modules/.cache/human-to-god-tests/src')
-const { SimulationEngine } = require(dir + '/engine/SimulationEngine.js')
-const { generateWorld } = require(dir + '/engine/mapGenerator.js')
+function variant(name, source) {
+  const { SimulationEngine } = require(source + '/engine/SimulationEngine.js')
+  const { generateWorld } = require(source + '/engine/mapGenerator.js')
+  return { name, SimulationEngine, generateWorld }
+}
+const variants = [variant('candidate', dir)]
+if (process.argv[5]) variants.push(variant('reference', resolve(process.argv[5])))
 
-function setup(count) {
+function setup(count, { generateWorld, SimulationEngine }) {
   const world = generateWorld(871)
   const game = new SimulationEngine(world)
   if (count < world.humans.length) world.humans.length = count
@@ -25,10 +30,12 @@ function setup(count) {
 }
 const duration = Number(process.argv[3] ?? 30)
 const repeats = Number(process.argv[4] ?? 1)
-for (const population of [1, 25, 100]) {
-  const initial = setup(population)
-  const samples = [], cpu = []
-  const speedSeconds = []
+assert.ok(Number.isSafeInteger(duration) && duration > 0 && Number.isSafeInteger(repeats) && repeats > 0)
+function series(population, implementation) {
+  const { SimulationEngine, name } = implementation
+  const initial = setup(population, implementation)
+  const samples = [], cpu = [], speedSeconds = []
+  let reference
   const benchmark = (speed, warmup) => {
     const engine = new SimulationEngine(structuredClone(initial), undefined, undefined, JSON.parse(process.env.LEARNING || '{}'))
     engine.setSpeed(speed)
@@ -46,22 +53,35 @@ for (const population of [1, 25, 100]) {
       }
       sum += ms
     }
-    if (!warmup) speedSeconds.push({ speed, ms: Math.round(sum), people: engine.world.humans.length })
-    return engine.world
+    if (!warmup) {
+      speedSeconds.push({ speed, ms: Math.round(sum), people: engine.world.humans.length })
+      reference ??= engine.world
+      assert.deepEqual(engine.world, reference, 'same simulated duration must yield the same world')
+    }
   }
-  benchmark(1, true)
-  let reference
+  const report = () => {
+    samples.sort((a,b) => a - b)
+    cpu.sort((a,b) => a - b)
+    const at = (p, values = samples) => +values[Math.ceil(p * values.length) - 1].toFixed(2)
+    console.log(JSON.stringify({ name, population, duration, repeats, p50: at(0.5), p95: at(0.95),
+      cpuP95: at(0.95, cpu), simulatedSecondsPerWallSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
+      rawCognitionBytes: Buffer.byteLength(JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
+        ({ decisionTrail, passages, planning, consolidation })))),
+      speedSeconds }))
+  }
+  return { initial, benchmark, report }
+}
+
+for (const population of [1, 25, 100]) {
+  const group = variants.map(implementation => series(population, implementation))
+  for (const run of group) {
+    assert.deepEqual(run.initial, group[0].initial, 'same starting world required')
+    run.benchmark(1, true)
+  }
+  // Alternate which version runs first to distribute warmup and host load across both.
   for (let pass = 0; pass < repeats; pass++) for (const speed of [1, 10, 50]) {
-    const world = benchmark(speed, false)
-    reference ??= world
-    assert.deepEqual(world, reference, 'same simulated duration must yield the same world')
+    for (const run of group) run.benchmark(speed, false)
+    group.reverse()
   }
-  samples.sort((a,b) => a - b)
-  cpu.sort((a,b) => a - b)
-  const at = (p, values = samples) => +values[Math.ceil(p * values.length) - 1].toFixed(2)
-  console.log(JSON.stringify({ population, duration, repeats, p50: at(0.5), p95: at(0.95),
-    cpuP95: at(0.95, cpu), simulatedSecondsPerWallSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
-    rawCognitionBytes: Buffer.byteLength(JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
-      ({ decisionTrail, passages, planning, consolidation })))),
-    speedSeconds }))
+  for (const run of group) run.report()
 }

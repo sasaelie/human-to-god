@@ -1,4 +1,5 @@
-// Usage after npm test: node scripts/compare-smol.mjs /path/to/SmolLM2-135M-Instruct 100
+// Usage after npm test: node scripts/compare-smol.mjs /path/to/SmolLM2-135M-Instruct 100 4101 10
+// Optional arguments: first island, number of separate single-fact probes.
 // No network. Use the same tokenizer, pinned files, WASM and prompt as the optional worker.
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -15,7 +16,11 @@ const { questionText, consistent } = require(root + '/lab/choice.js')
 const { smolRanker } = require(root + '/lab/model.js')
 const limit = Number(process.argv[3] || 100)
 const base = process.argv[2]
+const startSeed = Number(process.argv[4] ?? 2401)
+const probes = Number(process.argv[5] ?? 0)
 assert.ok(base && Number.isSafeInteger(limit) && limit > 0)
+assert.ok(Number.isSafeInteger(startSeed) && startSeed >= 0 && startSeed + 5 * limit <= 0xffffffff)
+assert.ok(Number.isSafeInteger(probes) && probes >= 0 && probes <= limit)
 
 async function bytes(key) {
   const descriptor = files[key]
@@ -28,11 +33,13 @@ async function bytes(key) {
 const ranker = await smolRanker(await bytes('weights'), JSON.parse(await bytes('vocab')),
   JSON.parse(await bytes('config')), new Uint8Array(await bytes('wasm')).buffer)
 const unique = new Set()
-let stable = 0, same = 0, unranked = 0, seed = 2401
+let stable = 0, same = 0, unranked = 0, seed = startSeed
+let slotA = 0, slotB = 0
+const sensitivity = { probes, bothStable: 0, differentProject: 0 }
 const times = []
 const results = { progress: 0, setback: 0, unconfirmed: 0 }
 try {
-  while (unique.size < limit && seed < 2401 + 5 * limit) {
+  while (unique.size < limit && seed < startSeed + 5 * limit) {
     const engine = new SimulationEngine(generateWorld(seed))
     const id = engine.world.humans[0].id
     assert.ok(engine.usePower({ power: 'illuminate', humanId: id }).ok)
@@ -51,19 +58,34 @@ try {
       const b = await ranker.score(question, true)
       times.push(performance.now() - start)
       const choice = consistent(a, b)
+      slotA += Number(a === 0 && b === 0)
+      slotB += Number(a === 1 && b === 1)
       const proposed = choice === null ? null : question.options[choice].pursuit
       stable += Number(choice !== null)
       same += Number(proposed === selected)
       unranked += Number(a === null || b === null)
       results[firstStep]++
       console.log(JSON.stringify({ seed, at, question, selected, firstStep, a, b, proposed }))
+      // A sensitivity probe changes only a perceived fact, never game state or the gate denominator.
+      if (unique.size <= probes) {
+        const water = question.water === 'unknown' ? 'seen' : 'unknown'
+        const altered = { ...question, water }
+        const left = await ranker.score(altered, false), right = await ranker.score(altered, true)
+        const alternate = consistent(left, right)
+        if (choice !== null && alternate !== null) {
+          sensitivity.bothStable++
+          sensitivity.differentProject += Number(choice !== alternate)
+        }
+        console.log(JSON.stringify({ diagnostic: 'water', seed, at, before: question.water, after: water, left, right, alternate }))
+      }
       if (++count >= 4 || unique.size === limit) break
     }
     seed++
   }
   assert.equal(unique.size, limit)
   times.sort((a,b) => a - b)
-  console.log(JSON.stringify({ cases: limit, worlds: seed - 2401, stable, same, unranked, localFirstStep: results,
+  console.log(JSON.stringify({ cases: limit, startSeed, worlds: seed - startSeed, stable, same, unranked, slotA, slotB, sensitivity,
+    localFirstStep: results, maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024),
     p50ms: Math.round(times[Math.floor(times.length / 2)]), p95ms: Math.round(times[Math.ceil(times.length * 0.95) - 1]),
     permutationGate: limit >= 100 && stable / limit >= 0.9 }))
 } finally {
