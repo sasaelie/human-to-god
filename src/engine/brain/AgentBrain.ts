@@ -69,6 +69,7 @@ export interface AgentPerception extends Readonly<Position> {
   readonly strategy?: { readonly preference?: import('../illumination/strategy').ProjectPreference }
   /** Retain the actual alternative at a change of occupation. */
   readonly compareProjects?: true
+  /** Completed attempts in this sector. Availability is independent of permission to take a detour. */
   readonly passageCounts?: readonly number[]
   readonly exploration?: import('../ordinaryExploration').OrdinaryExploration
   readonly illuminated?: boolean
@@ -158,7 +159,7 @@ export type AgentDecision =
   | { type: 'followHint'; sourceId: string; direction?: Position }
   | { type: 'idle'; reason?: 'thermalRelief' | 'mealCooking' | 'guardHearth' }
   | { type: 'sleep' }
-  | { type: 'move'; direction: Position; waypoint?: Position; escapeTrial?: 'try' | 'continue'; delivery?: DeliveryTarget; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
+  | { type: 'move'; direction: Position; waypoint?: Position; recalledPassage?: true; escapeTrial?: 'try' | 'continue'; delivery?: DeliveryTarget; recalledResource?: ResourceSighting['kind'] | 'prey' | 'meat'; reason: 'explore' | 'approach' | 'avoid' | 'recall' | 'regroup' | 'startled' | 'thermalRecall' | 'thermalAvoid' | 'anticipateExposure' | 'seekHide' | 'seekMeal' | 'seekCookingFire' | 'followPrint' | 'seekClearAir' | 'seekRefuge' | 'seekWoodSite' | 'examineMaterial'; print?: import('./sensoryLearning').VisiblePrint; fireCell?: number; targetId?: string; purpose?: HideMotive; materialSite?: { id: string; kind: MaterialKind; recalled?: true } }
   | { type: 'interact'; targetId: string }
   | { type: 'defend'; targetId: string; objectId: string }
 

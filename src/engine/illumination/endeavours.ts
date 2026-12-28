@@ -10,7 +10,7 @@ import { chooseCraft } from './implements'
 import type { ProjectOffer } from './projectObservation'
 import type { Intention, Pursuit } from './mind'
 import { chooseProject } from './projects'
-import { arrivalRisk, explorationRoute, frontierGain, type KnownRoute } from './routes'
+import { surveyMove, arrivalRisk, explorationRoute, frontierGain, type KnownRoute } from './routes'
 import { recalledTerrain, rememberTerrain } from './explorationMemory'
 import { safetyReserve, travelTimeToProvision } from './knownProvisions'
 import { chooseSocialLife } from './socialLife'
@@ -170,7 +170,7 @@ export function chooseEndeavour(view: AgentPerception, alternative?: (candidate:
     if (route && reconnaissance) {
       candidates.push({ pursuit: 'survey', survey: route.destination, excursionSeconds: route.seconds,
         thought: reconnaissance.thought, novelty: reconnaissance.novelty, riskSeconds: reconnaissance.riskSeconds,
-        decision: { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint } })
+        decision: surveyMove(route) })
     }
   }
   let best: Work | undefined, top = -Infinity

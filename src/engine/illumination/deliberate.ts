@@ -12,7 +12,7 @@ import { chooseCampCooking } from './campCooking'
 import { chooseCanoe } from './canoes'
 import { choosePredatorHunt } from './implements'
 import { chooseSurvival } from './survival'
-import { arrivalRisk, dangerousPredators, escapeRoute, explorationRoute, routeOffFire, routeTo } from './routes'
+import { surveyMove, arrivalRisk, dangerousPredators, escapeRoute, explorationRoute, routeOffFire, routeTo } from './routes'
 import { safetyReserve, sameProvision } from './knownProvisions'
 import type { Intention, ReportIntention } from './mind'
 
@@ -155,7 +155,7 @@ export function deliberate(view: AgentPerception, report?: ReportIntention,
   if (state.thermalLoss > 0) {
     const path = explorationRoute(view, view.illuminationMind?.survey)
     if (path && !path.dangerSeconds && path.distance > 0.001) {
-      return select({ type: 'move', reason: 'explore', direction: path.direction, waypoint: path.waypoint },
+      return select(surveyMove(path),
         { interrupted: true, survey: path.destination, thought: load < 0 ?
           'Je souffre du froid. Je cherche où me réchauffer.' : 'La chaleur me fait du mal. Je cherche où me rafraîchir.' })
     }

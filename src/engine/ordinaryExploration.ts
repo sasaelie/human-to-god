@@ -1,6 +1,6 @@
 import type { Human, Position } from '../types/simulation'
 import type { AgentDecision, AgentPerception } from './brain/AgentBrain'
-import { sectorSize, surveyCost } from './brain/routeLearning'
+import { canAdjustRoute, sectorSize, surveyCost } from './brain/routeLearning'
 import { DECISION_SECONDS, PHYSIOLOGY, RESOURCES } from './constants'
 import { recalledTerrain, rememberTerrain, terrainCell, terrainKey, type ExplorationMemory } from './illumination/explorationMemory'
 import { chooseKnownFrontier, ordinaryRouteTo, type KnownRoute } from './illumination/routes'
@@ -96,9 +96,10 @@ export function chooseOrdinarySurvey(view: AgentPerception, heading: Position): 
   const critical = Math.max(view.hunger, view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed
   const canStart = (path: KnownRoute) => Number.isFinite(path.seconds) &&
     (path.seconds <= timeBudget || (critical && !path.dangerSeconds))
+  const discretionary = view.passageCounts && canAdjustRoute(view)
   const rank = (point: Position, novelty: number, cost: number, step: Position) => {
     // Occupying this sector says nothing about which of its exits was tried.
-    const seenAt = view.passageCounts && sectorKey(point) === sectorKey(view) ? undefined : visitors.get(sectorKey(point))
+    const seenAt = discretionary && sectorKey(point) === sectorKey(view) ? undefined : visitors.get(sectorKey(point))
     const recent = seenAt === undefined ? 0 : Math.max(0, 1 - (view.time - seenAt) / retryAfter)
     const length = Math.max(1, distance(view, point))
     const alignment = (heading.x * (point.x - view.x) + heading.y * (point.y - view.y)) / length

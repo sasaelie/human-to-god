@@ -1,5 +1,7 @@
 # Human to God • Apprentissage et Illumination
 
+L’[essai de mémoire des trajets en situation critique](docs/memoire-trajets.md) compare une variante de la version 0.25.0 à la version de référence. Les résultats distinguent les changements de direction, le soulagement des besoins et le coût du moteur à ×50.
+
 Ce document retrace la version 0.22.0 et son premier essai en observation. La [version 0.23.0](PILOTAGE.md) ajoute une évaluation indépendante de chaque projet et permet au joueur de confier certains choix au modèle pour une session. Le mode par défaut reste entièrement local sans installation.
 
 Référence de comparaison [0.21.0](https://github.com/sasaelie/human-to-god/tree/809d4c33ceb82cdc356daa3514a117429118d129).

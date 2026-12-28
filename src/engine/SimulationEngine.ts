@@ -8,7 +8,7 @@ import { settleProject, recordProject, projectHints } from './brain/projectMemor
 import { settleSleep } from './brain/sleepLearning'
 import { recordRetreat } from './brain/retreat'
 import { deliveryEstimates, finishJourney, recordJourney } from './brain/dynaPlanning'
-import { recordPassage } from './brain/routeLearning'
+import { canAdjustRoute, recordPassage } from './brain/routeLearning'
 import { finishTrace, recordTrace } from './brain/decisionTrace'
 import type { AgentBrain } from './brain/AgentBrain'
 import { projectCase, closeProjectCase, type ProjectCase, type MeasuredChoice } from './illumination/projectObservation'
@@ -85,6 +85,8 @@ function recordClimateChange(world: World, previousTime: number): void {
 export interface LearningOptions {
   trace?: boolean
   curiosity?: boolean
+  /** Set to false to reproduce the previous emergency policy, still recording the same attempts. */
+  survivalPassages?: boolean
   planning?: boolean
   consolidation?: boolean
 }
@@ -261,11 +263,13 @@ export class SimulationEngine {
         const estimates = this.learning.planning === false ? undefined : finishJourney(human, observed, this.world.width)
         const deliveries = this.learning.planning === false ? undefined : deliveryEstimates(human, observed, this.world.width)
         const compare = observed.illuminated
-        const view = compare || estimates || deliveries || (this.learning.curiosity === false && observed.passageCounts)
+        const hidePassages = observed.passageCounts && (this.learning.curiosity === false ||
+          (this.learning.survivalPassages === false && !canAdjustRoute(observed)))
+        const view = compare || estimates || deliveries || hidePassages
           ? { ...observed, ...(compare && { compareProjects: true as const }),
               ...(control && { strategy: { preference: control.preference(observed) } }),
               routeEstimates: estimates, deliveryEstimates: deliveries,
-              passageCounts: this.learning.curiosity === false ? undefined : observed.passageCounts }
+              passageCounts: hidePassages ? undefined : observed.passageCounts }
           : observed
         let intention: Intention | undefined
         const decision = this.brain.decide(view, this.random.next, value => { intention = value })

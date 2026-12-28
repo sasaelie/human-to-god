@@ -4,7 +4,7 @@ import { DECISION_SECONDS, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '..
 import { bodySignals, canRestForEffort, type BodySignals } from '../brain/bodySignals'
 import { SECONDS_PER_DAY } from '../worldUnits'
 import { provisionOptions, pursuitAllowance, safetyReserve, sameProvision, type Need, type Opportunity, type SurvivalIntent } from './knownProvisions'
-import { explorationRoute, routeTo } from './routes'
+import { surveyMove, explorationRoute, routeTo } from './routes'
 
 export { disprovedResource, type SurvivalIntent } from './knownProvisions'
 
@@ -179,7 +179,7 @@ export function chooseSurvival(view: AgentPerception, previous: Readonly<Surviva
   }
   if (search && search.distance > 0.001) {
     intent.destination = { ...search.destination }
-    return { intent, urgent, decision: { type: 'move', direction: search.direction, waypoint: search.waypoint, reason: 'explore' }, reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
+    return { intent, urgent, decision: surveyMove(search), reason: changedHunt + 'Je cherche ' + needName[chosen.need] + ' dans une direction accessible.' }
   }
   const canRecover = canRestForEffort(view, state) || (view.recoveringInPlace && !view.onBurningGround && (view.senses?.air?.pressure ?? 0) < 0.16)
   const rest = view.energy < PHYSIOLOGY.fatigueThreshold && canRecover

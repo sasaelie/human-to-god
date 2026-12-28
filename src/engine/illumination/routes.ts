@@ -1,8 +1,8 @@
-import { surveyCost } from '../brain/routeLearning'
+import { bearing, canAdjustRoute, surveyCost } from '../brain/routeLearning'
 import { deliveryPreference, type DeliveryTarget } from '../brain/deliveries'
 import { effectiveCuriosity } from '../brain/cognition'
 import type { Human, Position, World } from '../../types/simulation'
-import type { AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
+import type { AgentDecision, AgentPerception, PerceivedEntity } from '../brain/AgentBrain'
 import { canEnterCave, worldCaves } from '../caves'
 import { canEnterHut, HUT_RADIUS } from '../hutStructure'
 import { PHYSIOLOGY } from '../constants'
@@ -40,6 +40,13 @@ export interface KnownRoute {
   dangerSeconds?: number
   destination: Position
   complete: boolean
+  /** Only on the decision where an actual prior attempt changed the preferred exit. */
+  recalledPassage?: true
+}
+
+export function surveyMove(route: KnownRoute): Extract<AgentDecision, { type: 'move' }> {
+  return { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint,
+    ...(route.recalledPassage && { recalledPassage: true }) }
 }
 
 interface SeenTerrain {
@@ -568,9 +575,57 @@ function recalledContact(view: AgentPerception, tree: Tree, target: Readonly<Pos
   }
 }
 
+type RankFrontier = (point: Position, gain: number, cost: number, step: Position) => number
+
+/** Compare only new, locally reachable destinations. Commitments, remote routes and known resources
+ * never enter this comparison. The normal route is the fixed reference for every alternative. */
+function localFrontier(view: AgentPerception, tree: Tree, terrain: RememberedTerrain,
+  rank: RankFrontier, rejected?: (point: Position) => boolean): KnownRoute | undefined {
+  const counts = view.passageCounts
+  const critical = Math.max(view.hunger, view.thirst ?? 0) >= PHYSIOLOGY.criticalNeed
+  const compare = counts && critical && !view.onBurningGround && (view.senses?.air?.pressure ?? 0) < 0.16
+  const options: { node: number; gain: number; score: number }[] | undefined = compare ? [] : undefined
+  const rankSteps = view.routeEstimates || (counts && canAdjustRoute(view))
+  const blocked = recentBlockedDirection(view)
+  let best = Infinity, chosen = -1, expectedGain = 0
+  for (const node of tree.reached) {
+    const point = centerOf(tree.nav, node)
+    if (node === tree.origin && (!view.illuminated || distance(view, point) < 0.15 ||
+      headsIntoBlock(blocked, point.x - view.x, point.y - view.y))) continue
+    const gain = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
+    if (!gain || rejected?.(point)) continue
+    const score = rank(point, gain, tree.costs[node], rankSteps ? firstStep(view, tree, node, point) : point)
+    if (score < best) { best = score; chosen = node; expectedGain = gain }
+    options?.push({ node, gain, score })
+  }
+  if (chosen < 0) return
+  const normal = itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
+  if (!options || !counts || normal.dangerSeconds || !Number.isFinite(normal.seconds)) return normal
+  const tried = counts[bearing(normal.direction.x, normal.direction.y)]
+  if (!tried) return normal
+
+  // Keep the benefit of a continuing walk. A different compass sector can still lead straight back.
+  const last = view.lastAction
+  const previous = last?.kind === 'move' && last.distance > 0 && last.state !== 'blocked' ? last.position : undefined
+  let alternative: KnownRoute | undefined, fewest = tried, bestScore = Infinity
+  for (const { node, gain, score } of options) {
+    if (node === chosen || gain < expectedGain || tree.walked[node] > normal.distance + 1e-8) continue
+    const route = itinerary(view, tree, node, centerOf(tree.nav, node))
+    if (route.dangerSeconds || route.seconds > normal.seconds + 1e-8 || route.distance < 0.001) continue
+    const { x, y } = route.direction
+    const attempts = counts[bearing(x, y)] ?? 0
+    if (attempts >= tried || attempts > fewest || (attempts === fewest && score >= bestScore)) continue
+    if (previous && (view.x - previous.x) * x + (view.y - previous.y) * y < -1e-8) continue
+    alternative = route
+    fewest = attempts
+    bestScore = score
+  }
+  return alternative ? { ...alternative, recalledPassage: true } : normal
+}
+
 /** Short-range prospecting uses the same legal path and observed frontier as longer journeys. */
 export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMemory, previous: Readonly<Position> | undefined,
-  rank: (point: Position, novelty: number, cost: number, step: Position) => number, rejected: (point: Position) => boolean): KnownRoute | undefined {
+  rank: RankFrontier, rejected: (point: Position) => boolean): KnownRoute | undefined {
   const tree = routes(view)
   if (!tree) return
   const terrain = recalledTerrain(memory)
@@ -584,22 +639,16 @@ export function chooseKnownFrontier(view: AgentPerception, memory: ExplorationMe
       if (step) return followMemory(view, tree, step)
     }
   }
-  let best = Infinity, chosen = -1
-  for (const node of tree.reached) {
-    if (node === tree.origin) continue
-    const point = centerOf(tree.nav, node)
-    const novelty = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
-    if (!novelty || rejected(point)) continue
-    const cost = rank(point, novelty, tree.costs[node], view.passageCounts || view.routeEstimates ? firstStep(view, tree, node, point) : point)
-    if (cost < best) { best = cost; chosen = node }
-  }
-  if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
+  const local = localFrontier(view, tree, terrain, rank, rejected)
+  if (local) return local
+  let best = Infinity
+  const rankSteps = view.routeEstimates || (view.passageCounts && canAdjustRoute(view))
   let distant: RememberedStep | undefined
   for (const step of rememberedPaths(tree, terrain).all()) {
     const novelty = frontierGain(terrain, step.x, step.y)
     const point = { x: step.x + 0.5, y: step.y + 0.5 }
     if (!novelty || rejected(point)) continue
-    const cost = rank(point, novelty, step.cost, view.passageCounts || view.routeEstimates ? firstStep(view, tree, step.via, centerOf(tree.nav, step.via)) : point)
+    const cost = rank(point, novelty, step.cost, rankSteps ? firstStep(view, tree, step.via, centerOf(tree.nav, step.via)) : point)
     if (cost < best) { best = cost; distant = step }
   }
   if (distant) return followMemory(view, tree, distant)
@@ -626,23 +675,15 @@ export function explorationRoute(view: AgentPerception, previous?: Readonly<Posi
   const heading = view.heading ?? { x: Math.cos(angle), y: Math.sin(angle) }
   const recentPlaces = view.illuminationMind?.visited?.slice(-4) ?? []
   const curiosity = effectiveCuriosity(view.dna, view.illuminated)
-  let best = Infinity, chosen = -1
-  const blocked = recentBlockedDirection(view)
-  for (const node of tree.reached) {
-    const point = centerOf(tree.nav, node)
-    if (node === tree.origin && distance(view, point) < 0.15) continue
-    if (node === tree.origin && headsIntoBlock(blocked, point.x - view.x, point.y - view.y)) continue
-    const gain = frontierGain(terrain, Math.floor(point.x), Math.floor(point.y))
-    if (!gain) continue
+  const discretionary = view.passageCounts && canAdjustRoute(view)
+  const local = localFrontier(view, tree, terrain, (point, gain, cost, step) => {
     // When comparing actual attempts, heading is a tie-breaker, independent of sight range.
     const alignment = ((point.x - view.x) * heading.x + (point.y - view.y) * heading.y) /
-      (view.passageCounts ? Math.max(1, distance(view, point)) : 1)
+      (discretionary ? Math.max(1, distance(view, point)) : 1)
     const revisiting = recentPlaces.reduce((cost, place) => Math.max(cost, 1 - distance(place, point) / 3), 0)
-    const step = view.passageCounts || view.routeEstimates ? firstStep(view, tree, node, point) : point
-    const score = tree.costs[node] - 0.25 * alignment + surveyCost(view, step, 1.5 * revisiting, (0.25 + 0.95 * curiosity) * gain)
-    if (score < best) { best = score; chosen = node }
-  }
-  if (chosen >= 0) return itinerary(view, tree, chosen, centerOf(tree.nav, chosen))
+    return cost - 0.25 * alignment + surveyCost(view, step, 1.5 * revisiting, (0.25 + 0.95 * curiosity) * gain)
+  })
+  if (local) return local
   const next = rememberedPaths(tree, terrain).firstFrontier()
   if (next) return followMemory(view, tree, next)
 }

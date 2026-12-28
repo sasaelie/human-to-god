@@ -3,7 +3,7 @@ import { checkedProvision, revisitResource } from './resourceSightings'
 import { ordinaryHutOption } from '../illumination/huts'
 import type { ReportIntention } from '../illumination/mind'
 import { deliberate } from '../illumination/deliberate'
-import { explorationRoute, ordinaryRouteTo, routeTo } from '../illumination/routes'
+import { surveyMove, explorationRoute, ordinaryRouteTo, routeTo } from '../illumination/routes'
 import { threatPressure } from '../illumination/protection'
 import { DECISION_SECONDS, HIDE_EXTRACTION_ENERGY, HYDRATION, PHYSIOLOGY, RESOURCES, WILDLIFE } from '../constants'
 import { headsIntoBlock, recentBlockedDirection } from '../actionOutcome'
@@ -350,7 +350,7 @@ function explore(view: AgentPerception, report?: ReportIntention): AgentDecision
     report?.({ thought: route.revisit ? 'Je retourne observer un endroit que j’ai déjà traversé.' :
       'Je rejoins un passage pour voir ce qu’il y a plus loin.',
       ordinarySurvey: { target: route.destination, distance: route.distance } })
-    return { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint }
+    return surveyMove(route)
   }
   const route = explorationRoute(view, view.illuminationMind?.survey)
   if (!route) {
@@ -358,7 +358,7 @@ function explore(view: AgentPerception, report?: ReportIntention): AgentDecision
     return { type: 'idle' }
   }
   report?.({ thought: 'Je rejoins un passage où je pourrai observer du terrain nouveau.', pursuit: 'survey', survey: route.destination })
-  return { type: 'move', reason: 'explore', direction: route.direction, waypoint: route.waypoint }
+  return surveyMove(route)
 }
 
 interface ToolOption {

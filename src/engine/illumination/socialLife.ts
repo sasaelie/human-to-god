@@ -4,7 +4,7 @@ import { socialRadius } from '../brain/cognitiveMemory'
 import { humanSex, readyToMeet } from '../humanCourtship'
 import { humanMetabolicRates } from '../humanMetabolism'
 import { traversableFraction } from '../terrainMovement'
-import { explorationRoute, type KnownRoute } from './routes'
+import { surveyMove, explorationRoute, type KnownRoute } from './routes'
 import { travelTimeToProvision } from './knownProvisions'
 
 export interface SocialPerception {
@@ -86,7 +86,7 @@ export function chooseSocialLife(view: AgentPerception,
     if ((2 * trail.seconds + back) * rate + (view.thirst ?? 0) >= 95) return
   }
   const partner = local.soughtSex === 'female' ? 'une partenaire' : 'un partenaire'
-  return { decision: { type: 'move', reason: 'explore', direction: trail.direction, waypoint: trail.waypoint },
+  return { decision: surveyMove(trail),
     purpose: 'exploration', survey: trail.destination, excursionSeconds: trail.seconds,
     thought: `Je parcours un secteur accessible pour rencontrer ${partner}. Je regarderai en chemin où boire et manger.` }
 }

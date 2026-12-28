@@ -13,6 +13,11 @@ function variant(name, source) {
 }
 const variants = [variant('candidate', dir)]
 if (process.argv[5]) variants.push(variant('reference', resolve(process.argv[5])))
+if (process.env.REFERENCE_FIRST === '1') variants.reverse()
+const speeds = process.env.SPEEDS?.split(',').map(Number) ?? [1, 10, 50]
+assert.ok(speeds.every(speed => [1, 3, 10, 50].includes(speed)))
+const pressure = process.env.CRITICAL_NEEDS === '1'
+const timedTicks = process.env.TIMED_TICKS === '1'
 
 function setup(count, { generateWorld, SimulationEngine }) {
   const world = generateWorld(871)
@@ -25,7 +30,10 @@ function setup(count, { generateWorld, SimulationEngine }) {
     game.usePower({ power: 'spawn_human', radius: 0, point })
   }
   assert.equal(world.humans.length, count)
-  game.usePower({ power: 'illuminate', humanId: world.humans[0].id })
+  assert.ok(game.usePower({ power: 'illuminate', humanId: world.humans[0].id }).ok)
+  if (pressure) world.humans.forEach((human, index) => {
+    human[index % 2 ? 'thirst' : 'hunger'] = 95
+  })
   return world
 }
 const duration = Number(process.argv[3] ?? 30)
@@ -34,7 +42,7 @@ assert.ok(Number.isSafeInteger(duration) && duration > 0 && Number.isSafeInteger
 function series(population, implementation) {
   const { SimulationEngine, name } = implementation
   const initial = setup(population, implementation)
-  const samples = [], cpu = [], speedSeconds = []
+  const samples = [], cpu = [], speedSeconds = [], tickSamples = []
   let reference
   const benchmark = (speed, warmup) => {
     const engine = new SimulationEngine(structuredClone(initial), undefined, undefined, JSON.parse(process.env.LEARNING || '{}'))
@@ -43,7 +51,16 @@ function series(population, implementation) {
     for (let i = 0; i < (warmup ? 5 : duration); i++) {
       const usage = process.cpuUsage()
       const t = performance.now()
-      const ticks = engine.advance(1 / speed)
+      let ticks = 0
+      if (timedTicks) {
+        for (let j = 0; j < 20; j++) {
+          const start = performance.now()
+          const count = engine.advance(1 / (20 * speed))
+          if (!warmup) tickSamples.push(performance.now() - start)
+          assert.equal(count, 1)
+          ticks += count
+        }
+      } else ticks = engine.advance(1 / speed)
       const ms = performance.now() - t
       assert.equal(ticks, 20)
       if (!warmup) {
@@ -62,8 +79,12 @@ function series(population, implementation) {
   const report = () => {
     samples.sort((a,b) => a - b)
     cpu.sort((a,b) => a - b)
+    tickSamples.sort((a,b) => a - b)
     const at = (p, values = samples) => +values[Math.ceil(p * values.length) - 1].toFixed(2)
     console.log(JSON.stringify({ name, population, duration, repeats, p50: at(0.5), p95: at(0.95),
+      ...(pressure && { criticalNeeds: true }),
+      ...(timedTicks && { ticks: tickSamples.length, tickP50: at(0.5, tickSamples), tickP95: at(0.95, tickSamples),
+        tickP99: at(0.99, tickSamples) }),
       cpuP95: at(0.95, cpu), simulatedSecondsPerWallSecond: +(samples.length * 1000 / samples.reduce((a,b) => a+b, 0)).toFixed(2),
       rawCognitionBytes: Buffer.byteLength(JSON.stringify(reference.humans.map(({ decisionTrail, passages, planning, consolidation }) =>
         ({ decisionTrail, passages, planning, consolidation })))),
@@ -78,10 +99,10 @@ for (const population of populations) {
   const group = variants.map(implementation => series(population, implementation))
   for (const run of group) {
     assert.deepEqual(run.initial, group[0].initial, 'same starting world required')
-    run.benchmark(1, true)
+    run.benchmark(speeds[0], true)
   }
   // Alternate which version runs first to distribute warmup and host load across both.
-  for (let pass = 0; pass < repeats; pass++) for (const speed of [1, 10, 50]) {
+  for (let pass = 0; pass < repeats; pass++) for (const speed of speeds) {
     for (const run of group) run.benchmark(speed, false)
     group.reverse()
   }

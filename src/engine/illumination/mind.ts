@@ -105,7 +105,7 @@ function changeOfWork(mind: IlluminationMind, view: AgentPerception, intention: 
 export function recordIntention(human: Human, view: AgentPerception, decision: AgentDecision, intention: Intention | undefined, explanation: string): void {
   if (!view.illuminated) return
   const mind = human.illuminationMind ??= {}
-  let thought = intention?.thought ?? explanation
+  let thought = decision.type === 'move' && decision.recalledPassage ? explanation : intention?.thought ?? explanation
   const outcome = human.lastAction
   const possible = decision.type === 'idle' || human.activity === 'acting' || human.activity === 'sleeping' ||
     (decision.type === 'court' && human.courtship?.targetId === decision.targetId && human.courtship.at === view.time)

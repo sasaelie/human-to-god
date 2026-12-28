@@ -31,7 +31,7 @@ function evidence(view: AgentPerception, decision: AgentDecision, plan?: Intenti
   if (plan?.survival?.evidence && !plan.interrupted) return plan.survival.evidence
   if (decision.type === 'move') {
     if (decision.reason === 'recall' || decision.reason === 'thermalRecall' || decision.materialSite?.recalled) return 'remembered'
-    if (decision.reason === 'explore') return 'trial'
+    if (decision.reason === 'explore') return decision.recalledPassage ? 'remembered' : 'trial'
   }
   if ('targetId' in decision && view.nearby.some(entity => entity.id === decision.targetId)) return 'seen'
   return 'intent'
